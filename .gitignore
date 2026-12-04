@@ -1,0 +1,17 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Database exports
+*.dump
+*.sql.gz
+/backups/
+
+# Node.js dependencies and build output
+node_modules/
+dist/
+coverage/
+*.log
