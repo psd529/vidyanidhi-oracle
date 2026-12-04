@@ -43,8 +43,103 @@ function render(content) {
     ':root{font-family:"Noto Sans Bengali",system-ui,sans-serif;color:#18352d;background:#edf4ef}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem}main{width:min(100%,27rem);background:#fff;border:1px solid #d3e2d8;padding:2rem;border-radius:1rem}h1{margin:0 0 .3rem;font-size:2rem}h2{font-size:1.15rem;margin:0 0 1.4rem;font-weight:500}label{display:block;margin:.9rem 0 .3rem;font-weight:600}input,button{width:100%;font:inherit;min-height:2.8rem;padding:.6rem .8rem;border:1px solid #799487;border-radius:.4rem}button{margin-top:1.25rem;color:white;background:#174d3a;cursor:pointer}input:focus-visible,button:focus-visible{outline:3px solid #217854;outline-offset:3px}p[role=alert]{color:#a12525}</style><main><h1>বিদ্যানিধি</h1>' + content + '</main></html>';
 }
 
+const societyName = 'বিদ্যানিধি ঋণদান ও সমবায় সমিতি লিমিটেড';
+
+function renderAuth(content) {
+  return `<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${societyName}</title>
+  <style>
+    :root {
+      font-family: "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif;
+      color: #1d2540;
+      background: #0d142b;
+      line-height: 1.55;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: clamp(1rem, 4vw, 3rem);
+      background:
+        radial-gradient(ellipse at 8% 2%, #552939 0%, transparent 48%),
+        radial-gradient(ellipse at 93% 2%, #382667 0%, transparent 46%),
+        #0d142b;
+    }
+    main {
+      width: min(100%, 61rem);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, .94fr);
+      align-items: stretch;
+      border: 1px solid #ffffff2e;
+      border-radius: 1.55rem;
+      overflow: hidden;
+      box-shadow: 0 1.5rem 5rem #05071485;
+      background: #172137;
+    }
+    header {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: clamp(2rem, 5vw, 4rem);
+      color: #f8f5ff;
+      background: radial-gradient(ellipse at 3% 0%, #67405988, transparent 58%),
+                  linear-gradient(152deg, #202944, #131d33 74%);
+    }
+    .mark {
+      display: grid;
+      place-items: center;
+      width: 4rem;
+      aspect-ratio: 1;
+      margin-bottom: 1.8rem;
+      border-radius: 1.05rem;
+      color: #150e25;
+      background: linear-gradient(140deg, #ffad5c 2%, #f080b6 52%, #af9aff 100%);
+      box-shadow: 0 .7rem 1.8rem #c165c04a;
+      font-size: 1.9rem;
+      font-weight: 800;
+    }
+    .invocation { margin: 0 0 .55rem; color: #f0beae; font-size: .95rem; }
+    h1 { margin: 0; max-width: 18ch; font-size: clamp(1.65rem, 3.05vw, 2.7rem); line-height: 1.3; }
+    section { padding: clamp(1.75rem, 4.7vw, 3.4rem); background: #fffdfb; }
+    h2 { margin: 0; font-size: clamp(1.45rem, 2.2vw, 1.85rem); line-height: 1.35; }
+    p { margin: .5rem 0 1.2rem; color: #545b70; }
+    label { display: block; margin: 1rem 0 .35rem; font-weight: 650; }
+    input, button { width: 100%; min-height: 3.05rem; border-radius: .65rem; font: inherit; }
+    input { padding: .6rem .8rem; border: 1px solid #9ca5bc; color: inherit; background: white; }
+    input:focus-visible, button:focus-visible { outline: 3px solid #6041c2; outline-offset: 3px; }
+    button { margin-top: 1.25rem; padding: .65rem 1rem; border: 0; background: #253451; color: white; font-weight: 700; cursor: pointer; }
+    button:hover { background: #36496d; }
+    p[role="alert"] { color: #922536; }
+    #password-rule { margin: .35rem 0 0; font-size: .88rem; }
+    @media (max-width: 650px) {
+      main { grid-template-columns: minmax(0, 1fr); max-width: 31rem; }
+      header { padding: 1.5rem 1.75rem; }
+      .mark { width: 2.85rem; margin-bottom: .8rem; font-size: 1.4rem; }
+      h1 { max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="mark" aria-hidden="true">বি</span>
+      <p class="invocation">শ্রীশ্রী গুরু-গৌরাঙ্গ জয়তঃ</p>
+      <h1>${societyName}</h1>
+    </header>
+    <section aria-labelledby="auth-heading">${content}</section>
+  </main>
+</body>
+</html>`;
+}
+
 function loginPage(error = '') {
-  return render('<h2>অফিসার লগইন</h2>' + (error ? '<p role="alert">' + error + '</p>' : '') +
+  return renderAuth('<h2 id="auth-heading">কর্মকর্তা লগইন</h2><p>শুধু সমিতির অনুমোদিত কর্মকর্তাদের জন্য।</p>' + (error ? '<p role="alert">' + error + '</p>' : '') +
     '<form method="post" action="/login">' +
     '<label for="email">অফিসের ইমেইল</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>' +
     '<label for="password">পাসওয়ার্ড</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>' +
@@ -74,7 +169,7 @@ function sameOrigin(request) {
 }
 
 function passwordPage(error = '') {
-  return render('<h2>নতুন পাসওয়ার্ড সেট করুন</h2>' +
+  return renderAuth('<h2 id="auth-heading">নতুন পাসওয়ার্ড সেট করুন</h2>' +
     '<p>প্রথমবার অফিস ডেস্কে প্রবেশের আগে অস্থায়ী পাসওয়ার্ড বদলান।</p>' +
     (error ? '<p role="alert">' + error + '</p>' : '') +
     '<form method="post" action="/password/change">' +
