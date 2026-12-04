@@ -21,14 +21,14 @@ function readPassword(prompt) {
 }
 
 function createOfficer() {
-  const [societyId, rawUsername, role, ...extra] = process.argv.slice(2);
-  const username = rawUsername?.trim().toLowerCase();
-  if (!/^[1-9][0-9]{0,18}$/.test(societyId ?? '') || BigInt(societyId) > 9223372036854775807n ||
-      !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(username ?? '') || !['admin', 'manager', 'credit_officer'].includes(role) || extra.length) {
-    throw new Error('Usage: node create-officer.mjs SOCIETY_ID USERNAME ROLE');
+  const [rawEmail, role, ...extra] = process.argv.slice(2);
+  const email = rawEmail?.trim().toLowerCase();
+  if (!email || email.length > 254 || !/^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/.test(email) || !['admin', 'manager', 'credit_officer'].includes(role) || extra.length) {
+    throw new Error('Usage: node create-officer.mjs EMAIL ROLE');
   }
-  if (!query('SELECT 1 FROM vidyanidhi.societies WHERE id = ' + societyId + ';')) {
-    throw new Error('That society ID does not exist.');
+  const societyId = query('SELECT min(id) FROM vidyanidhi.societies HAVING count(*) = 1;');
+  if (!societyId) {
+    throw new Error('Exactly one society must be configured.');
   }
 
   const password = readPassword('Officer password: ');
@@ -43,14 +43,14 @@ function createOfficer() {
   const digest = scryptSync(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
   const hash = ['scrypt', 32768, 8, 3, salt.toString('hex'), digest.toString('hex')].join('$');
 
-  // Values interpolated here contain only the validated numeric, username, and hash alphabets.
+  // Values interpolated here contain only the validated numeric ID, email, role, and hash alphabets.
   const insertedId = query(
     'INSERT INTO vidyanidhi.staff_accounts (society_id, username, password_hash, role, enabled) VALUES (' +
-    societyId + ", '" + username + "', '" + hash + "', '" + role + "', true) " +
+    societyId + ", '" + email + "', '" + hash + "', '" + role + "', true) " +
     'ON CONFLICT (society_id, username) DO NOTHING RETURNING id;'
   );
   if (!insertedId) {
-    throw new Error('An officer account already uses that username in this society.');
+    throw new Error('An officer account already uses that email in this society.');
   }
   console.log('Created officer account ' + insertedId + '.');
 }
