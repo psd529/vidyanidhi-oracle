@@ -3,7 +3,6 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 
-const run = promisify(execFile);
 const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const sessions = new Map();
@@ -17,12 +16,18 @@ let attemptWindow = 0;
 let attempts = 0;
 let checksInProgress = 0;
 
-async function query(sql) {
-  const { stdout } = await run('/usr/bin/psql', [
-    '-X', '-w', '-A', '-t', '-h', '/var/run/postgresql',
-    '-U', 'vidyanidhi', '-d', 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-c', sql,
-  ], { timeout: 2000 });
-  return stdout.trim();
+function query(sql) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('/usr/bin/psql', [
+      '-X', '-w', '-A', '-t', '-q', '-h', '/var/run/postgresql',
+      '-U', 'vidyanidhi', '-d', 'vidyanidhi', '-v', 'ON_ERROR_STOP=1',
+    ], { timeout: 2000 }, (error, stdout) => {
+      if (error) reject(error);
+      else resolve(stdout.trim());
+    });
+    child.stdin.on('error', reject);
+    child.stdin.end(sql + '\n');
+  });
 }
 
 async function verifyPassword(password, storedHash) {
@@ -128,7 +133,22 @@ async function changeTemporaryPassword(request, response) {
 
     const salt = randomBytes(16);
     const digest = await deriveKey(next, salt, 64, scryptOptions);
-    const nextHash = ['scrypt', 32768, 8, 3, salt.toString('hex'), digest.toString('hex')].join(' {
+    const nextHash = ['scrypt', 32768, 8, 3, salt.toString('hex'), digest.toString('hex')].join('$');
+    // Both hashes are constrained to the scrypt format before interpolation.
+    const changed = await query("UPDATE vidyanidhi.staff_accounts SET password_hash = '" + nextHash +
+      "', password_change_required = false" + accountFilter + " AND password_hash = '" + currentHash + "' RETURNING id;");
+    if (!changed) return send(response, 409, passwordPage('অ্যাকাউন্টটি বদলেছে। আবার লগইন করুন।'));
+    for (const [activeToken, activeSession] of sessions) {
+      if (activeSession.accountId === session.accountId) sessions.delete(activeToken);
+    }
+    response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
+    return redirect(response, '/login');
+  } finally {
+    checksInProgress--;
+  }
+}
+
+async function login(request, response) {
   if (!isFormPost(request)) {
     return send(response, 403, loginPage(databaseUnavailable));
   }
@@ -207,112 +227,6 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (session.temporary) return redirect(response, '/password/change');
       const accountState = await query('SELECT password_change_required FROM vidyanidhi.staff_accounts WHERE enabled AND id = ' + session.accountId + ' AND society_id = ' + singleSociety + ';');
       if (accountState !== 'f') {
-        sessions.delete(token);
-        return redirect(response, '/login');
-      }
-      return send(response, 200, render('<h2>অফিস ডেস্ক</h2><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'));
-    }
-    return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
-  } catch {
-    if (!response.headersSent && !response.destroyed) send(response, 503, loginPage(databaseUnavailable));
-  }
-});
-
-server.listen(3100, '127.0.0.1');
-);
-    // Both hashes are constrained to the scrypt format before interpolation.
-    const changed = await query("UPDATE vidyanidhi.staff_accounts SET password_hash = '" + nextHash +
-      "', password_change_required = false" + accountFilter + " AND password_hash = '" + currentHash + "' RETURNING id;");
-    if (!changed) return send(response, 409, passwordPage('অ্যাকাউন্টটি বদলেছে। আবার লগইন করুন।'));
-    for (const [activeToken, activeSession] of sessions) {
-      if (activeSession.accountId === session.accountId) sessions.delete(activeToken);
-    }
-    response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
-    return redirect(response, '/login');
-  } finally {
-    checksInProgress--;
-  }
-}
-
-async function login(request, response) {
-  if (!sameOrigin(request) || request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') {
-    return send(response, 403, loginPage(databaseUnavailable));
-  }
-  const now = Date.now();
-  if (now - attemptWindow >= 60000) {
-    attemptWindow = now;
-    attempts = 0;
-  }
-  if (attempts >= 30 || checksInProgress >= 2) {
-    response.setHeader('Retry-After', '60');
-    return send(response, 429, loginPage('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।'));
-  }
-  attempts++;
-  checksInProgress++;
-  try {
-    let body = '';
-    let tooLarge = false;
-    for await (const chunk of request.setEncoding('utf8')) {
-      if (!tooLarge && body.length + chunk.length <= 2048) body += chunk;
-      else tooLarge = true;
-    }
-    if (tooLarge) return send(response, 413, loginPage(loginError));
-    const fields = new URLSearchParams(body);
-    const email = fields.get('email')?.trim().toLowerCase();
-    const password = fields.get('password');
-    if (!email || email.length > 254 || !/^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/.test(email) ||
-        !password || Buffer.byteLength(password) > 256) return send(response, 400, loginPage(loginError));
-
-    // The email has been restricted to SQL-literal-safe alphabets above.
-    const [accountId, hash] = (await query(
-      "SELECT id, password_hash FROM vidyanidhi.staff_accounts WHERE enabled AND society_id = " + singleSociety + " AND username = '" + email + "';"
-    )).split('|');
-    if (!(await verifyPassword(password, hash))) return send(response, 401, loginPage(loginError));
-
-    if (sessions.size >= 1000) return send(response, 503, loginPage(databaseUnavailable));
-    const token = randomBytes(32).toString('hex');
-    sessions.set(token, { accountId, expiresAt: Date.now() + sessionAgeSeconds * 1000 });
-    response.setHeader('Set-Cookie', cookieName + '=' + token + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
-    return redirect(response, '/office');
-  } finally {
-    checksInProgress--;
-  }
-}
-
-setInterval(() => {
-  for (const [token, session] of sessions) {
-    if (session.expiresAt <= Date.now()) sessions.delete(token);
-  }
-}, 60000).unref();
-
-function sessionToken(request) {
-  return /(?:^|;\s*)__Host-vidyanidhi=([a-f0-9]{64})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
-}
-
-const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
-  try {
-    if (request.url === '/healthz') {
-      if (request.method !== 'GET') return response.writeHead(405, { Allow: 'GET' }).end();
-      try {
-        await query('SELECT 1;');
-        return send(response, 200, '{"status":"ok","database":"ok"}', 'application/json; charset=utf-8');
-      } catch {
-        return send(response, 503, '{"status":"unavailable","database":"unavailable"}', 'application/json; charset=utf-8');
-      }
-    }
-    if (request.method === 'GET' && request.url === '/') return redirect(response, '/login');
-    if (request.method === 'GET' && request.url === '/login') return send(response, 200, loginPage());
-    if (request.method === 'POST' && request.url === '/login') return await login(request, response);
-    if (request.method === 'POST' && request.url === '/logout' && sameOrigin(request)) {
-      sessions.delete(sessionToken(request));
-      response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
-      return redirect(response, '/login');
-    }
-    if (request.method === 'GET' && request.url === '/office') {
-      const token = sessionToken(request);
-      const session = sessions.get(token);
-      if (!session || session.expiresAt <= Date.now() ||
-          !(await query('SELECT 1 FROM vidyanidhi.staff_accounts WHERE enabled AND id = ' + session.accountId + ' AND society_id = ' + singleSociety + ';'))) {
         sessions.delete(token);
         return redirect(response, '/login');
       }
