@@ -21,11 +21,11 @@ function readPassword(prompt) {
 }
 
 function createOfficer() {
-  const [societyId, rawUsername, ...extra] = process.argv.slice(2);
+  const [societyId, rawUsername, role, ...extra] = process.argv.slice(2);
   const username = rawUsername?.trim().toLowerCase();
   if (!/^[1-9][0-9]{0,18}$/.test(societyId ?? '') || BigInt(societyId) > 9223372036854775807n ||
-      !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(username ?? '') || extra.length) {
-    throw new Error('Usage: node create-officer.mjs SOCIETY_ID USERNAME');
+      !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(username ?? '') || !['admin', 'manager', 'credit_officer'].includes(role) || extra.length) {
+    throw new Error('Usage: node create-officer.mjs SOCIETY_ID USERNAME ROLE');
   }
   if (!query('SELECT 1 FROM vidyanidhi.societies WHERE id = ' + societyId + ';')) {
     throw new Error('That society ID does not exist.');
@@ -45,8 +45,8 @@ function createOfficer() {
 
   // Values interpolated here contain only the validated numeric, username, and hash alphabets.
   const insertedId = query(
-    'INSERT INTO vidyanidhi.staff_accounts (society_id, username, password_hash, enabled) VALUES (' +
-    societyId + ", '" + username + "', '" + hash + "', true) " +
+    'INSERT INTO vidyanidhi.staff_accounts (society_id, username, password_hash, role, enabled) VALUES (' +
+    societyId + ", '" + username + "', '" + hash + "', '" + role + "', true) " +
     'ON CONFLICT (society_id, username) DO NOTHING RETURNING id;'
   );
   if (!insertedId) {
