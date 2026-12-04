@@ -392,6 +392,81 @@ async function adminOfficers(request, response) {
   }
 }
 
+
+function sqlText(value) {
+  return "convert_from(decode('" + Buffer.from(value).toString('base64') + "','base64'),'UTF8')";
+}
+
+function memberPage(rows, term, canCreate, error = '', page = 1) {
+  const list = rows.slice(0, 50).map(row => '<li><bdi>' + escapeHtml(row.member_number) + '</bdi> <strong>' +
+    escapeHtml(row.full_name) + '</strong></li>').join('');
+  const createForm = canCreate ? '<h3>নতুন সদস্য নিবন্ধন</h3><form action="/members" method="post">' +
+    '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
+    '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
+    '<button type="submit">সদস্য যোগ করুন</button></form>' : '';
+  return renderAuth('<h2 id="auth-heading">সদস্য তালিকা</h2>' +
+    (error ? '<p role="alert">' + error + '</p>' : '') +
+    '<form action="/members" method="get"><label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>' +
+    '<input id="member-search" name="q" value="' + escapeHtml(term) + '" maxlength="100">' +
+    '<button type="submit">খুঁজুন</button></form>' +
+    (list ? '<ul>' + list + '</ul>' : '<p>কোনো সদস্য পাওয়া যায়নি।</p>') +
+    (page > 1 ? '<p><a href="/members?' + escapeHtml(new URLSearchParams({ q: term, page: String(page - 1) })) + '">আগের পৃষ্ঠা</a></p>' : '') +
+    (rows.length > 50 ? '<p><a href="/members?' + escapeHtml(new URLSearchParams({ q: term, page: String(page + 1) })) + '">পরের পৃষ্ঠা</a></p>' : '') +
+    createForm + '<p><a href="/office">অফিস ডেস্কে ফিরুন</a></p>');
+}
+
+async function createMember(request, response, session, access) {
+  if (access.role !== 'admin') return send(response, 403, render('<p>শুধু অ্যাডমিন সদস্য যোগ করতে পারবেন।</p>'));
+  if (!isFormPost(request)) return send(response, 403, memberPage([], '', true, 'অনুমোদন যাচাই করা যায়নি।'));
+  const fields = await readForm(request);
+  if (!fields) return send(response, 413, memberPage([], '', true, 'ফর্মের তথ্য অনেক বড়।'));
+  const name = fields.get('name')?.trim().normalize('NFC') ?? '';
+  const number = fields.get('number')?.trim().normalize('NFC') ?? '';
+  if (!name || name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) ||
+      !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(number)) {
+    return send(response, 400, memberPage([], '', true, 'সঠিক সদস্য নম্বর ও পূর্ণ নাম দিন।'));
+  }
+  const result = await query(
+    'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id = ' +
+    session.accountId + " AND role = 'admin' AND society_id = " + singleSociety + ' FOR SHARE), ' +
+    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name) ' +
+    'SELECT society_id, ' + sqlText(number) + ', ' + sqlText(name) + ' FROM actor ' +
+    'ON CONFLICT (society_id, member_number) DO NOTHING RETURNING id) ' +
+    "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN 'created' " +
+    "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
+  );
+  if (result === 'forbidden') return send(response, 403, render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
+  if (result === 'duplicate') return send(response, 409, memberPage([], '', true, 'এই সদস্য নম্বরটি ব্যবহৃত হয়েছে।'));
+  return redirect(response, '/members?q=' + encodeURIComponent(number));
+}
+
+async function members(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (request.method === 'POST') return await createMember(request, response, session, access);
+
+  const term = (url.searchParams.get('q') ?? '').replace(/\u0000/g, '').trim().slice(0, 100);
+  const termSql = sqlText(term);
+  const rawPage = url.searchParams.get('page') ?? '1';
+  const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
+  const rows = JSON.parse(await query(
+    "SELECT coalesce(json_agg(m ORDER BY m.full_name, m.id), '[]'::json) FROM (" +
+    'SELECT m.id, m.member_number, m.full_name FROM vidyanidhi.members AS m ' +
+    'JOIN vidyanidhi.staff_accounts AS actor ON actor.society_id = m.society_id ' +
+    'WHERE actor.id = ' + session.accountId + ' AND actor.enabled AND NOT actor.password_change_required ' +
+    'AND actor.society_id = ' + singleSociety +
+    " AND (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND EXISTS (" +
+    'SELECT 1 FROM vidyanidhi.member_assignments AS a WHERE a.society_id = m.society_id ' +
+    'AND a.member_id = m.id AND a.officer_id = actor.id AND a.released_at IS NULL))) ' +
+    'AND (strpos(lower(m.full_name), lower(' + termSql + ')) > 0 OR strpos(lower(m.member_number), lower(' + termSql + ')) > 0) ' +
+    'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
+  ));
+  return send(response, 200, memberPage(rows, term, access.role === 'admin', '', page));
+}
+
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
   try {
     if (request.url === '/healthz') {
@@ -417,6 +492,10 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (request.url === '/admin/officers' && ['GET', 'POST'].includes(request.method)) {
       return await adminOfficers(request, response);
     }
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/members' && ['GET', 'POST'].includes(request.method)) {
+      return await members(request, response, url);
+    }
     if (request.method === 'GET' && request.url === '/office') {
       const session = activeSession(request);
       if (!session) return redirect(response, '/login');
@@ -424,7 +503,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (!access) return redirect(response, '/login');
       if (session.temporary || access.temporary) return redirect(response, '/password/change');
       const adminLink = access.role === 'admin' ? '<p><a href="/admin/officers">অফিসার অ্যাকাউন্ট পরিচালনা</a></p>' : '';
-      return send(response, 200, render('<h2>অফিস ডেস্ক</h2>' + adminLink + '<form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'));
+      return send(response, 200, render('<h2>অফিস ডেস্ক</h2><p><a href="/members">সদস্য তালিকা</a></p>' + adminLink + '<form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'));
     }
     return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
   } catch {
