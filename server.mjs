@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 
@@ -20,9 +20,12 @@ function query(sql) {
   return new Promise((resolve, reject) => {
     const child = execFile('/usr/bin/psql', [
       '-X', '-w', '-A', '-t', '-q', '-h', '/var/run/postgresql',
-      '-U', 'vidyanidhi', '-d', 'vidyanidhi', '-v', 'ON_ERROR_STOP=1',
-    ], { timeout: 2000 }, (error, stdout) => {
-      if (error) reject(error);
+      '-U', 'vidyanidhi', '-d', 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
+    ], { timeout: 2000 }, (error, stdout, stderr) => {
+      if (error) {
+        error.databaseCode = /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1];
+        reject(error);
+      }
       else resolve(stdout.trim());
     });
     child.stdin.on('error', reject);
@@ -397,10 +400,11 @@ function sqlText(value) {
   return "convert_from(decode('" + Buffer.from(value).toString('base64') + "','base64'),'UTF8')";
 }
 
-function memberPage(rows, term, canCreate, error = '', page = 1) {
+function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false) {
   const list = rows.slice(0, 50).map(row => '<li><bdi>' + escapeHtml(row.member_number) + '</bdi> <strong>' +
     escapeHtml(row.full_name) + '</strong>' +
-    (canCreate ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') + '</li>').join('');
+    (canCreate ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') +
+    (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + '</li>').join('');
   const createForm = canCreate ? '<h3>নতুন সদস্য নিবন্ধন</h3><form action="/members" method="post">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
@@ -465,7 +469,7 @@ async function members(request, response, url) {
     'AND (strpos(lower(m.full_name), lower(' + termSql + ')) > 0 OR strpos(lower(m.member_number), lower(' + termSql + ')) > 0) ' +
     'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
   ));
-  return send(response, 200, memberPage(rows, term, access.role === 'admin', '', page));
+  return send(response, 200, memberPage(rows, term, access.role === 'admin', '', page, access.role === 'credit_officer'));
 }
 
 
@@ -570,6 +574,99 @@ async function memberAssignment(request, response, url) {
   return send(response, status, assignmentPage(JSON.parse(details), officers, notice));
 }
 
+
+function normalizedAmount(value) {
+  const amount = (value ?? '').trim().replace(/[০-৯]/g, digit => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
+  if (!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0) return null;
+  return amount;
+}
+
+function collectionPage(member, records = [], requestId = randomUUID(), message = '', failed = false) {
+  const history = records.length ? '<h3>সাম্প্রতিক আদায়</h3><ul>' + records.map(item =>
+    '<li>রসিদ ' + escapeHtml(item.id) + ' · ৳' + escapeHtml(item.amount) + ' · ' + escapeHtml(item.day) + '</li>').join('') +
+    '</ul>' : '<p>এখনো কোনো আদায় দেখা যাচ্ছে না।</p>';
+  return renderAuth('<h2 id="auth-heading">সদস্যের টাকা আদায়</h2>' +
+    '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
+    (message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
+    '<form action="/members/collection?id=' + escapeHtml(member.id) + '" method="post">' +
+    '<input type="hidden" name="request_id" value="' + escapeHtml(requestId) + '">' +
+    '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" maxlength="15" required>' +
+    '<button type="submit">আদায় সংরক্ষণ করুন</button></form>' + history +
+    '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
+}
+
+async function memberCollection(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (access.role !== 'credit_officer') return send(response, 403, render('<p>এই পেজটি দায়িত্বপ্রাপ্ত ক্রেডিট অফিসারের জন্য।</p>'));
+
+  const memberId = url.searchParams.get('id');
+  if (!validRecordId(memberId)) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
+
+  // Process a retry before checking current assignments. The database only returns an old receipt to its original officer.
+  if (request.method === 'POST' && !isFormPost(request)) {
+    return send(response, 403, render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+  }
+  const fields = request.method === 'POST' ? await readForm(request) : null;
+  if (request.method === 'POST' && !fields) return send(response, 413, render('<p>ফর্মের তথ্য অনেক বড়।</p>'));
+  const requestId = fields?.get('request_id');
+  const amount = fields && normalizedAmount(fields.get('amount'));
+  const validRequest = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId ?? '');
+  let status = 200;
+  let message = '';
+
+  if (request.method === 'POST') {
+    if (!amount || !validRequest) {
+      status = 400;
+      message = 'টাকার পরিমাণ সঠিকভাবে লিখুন। দশমিকের পরে সর্বোচ্চ দুই ঘর দিন।';
+    } else {
+      let receipt;
+      try {
+        receipt = await query(
+          'SELECT vidyanidhi.record_member_collection(actor.society_id, actor.id, ' +
+          memberId + ", '" + requestId + "'::uuid, " + amount + ') FROM (' +
+          'SELECT society_id, id FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId +
+          " AND enabled AND NOT password_change_required AND role = 'credit_officer' AND society_id = " + singleSociety + ' FOR SHARE) actor;'
+        );
+      } catch (error) {
+        if (error.databaseCode === '42501') return send(response, 403, render('<p>এই সদস্য এখন আপনার দায়িত্বে নেই।</p>'));
+        if (error.databaseCode !== '22023') throw error;
+        status = 409;
+        message = 'এই ফর্ম থেকে ভিন্ন তথ্য দিয়ে আগে আদায় হয়েছে। নতুন ফর্মে আবার দিন।';
+      }
+      if (status === 200) {
+        if (!validRecordId(receipt)) return send(response, 403, render('<p>অনুমতি যাচাই করা যায়নি।</p>'));
+        return redirect(response, '/members/collection?id=' + memberId + '&receipt=' + receipt);
+      }
+    }
+  }
+
+  const member = await query(
+    'SELECT row_to_json(m) FROM (SELECT m.id::text, m.full_name, m.member_number FROM vidyanidhi.members m ' +
+    'JOIN vidyanidhi.member_assignments a ON a.society_id = m.society_id AND a.member_id = m.id ' +
+    'WHERE m.id = ' + memberId + ' AND m.society_id = ' + singleSociety + ' AND a.released_at IS NULL ' +
+    'AND a.officer_id = ' + session.accountId + ') m;'
+  );
+  if (!member) return send(response, 404, render('<p>আপনার দায়িত্বে এই সদস্য পাওয়া যায়নি।</p>'));
+  const records = JSON.parse(await query(
+    "SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC), '[]'::json) FROM (" +
+    "SELECT c.id::text, c.amount_bdt::text AS amount, to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day, c.recorded_at " +
+    'FROM vidyanidhi.member_collections c JOIN vidyanidhi.member_assignments a ON a.society_id = c.society_id AND a.id = c.assignment_id ' +
+    'WHERE a.member_id = ' + memberId + ' AND a.officer_id = ' + session.accountId + ' AND a.society_id = ' + singleSociety +
+    ' ORDER BY c.recorded_at DESC LIMIT 12) r;'
+  ));
+  const receipt = url.searchParams.get('receipt');
+  if (status === 200 && validRecordId(receipt)) {
+    const saved = records.find(record => record.id === receipt);
+    if (saved) message = 'আদায় সংরক্ষণ হয়েছে। রসিদ নম্বর ' + escapeHtml(saved.id) + '।';
+  }
+  return send(response, status, collectionPage(JSON.parse(member), records,
+    status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400));
+}
+
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
   try {
     if (request.url === '/healthz') {
@@ -596,6 +693,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await adminOfficers(request, response);
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/members/collection' && ['GET', 'POST'].includes(request.method)) {
+      return await memberCollection(request, response, url);
+    }
     if (url.pathname === '/members/assignment' && ['GET', 'POST'].includes(request.method)) {
       return await memberAssignment(request, response, url);
     }
