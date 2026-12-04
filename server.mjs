@@ -667,6 +667,72 @@ async function memberCollection(request, response, url) {
     status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400));
 }
 
+
+const localReportDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+function reportDate(input) {
+  if (!/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/.test(input ?? '')) return null;
+  const date = new Date(input + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === input ? input : null;
+}
+
+function dailyReportPage(date, report, error = '') {
+  const officers = report.officers.map(row => '<li><bdi>' + escapeHtml(row.email) + '</bdi> · ৳' +
+    escapeHtml(row.total) + ' <small>(' + escapeHtml(row.count) + ' রসিদ)</small></li>').join('');
+  const receipts = report.receipts.map(row => '<li>রসিদ ' + escapeHtml(row.receipt) + ' · ' +
+    escapeHtml(row.full_name) + ' (' + escapeHtml(row.member_number) + ') · ৳' +
+    escapeHtml(row.amount) + ' <small>· ' + escapeHtml(row.time) + '</small></li>').join('');
+  return renderAuth('<h2 id="auth-heading">দৈনিক আদায়</h2>' + (error ? '<p role="alert">' + error + '</p>' : '') +
+    '<form method="get" action="/reports/daily"><label for="report-day">তারিখ</label>' +
+    '<input id="report-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
+    '<button type="submit">রিপোর্ট দেখুন</button></form>' +
+    '<h3>মোট আদায় ৳' + escapeHtml(report.total) + '</h3><p>রসিদ: ' + escapeHtml(report.count) + '</p>' +
+    (officers ? '<h3>অফিসারভিত্তিক আদায়</h3><ul>' + officers + '</ul>' : '') +
+    (receipts ? '<h3>সর্বশেষ রসিদ</h3><ul>' + receipts + '</ul>' : '<p>এই দিনে আদায় নেই।</p>') +
+    '<p><a href="/office">অফিস ডেস্কে ফিরুন</a></p>');
+}
+
+async function dailyReport(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+
+  const requested = url.searchParams.get('day');
+  const date = requested === null ? localReportDate.format(new Date()) : reportDate(requested);
+  if (!date) {
+    return send(response, 400, dailyReportPage(localReportDate.format(new Date()),
+      { total: '0.00', count: '0', officers: [], receipts: [] }, 'সঠিক তারিখ বেছে নিন।'));
+  }
+  const daySql = "'" + date + "'::date";
+  const report = JSON.parse(await query([
+    'WITH scope AS (',
+    '  SELECT c.id, c.amount_bdt, c.recorded_at, o.username AS email, m.full_name, m.member_number',
+    '  FROM vidyanidhi.member_collections c',
+    '  JOIN vidyanidhi.member_assignments a ON a.id = c.assignment_id AND a.society_id = c.society_id',
+    '  JOIN vidyanidhi.members m ON m.id = a.member_id AND m.society_id = a.society_id',
+    '  JOIN vidyanidhi.staff_accounts o ON o.id = a.officer_id AND o.society_id = a.society_id',
+    '  JOIN vidyanidhi.staff_accounts actor ON actor.id = ' + session.accountId + ' AND actor.society_id = c.society_id',
+    '  WHERE actor.enabled AND NOT actor.password_change_required AND actor.society_id = ' + singleSociety,
+    "  AND (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND a.officer_id = actor.id))",
+    '  AND c.recorded_at >= (' + daySql + "::timestamp AT TIME ZONE 'Asia/Dhaka')",
+    '  AND c.recorded_at < ((' + daySql + " + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')",
+    '), by_officer AS (',
+    '  SELECT email, sum(amount_bdt)::text AS total, count(*)::text AS count FROM scope GROUP BY email',
+    '), recent AS (',
+    "  SELECT id::text AS receipt, amount_bdt::text AS amount, to_char(recorded_at AT TIME ZONE 'Asia/Dhaka', 'HH24:MI') AS time,",
+    '    full_name, member_number, recorded_at FROM scope ORDER BY recorded_at DESC, id DESC LIMIT 50',
+    ')',
+    "SELECT json_build_object('total', coalesce(sum(amount_bdt)::text, '0.00'), 'count', count(*)::text,",
+    "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY email), '[]'::json) FROM by_officer),",
+    "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC), '[]'::json) FROM recent)) FROM scope;",
+  ].join('\n')));
+  return send(response, 200, dailyReportPage(date, report));
+}
+
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
   try {
     if (request.url === '/healthz') {
@@ -693,6 +759,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await adminOfficers(request, response);
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/reports/daily' && request.method === 'GET') {
+      return await dailyReport(request, response, url);
+    }
     if (url.pathname === '/members/collection' && ['GET', 'POST'].includes(request.method)) {
       return await memberCollection(request, response, url);
     }
@@ -709,7 +778,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (!access) return redirect(response, '/login');
       if (session.temporary || access.temporary) return redirect(response, '/password/change');
       const adminLink = access.role === 'admin' ? '<p><a href="/admin/officers">অফিসার অ্যাকাউন্ট পরিচালনা</a></p>' : '';
-      return send(response, 200, render('<h2>অফিস ডেস্ক</h2><p><a href="/members">সদস্য তালিকা</a></p>' + adminLink + '<form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'));
+      return send(response, 200, render('<h2>অফিস ডেস্ক</h2><p><a href="/members">সদস্য তালিকা</a></p><p><a href="/reports/daily">দৈনিক আদায়</a></p>' + adminLink + '<form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'));
     }
     return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
   } catch {
