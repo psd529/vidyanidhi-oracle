@@ -154,6 +154,119 @@ function renderAuth(content) {
 </html>`;
 }
 
+const officeNavigation = [
+  ['office', '/office', 'অফিস ডেস্ক'],
+  ['members', '/members', 'সদস্য'],
+  ['reports', '/reports/daily', 'দৈনিক আদায়'],
+  ['officers', '/admin/officers', 'অফিসার অ্যাকাউন্ট'],
+];
+const officeRoles = { admin: 'অ্যাডমিন', manager: 'ম্যানেজার', credit_officer: 'ক্রেডিট অফিসার' };
+
+function officeLinks(role) {
+  return officeNavigation.filter(([key]) => key !== 'officers' || role === 'admin');
+}
+
+function renderWorkspace(title, active, role, content) {
+  const links = officeLinks(role).map(([key, href, label]) =>
+    '<a href="' + href + '"' + (active === key ? ' aria-current="page"' : '') + '>' + label + '</a>').join('');
+  return `<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${title} | বিদ্যানিধি</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 100%/1.55 "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif;
+      color: #19243b;
+      background: #f3f5fa;
+      --navy: #17243e; --ink: #19243b; --muted: #525c70;
+      --line: #d8deeb; --paper: #fff; --primary: #283b63;
+      --ring: #6848cf; --soft: #e9eef9; --link: #3d3182;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-block-size: 100vh; }
+    a { color: var(--link); text-underline-offset: .21em; }
+    :focus-visible { outline: 3px solid var(--ring); outline-offset: 3px; }
+    .skip { position: absolute; z-index: 3; inset: .5rem auto auto .5rem; background: #fff; padding: .6rem 1rem; }
+    .skip:not(:focus) { transform: translateY(-150%); }
+    .topbar {
+      background: var(--navy); color: #fff; padding: 1rem clamp(1rem, 4vw, 3rem);
+      display: flex; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; flex-wrap: wrap;
+    }
+    .brand { color: inherit; font-weight: 700; text-decoration: none; display: flex; gap: .75rem; align-items: center; }
+    .brand-mark {
+      display: grid; place-items: center; flex: 0 0 2.2rem; inline-size: 2.2rem; block-size: 2.2rem;
+      border-radius: .55rem; background: linear-gradient(145deg,#ffad5c,#f080b6 55%,#af9aff); color: #151022;
+    }
+    .session { display: flex; align-items: center; gap: .9rem; font-size: .9rem; }
+    .session form { margin: 0; }
+    .session button { margin: 0; min-height: 2.25rem; background: transparent; border: 1px solid #a3b0c9; }
+    .workspace { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 64rem); gap: clamp(1rem, 3vw, 2.5rem); width: min(100%, 85rem); margin: auto; padding: clamp(1rem, 3vw, 2.5rem); align-items: start; }
+    .nav { display: grid; gap: .35rem; padding: .65rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--paper); }
+    .nav a { display: block; padding: .65rem .75rem; border-radius: .45rem; color: var(--ink); text-decoration: none; }
+    .nav a:hover, .nav a[aria-current="page"] { background: var(--soft); }
+    .nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 3px 0 #54439c; }
+    main { min-inline-size: 0; }
+    h1 { font-size: clamp(1.65rem, 3vw, 2.25rem); line-height: 1.3; margin: 0 0 1rem; }
+    h2, h3 { line-height: 1.4; margin: 1.25rem 0 .5rem; }
+    .surface { background: var(--paper); border: 1px solid var(--line); border-radius: .95rem; padding: clamp(1rem, 3vw, 2rem); overflow-wrap: anywhere; }
+    p { margin: 0 0 .85rem; }
+    form { max-inline-size: 34rem; margin-block: 0 1.2rem; }
+    label { display: block; margin: .7rem 0 .3rem; font-weight: 650; }
+    input, select, button { font: inherit; min-height: 2.8rem; border-radius: .55rem; }
+    input, select {
+      inline-size: 100%; padding: .5rem .65rem; border: 1px solid #8792aa;
+      color: inherit; background: #fff;
+    }
+    button { margin-top: .85rem; padding: .45rem .85rem; border: 0; background: var(--primary); color: white; font-weight: 700; cursor: pointer; }
+    button:hover { background: #3c527e; }
+    ul { padding-inline-start: 1.3rem; }
+    ul li + li { margin-block-start: .45rem; }
+    .items { list-style: none; padding: 0; }
+    .items li { border-block-end: 1px solid var(--line); padding: .7rem 0; }
+    .member-meta { color: var(--muted); margin-inline-end: .55rem; }
+    .items a { margin-inline-start: .55rem; }
+    details { margin-block: 1rem; padding: .65rem 0; border-block-start: 1px solid var(--line); }
+    summary { cursor: pointer; font-weight: 650; color: var(--link); }
+    [role="alert"], [role="status"] { padding: .7rem .85rem; border-radius: .45rem; }
+    [role="alert"] { color: #852537; background: #fff0f2; }
+    [role="status"] { color: #18563a; background: #eaf7f0; }
+    .quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .8rem; list-style: none; padding: 0; margin: 0; }
+    .quick li + li { margin: 0; }
+    .quick a { display: block; padding: 1rem; border-radius: .6rem; border: 1px solid var(--line); background: #f9faff; font-weight: 700; }
+    .metric { padding: .85rem 1rem; border-radius: .65rem; background: var(--soft); margin-bottom: 1.2rem; }
+    .metric strong { display: block; font-size: clamp(1.4rem, 4vw, 2rem); font-variant-numeric: tabular-nums; }
+    .metric p { margin: 0; }
+    @media (max-width: 720px) {
+      .workspace { grid-template-columns: minmax(0,1fr); }
+      .nav { display: flex; flex-wrap: wrap; gap: .2rem .35rem; }
+      .nav a { padding: .5rem .6rem; }
+      .brand { font-size: .9rem; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main-content">মূল অংশে যান</a>
+  <header class="topbar">
+    <a class="brand" href="/office"><span class="brand-mark" aria-hidden="true">বি</span>${societyName}</a>
+    <div class="session"><span>${officeRoles[role]}</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form></div>
+  </header>
+  <div class="workspace">
+    <nav class="nav" aria-label="অফিসের বিভাগ">${links}</nav>
+    <main id="main-content"><h1>${title}</h1><div class="surface">${content}</div></main>
+  </div>
+</body>
+</html>`;
+}
+
+function officeDashboard(role) {
+  const actions = officeLinks(role).filter(([key]) => key !== 'office').map(([key, href, label]) =>
+    '<li><a href="' + href + '">' + (key === 'members' && role === 'credit_officer' ? 'আমার সদস্য ও আদায়' : label) + '</a></li>').join('');
+  return renderWorkspace('অফিস ডেস্ক', 'office', role, '<ul class="quick">' + actions + '</ul>');
+}
+
 function loginPage(error = '') {
   return renderAuth('<h2 id="auth-heading">কর্মকর্তা লগইন</h2><p>শুধু সমিতির অনুমোদিত কর্মকর্তাদের জন্য।</p>' + (error ? '<p role="alert">' + error + '</p>' : '') +
     '<form method="post" action="/login">' +
@@ -341,10 +454,9 @@ function officerPanel({ error = '', created = '', password = '', accounts = [] }
     escapeHtml(password) + '" readonly autocomplete="off" spellcheck="false"><p>নিরাপদভাবে অফিসারকে দিন। প্রথমবার ঢুকে তিনি এটি বদলাবেন।</p>' : '';
   const roster = accounts.length ? '<h3>সাম্প্রতিক অ্যাকাউন্ট</h3><ul>' + accounts.map(account => '<li>' +
     escapeHtml(account.email) + ' · ' + escapeHtml(assignableRoles[account.role]) + '</li>').join('') + '</ul>' : '';
-  return renderAuth('<h2 id="auth-heading">অফিসার অ্যাকাউন্ট</h2>' +
+  return renderWorkspace('অফিসার অ্যাকাউন্ট', 'officers', 'admin',
     (error ? '<p role="alert">' + error + '</p>' : '') + confirmation +
-    (created ? '<p><a href="/admin/officers">আরেকটি অ্যাকাউন্ট তৈরি করুন</a></p>' : form + roster) +
-    '<p><a href="/office">অফিস ডেস্কে ফিরুন</a></p>');
+    (created ? '<p><a href="/admin/officers">আরেকটি অ্যাকাউন্ট তৈরি করুন</a></p>' : form + roster));
 }
 
 async function adminOfficers(request, response) {
@@ -401,23 +513,24 @@ function sqlText(value) {
 }
 
 function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false) {
-  const list = rows.slice(0, 50).map(row => '<li><bdi>' + escapeHtml(row.member_number) + '</bdi> <strong>' +
+  const list = rows.slice(0, 50).map(row => '<li><bdi class="member-meta">' + escapeHtml(row.member_number) + '</bdi> <strong>' +
     escapeHtml(row.full_name) + '</strong>' +
     (canCreate ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') +
     (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + '</li>').join('');
-  const createForm = canCreate ? '<h3>নতুন সদস্য নিবন্ধন</h3><form action="/members" method="post">' +
+  const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form action="/members" method="post">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
-    '<button type="submit">সদস্য যোগ করুন</button></form>' : '';
-  return renderAuth('<h2 id="auth-heading">সদস্য তালিকা</h2>' +
+    '<button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
+  const role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager';
+  return renderWorkspace(canCollect ? 'আমার সদস্য' : 'সদস্য তালিকা', 'members', role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
     '<form action="/members" method="get"><label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>' +
     '<input id="member-search" name="q" value="' + escapeHtml(term) + '" maxlength="100">' +
     '<button type="submit">খুঁজুন</button></form>' +
-    (list ? '<ul>' + list + '</ul>' : '<p>কোনো সদস্য পাওয়া যায়নি।</p>') +
+    (list ? '<ul class="items">' + list + '</ul>' : '<p>কোনো সদস্য পাওয়া যায়নি।</p>') +
     (page > 1 ? '<p><a href="/members?' + escapeHtml(new URLSearchParams({ q: term, page: String(page - 1) })) + '">আগের পৃষ্ঠা</a></p>' : '') +
     (rows.length > 50 ? '<p><a href="/members?' + escapeHtml(new URLSearchParams({ q: term, page: String(page + 1) })) + '">পরের পৃষ্ঠা</a></p>' : '') +
-    createForm + '<p><a href="/office">অফিস ডেস্কে ফিরুন</a></p>');
+    createForm);
 }
 
 async function createMember(request, response, session, access) {
@@ -480,7 +593,7 @@ function validRecordId(value) {
 function assignmentPage(member, officers, notice = '') {
   const options = officers.map(officer => '<option value="' + escapeHtml(officer.id) + '"' +
     (officer.id === member.current_officer_id ? ' selected' : '') + '>' + escapeHtml(officer.email) + '</option>').join('');
-  return renderAuth('<h2 id="auth-heading">ক্রেডিট অফিসার বণ্টন</h2>' +
+  return renderWorkspace('ক্রেডিট অফিসার বণ্টন', 'members', 'admin',
     '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
     (member.current_officer_email ? '<p>বর্তমান দায়িত্বে: ' + escapeHtml(member.current_officer_email) + '</p>' : '<p>এখনো দায়িত্ব দেওয়া হয়নি।</p>') +
     (notice ? '<p role="status">' + notice + '</p>' : '') +
@@ -585,7 +698,7 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
   const history = records.length ? '<h3>সাম্প্রতিক আদায়</h3><ul>' + records.map(item =>
     '<li>রসিদ ' + escapeHtml(item.id) + ' · ৳' + escapeHtml(item.amount) + ' · ' + escapeHtml(item.day) + '</li>').join('') +
     '</ul>' : '<p>এখনো কোনো আদায় দেখা যাচ্ছে না।</p>';
-  return renderAuth('<h2 id="auth-heading">সদস্যের টাকা আদায়</h2>' +
+  return renderWorkspace('সদস্যের টাকা আদায়', 'members', 'credit_officer',
     '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
     (message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
     '<form action="/members/collection?id=' + escapeHtml(member.id) + '" method="post">' +
@@ -678,20 +791,19 @@ function reportDate(input) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === input ? input : null;
 }
 
-function dailyReportPage(date, report, error = '') {
+function dailyReportPage(date, report, role, error = '') {
   const officers = report.officers.map(row => '<li><bdi>' + escapeHtml(row.email) + '</bdi> · ৳' +
     escapeHtml(row.total) + ' <small>(' + escapeHtml(row.count) + ' রসিদ)</small></li>').join('');
   const receipts = report.receipts.map(row => '<li>রসিদ ' + escapeHtml(row.receipt) + ' · ' +
     escapeHtml(row.full_name) + ' (' + escapeHtml(row.member_number) + ') · ৳' +
     escapeHtml(row.amount) + ' <small>· ' + escapeHtml(row.time) + '</small></li>').join('');
-  return renderAuth('<h2 id="auth-heading">দৈনিক আদায়</h2>' + (error ? '<p role="alert">' + error + '</p>' : '') +
+  return renderWorkspace('দৈনিক আদায়', 'reports', role, (error ? '<p role="alert">' + error + '</p>' : '') +
     '<form method="get" action="/reports/daily"><label for="report-day">তারিখ</label>' +
     '<input id="report-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
     '<button type="submit">রিপোর্ট দেখুন</button></form>' +
-    '<h3>মোট আদায় ৳' + escapeHtml(report.total) + '</h3><p>রসিদ: ' + escapeHtml(report.count) + '</p>' +
+    '<div class="metric">মোট আদায়<strong>৳' + escapeHtml(report.total) + '</strong><p>রসিদ: ' + escapeHtml(report.count) + '</p></div>' +
     (officers ? '<h3>অফিসারভিত্তিক আদায়</h3><ul>' + officers + '</ul>' : '') +
-    (receipts ? '<h3>সর্বশেষ রসিদ</h3><ul>' + receipts + '</ul>' : '<p>এই দিনে আদায় নেই।</p>') +
-    '<p><a href="/office">অফিস ডেস্কে ফিরুন</a></p>');
+    (receipts ? '<h3>সর্বশেষ রসিদ</h3><ul class="items">' + receipts + '</ul>' : '<p>এই দিনে আদায় নেই।</p>'));
 }
 
 async function dailyReport(request, response, url) {
@@ -705,7 +817,7 @@ async function dailyReport(request, response, url) {
   const date = requested === null ? localReportDate.format(new Date()) : reportDate(requested);
   if (!date) {
     return send(response, 400, dailyReportPage(localReportDate.format(new Date()),
-      { total: '0.00', count: '0', officers: [], receipts: [] }, 'সঠিক তারিখ বেছে নিন।'));
+      { total: '0.00', count: '0', officers: [], receipts: [] }, access.role, 'সঠিক তারিখ বেছে নিন।'));
   }
   const daySql = "'" + date + "'::date";
   const report = JSON.parse(await query([
@@ -730,7 +842,7 @@ async function dailyReport(request, response, url) {
     "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY email), '[]'::json) FROM by_officer),",
     "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC), '[]'::json) FROM recent)) FROM scope;",
   ].join('\n')));
-  return send(response, 200, dailyReportPage(date, report));
+  return send(response, 200, dailyReportPage(date, report, access.role));
 }
 
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
@@ -777,8 +889,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       const access = await officerAccess(session);
       if (!access) return redirect(response, '/login');
       if (session.temporary || access.temporary) return redirect(response, '/password/change');
-      const adminLink = access.role === 'admin' ? '<p><a href="/admin/officers">অফিসার অ্যাকাউন্ট পরিচালনা</a></p>' : '';
-      return send(response, 200, render('<h2>অফিস ডেস্ক</h2><p><a href="/members">সদস্য তালিকা</a></p><p><a href="/reports/daily">দৈনিক আদায়</a></p>' + adminLink + '<form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'));
+      return send(response, 200, officeDashboard(access.role));
     }
     return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
   } catch {
