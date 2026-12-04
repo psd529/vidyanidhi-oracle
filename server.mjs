@@ -9,8 +9,9 @@ const sessions = new Map();
 const sessionAgeSeconds = 1800;
 const cookieName = '__Host-vidyanidhi';
 const cookieFlags = '; Path=/; HttpOnly; Secure; SameSite=Strict';
-const loginError = 'সমিতির আইডি, ইউজারনেম বা পাসওয়ার্ড সঠিক নয়।';
+const loginError = 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।';
 const databaseUnavailable = 'এখন লগইন করা যাচ্ছে না। পরে আবার চেষ্টা করুন।';
+const singleSociety = '(SELECT min(id) FROM vidyanidhi.societies HAVING count(*) = 1)';
 let attemptWindow = 0;
 let attempts = 0;
 let checksInProgress = 0;
@@ -38,8 +39,8 @@ function render(content) {
 
 function loginPage(error = '') {
   return render('<h2>অফিসার লগইন</h2>' + (error ? '<p role="alert">' + error + '</p>' : '') +
-    '<form method="post" action="/login"><label for="society">সমিতির আইডি</label><input id="society" name="society" inputmode="numeric" maxlength="18" required>' +
-    '<label for="username">ইউজারনেম</label><input id="username" name="username" autocomplete="username" maxlength="64" required>' +
+    '<form method="post" action="/login">' +
+    '<label for="email">অফিসের ইমেইল</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>' +
     '<label for="password">পাসওয়ার্ড</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>' +
     '<button type="submit">প্রবেশ করুন</button></form>');
 }
@@ -90,15 +91,14 @@ async function login(request, response) {
     }
     if (tooLarge) return send(response, 413, loginPage(loginError));
     const fields = new URLSearchParams(body);
-    const society = fields.get('society')?.trim();
-    const username = fields.get('username')?.trim().toLowerCase();
+    const email = fields.get('email')?.trim().toLowerCase();
     const password = fields.get('password');
-    if (!/^[1-9][0-9]{0,17}$/.test(society ?? '') || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(username ?? '') ||
+    if (!email || email.length > 254 || !/^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/.test(email) ||
         !password || Buffer.byteLength(password) > 256) return send(response, 400, loginPage(loginError));
 
-    // The society ID and username have been restricted to SQL-literal-safe alphabets above.
+    // The email has been restricted to SQL-literal-safe alphabets above.
     const [accountId, hash] = (await query(
-      "SELECT id, password_hash FROM vidyanidhi.staff_accounts WHERE enabled AND society_id = " + society + " AND username = '" + username + "';"
+      "SELECT id, password_hash FROM vidyanidhi.staff_accounts WHERE enabled AND society_id = " + singleSociety + " AND username = '" + email + "';"
     )).split('|');
     if (!(await verifyPassword(password, hash))) return send(response, 401, loginPage(loginError));
 
@@ -145,7 +145,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       const token = sessionToken(request);
       const session = sessions.get(token);
       if (!session || session.expiresAt <= Date.now() ||
-          !(await query('SELECT 1 FROM vidyanidhi.staff_accounts WHERE enabled AND id = ' + session.accountId + ';'))) {
+          !(await query('SELECT 1 FROM vidyanidhi.staff_accounts WHERE enabled AND id = ' + session.accountId + ' AND society_id = ' + singleSociety + ';'))) {
         sessions.delete(token);
         return redirect(response, '/login');
       }
