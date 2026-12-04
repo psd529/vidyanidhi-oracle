@@ -399,7 +399,8 @@ function sqlText(value) {
 
 function memberPage(rows, term, canCreate, error = '', page = 1) {
   const list = rows.slice(0, 50).map(row => '<li><bdi>' + escapeHtml(row.member_number) + '</bdi> <strong>' +
-    escapeHtml(row.full_name) + '</strong></li>').join('');
+    escapeHtml(row.full_name) + '</strong>' +
+    (canCreate ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') + '</li>').join('');
   const createForm = canCreate ? '<h3>নতুন সদস্য নিবন্ধন</h3><form action="/members" method="post">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
@@ -454,7 +455,7 @@ async function members(request, response, url) {
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
   const rows = JSON.parse(await query(
     "SELECT coalesce(json_agg(m ORDER BY m.full_name, m.id), '[]'::json) FROM (" +
-    'SELECT m.id, m.member_number, m.full_name FROM vidyanidhi.members AS m ' +
+    'SELECT m.id::text AS id, m.member_number, m.full_name FROM vidyanidhi.members AS m ' +
     'JOIN vidyanidhi.staff_accounts AS actor ON actor.society_id = m.society_id ' +
     'WHERE actor.id = ' + session.accountId + ' AND actor.enabled AND NOT actor.password_change_required ' +
     'AND actor.society_id = ' + singleSociety +
@@ -465,6 +466,108 @@ async function members(request, response, url) {
     'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
   ));
   return send(response, 200, memberPage(rows, term, access.role === 'admin', '', page));
+}
+
+
+function validRecordId(value) {
+  return /^[1-9][0-9]{0,18}$/.test(value ?? '') && BigInt(value) <= 9223372036854775807n;
+}
+
+function assignmentPage(member, officers, notice = '') {
+  const options = officers.map(officer => '<option value="' + escapeHtml(officer.id) + '"' +
+    (officer.id === member.current_officer_id ? ' selected' : '') + '>' + escapeHtml(officer.email) + '</option>').join('');
+  return renderAuth('<h2 id="auth-heading">ক্রেডিট অফিসার বণ্টন</h2>' +
+    '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
+    (member.current_officer_email ? '<p>বর্তমান দায়িত্বে: ' + escapeHtml(member.current_officer_email) + '</p>' : '<p>এখনো দায়িত্ব দেওয়া হয়নি।</p>') +
+    (notice ? '<p role="status">' + notice + '</p>' : '') +
+    (officers.length ? '<form method="post" action="/members/assignment?id=' + escapeHtml(member.id) + '">' +
+      '<label for="officer">ক্রেডিট অফিসার</label><select id="officer" name="officer" required>' +
+      '<option value="">অফিসার বেছে নিন</option>' + options + '</select><button type="submit">দায়িত্ব সংরক্ষণ করুন</button></form>'
+      : '<p>দায়িত্ব দেওয়ার জন্য সক্রিয় ক্রেডিট অফিসার নেই।</p>') +
+    '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
+}
+
+async function saveAssignment(session, memberId, officerId) {
+  // All interpolated IDs are either validated numeric inputs or database-issued session IDs.
+  const statements = [
+    'BEGIN;',
+    'DO $assignment$',
+    'DECLARE',
+    '    society bigint;',
+    '    current_assignment bigint;',
+    '    current_officer bigint;',
+    '    transition_time timestamptz;',
+    'BEGIN',
+    "    PERFORM set_config('vidyanidhi.assignment_result', 'missing', true);",
+    '    SELECT society_id INTO society FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId +
+      " AND enabled AND NOT password_change_required AND role = 'admin' AND society_id = " + singleSociety + ' FOR SHARE;',
+    "    IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
+    '    PERFORM 1 FROM vidyanidhi.members WHERE id = ' + memberId + ' AND society_id = society FOR UPDATE;',
+    '    IF NOT FOUND THEN RETURN; END IF;',
+    '    PERFORM 1 FROM vidyanidhi.staff_accounts WHERE id = ' + officerId +
+      " AND society_id = society AND enabled AND NOT password_change_required AND role = 'credit_officer' FOR SHARE;",
+    "    IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'invalid_officer', true); RETURN; END IF;",
+    '    SELECT id, officer_id INTO current_assignment, current_officer FROM vidyanidhi.member_assignments ' +
+      'WHERE society_id = society AND member_id = ' + memberId + ' AND released_at IS NULL FOR UPDATE;',
+    '    IF current_officer IS DISTINCT FROM ' + officerId + ' THEN',
+    '        transition_time := clock_timestamp();',
+    '        UPDATE vidyanidhi.member_assignments SET released_at = transition_time WHERE id = current_assignment;',
+    '        INSERT INTO vidyanidhi.member_assignments (society_id, member_id, officer_id, assigned_at) VALUES (society, ' + memberId + ', ' + officerId + ', transition_time);',
+    '    END IF;',
+    "    PERFORM set_config('vidyanidhi.assignment_result', 'saved', true);",
+    'END;',
+    '$assignment$;',
+    "SELECT current_setting('vidyanidhi.assignment_result');",
+    'COMMIT;',
+  ];
+  return query(statements.join('\n'));
+}
+
+async function memberAssignment(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (access.role !== 'admin') return send(response, 403, render('<p>শুধু অ্যাডমিন দায়িত্ব বণ্টন করতে পারবেন।</p>'));
+
+  const memberId = url.searchParams.get('id');
+  if (!validRecordId(memberId)) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
+  let notice = url.searchParams.get('saved') === '1' ? 'দায়িত্ব সংরক্ষণ হয়েছে।' : '';
+  let status = 200;
+
+  if (request.method === 'POST') {
+    if (!isFormPost(request)) return send(response, 403, render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    const fields = await readForm(request);
+    const officerId = fields?.get('officer');
+    if (!validRecordId(officerId)) {
+      notice = 'একজন সক্রিয় ক্রেডিট অফিসার বেছে নিন।';
+      status = 400;
+    } else {
+      const result = await saveAssignment(session, memberId, officerId);
+      if (result === 'saved') return redirect(response, '/members/assignment?id=' + memberId + '&saved=1');
+      if (result === 'forbidden') return send(response, 403, render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
+      if (result === 'missing') return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
+      notice = 'বেছে নেওয়া অফিসার এখন দায়িত্ব নেওয়ার জন্য সক্রিয় নেই।';
+      status = 400;
+    }
+  }
+
+  const details = await query(
+    'SELECT row_to_json(details) FROM (SELECT m.id::text, m.member_number, m.full_name, ' +
+    'a.officer_id::text AS current_officer_id, o.username AS current_officer_email ' +
+    'FROM vidyanidhi.members m LEFT JOIN vidyanidhi.member_assignments a ' +
+    'ON a.society_id = m.society_id AND a.member_id = m.id AND a.released_at IS NULL ' +
+    'LEFT JOIN vidyanidhi.staff_accounts o ON o.id = a.officer_id AND o.society_id = m.society_id ' +
+    'WHERE m.id = ' + memberId + ' AND m.society_id = ' + singleSociety + ') details;'
+  );
+  if (!details) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
+  const officers = JSON.parse(await query(
+    "SELECT coalesce(json_agg(o ORDER BY o.email), '[]'::json) FROM (" +
+    'SELECT id::text, username AS email FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required ' +
+    "AND role = 'credit_officer' AND society_id = " + singleSociety + ') o;'
+  ));
+  return send(response, status, assignmentPage(JSON.parse(details), officers, notice));
 }
 
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
@@ -493,6 +596,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await adminOfficers(request, response);
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/members/assignment' && ['GET', 'POST'].includes(request.method)) {
+      return await memberAssignment(request, response, url);
+    }
     if (url.pathname === '/members' && ['GET', 'POST'].includes(request.method)) {
       return await members(request, response, url);
     }
