@@ -157,6 +157,7 @@ function renderAuth(content) {
 const officeNavigation = [
   ['office', '/office', 'অফিস ডেস্ক'],
   ['members', '/members', 'সদস্য'],
+  ['loans', '/loans', 'ঋণ আবেদন'],
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
   ['officers', '/admin/officers', 'অফিসার অ্যাকাউন্ট'],
@@ -220,8 +221,8 @@ function renderWorkspace(title, active, role, content) {
     p { margin: 0 0 .85rem; }
     form { max-inline-size: 34rem; margin-block: 0 1.2rem; }
     label { display: block; margin: .7rem 0 .3rem; font-weight: 650; }
-    input, select, button { font: inherit; min-height: 2.8rem; border-radius: .55rem; }
-    input, select {
+    input, select, textarea, button { font: inherit; min-height: 2.8rem; border-radius: .55rem; }
+    input, select, textarea {
       inline-size: 100%; padding: .5rem .65rem; border: 1px solid #8792aa;
       color: inherit; background: #fff;
     }
@@ -529,7 +530,8 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   const list = rows.slice(0, 50).map(row => '<li><bdi class="member-meta">' + escapeHtml(row.member_number) + '</bdi> <strong>' +
     escapeHtml(row.full_name) + '</strong>' +
     (canCreate ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') +
-    (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + ' <a href="/members/savings?id=' + escapeHtml(row.id) + '">সঞ্চয়</a></li>').join('');
+    (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + ' <a href="/members/savings?id=' + escapeHtml(row.id) + '">সঞ্চয়</a>' +
+    (canCreate || canCollect ? ' <a href="/loans/new?id=' + escapeHtml(row.id) + '">ঋণ আবেদন</a>' : '') + '</li>').join('');
   const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form action="/members" method="post">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
@@ -1081,6 +1083,135 @@ async function cashbookReport(request, response, url) {
   return send(response, 200, cashbookPage(date, JSON.parse(result), access.role));
 }
 
+
+const loanLabels = { approved: 'অনুমোদিত', rejected: 'নাকচ', pending: 'পর্যালোচনার অপেক্ষায়' };
+
+function loanEntry(row, canReview) {
+  return '<li><strong>' + escapeHtml(row.full_name) + '</strong> · ' + escapeHtml(row.member_number) +
+    ' · ৳' + escapeHtml(row.amount) + ' · ' + loanLabels[row.decision ?? 'pending'] +
+    (canReview ? ' <a href="/loans/review?id=' + escapeHtml(row.id) + '">আবেদন দেখুন</a>' : '') + '</li>';
+}
+
+function loanNotice(message) {
+  return message ? '<p role="alert">' + escapeHtml(message) + '</p>' : '';
+}
+
+async function loanRoutes(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+
+  if (url.pathname === '/loans') {
+    const rows = JSON.parse(await query([
+      "SELECT coalesce(json_agg(r ORDER BY r.decision IS NOT NULL, r.sort_id DESC),'[]'::json) FROM (",
+      'SELECT l.id::text, l.id AS sort_id, l.requested_bdt::text AS amount, l.decision, m.full_name, m.member_number',
+      'FROM vidyanidhi.loan_applications l JOIN vidyanidhi.members m ON (m.society_id,m.id)=(l.society_id,l.member_id)',
+      'JOIN vidyanidhi.staff_accounts actor ON actor.id=' + session.accountId + ' AND actor.society_id=l.society_id',
+      'WHERE actor.enabled AND NOT actor.password_change_required AND actor.society_id=' + singleSociety,
+      "AND (actor.role IN ('admin','manager') OR (actor.role='credit_officer' AND EXISTS (",
+      'SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id,a.member_id)=(l.society_id,l.member_id)',
+      'AND a.officer_id=actor.id AND a.released_at IS NULL)))',
+      'ORDER BY l.decision IS NOT NULL,l.id DESC LIMIT 50) r;',
+    ].join('\n')));
+    const content = rows.length ? '<ul class="items">' + rows.map(row => loanEntry(row, access.role === 'manager')).join('') + '</ul>'
+      : '<p>ঋণের কোনো আবেদন পাওয়া যায়নি।</p>';
+    const newLink = access.role === 'manager' ? '' : '<p><a href="/members">নতুন আবেদনের জন্য সদস্য বাছুন</a></p>';
+    const limitNote = rows.length === 50 ? '<p>অপেক্ষমাণ আবেদন আগে রেখে সর্বশেষ ৫০টি দেখানো হচ্ছে।</p>' : '';
+    return send(response, 200, renderWorkspace('ঋণ আবেদন', 'loans', access.role, newLink + content + limitNote));
+  }
+
+  const id = url.searchParams.get('id');
+  if (!validRecordId(id)) return send(response, 404, render('<p>রেকর্ড পাওয়া যায়নি।</p>'));
+  if (url.pathname === '/loans/new') {
+    if (!['admin', 'credit_officer'].includes(access.role)) return send(response, 403, render('<p>ঋণের আবেদন দেওয়ার অনুমতি নেই।</p>'));
+    const record = await query(
+      'SELECT row_to_json(m) FROM (SELECT m.full_name,m.member_number FROM vidyanidhi.members m ' +
+      'JOIN vidyanidhi.staff_accounts actor ON actor.id=' + session.accountId + ' AND actor.society_id=m.society_id ' +
+      'WHERE m.id=' + id + ' AND m.society_id=' + singleSociety +
+      " AND actor.enabled AND NOT actor.password_change_required AND (actor.role='admin' OR (actor.role='credit_officer' AND EXISTS (" +
+      'SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id,a.member_id)=(m.society_id,m.id) ' +
+      'AND a.officer_id=actor.id AND a.released_at IS NULL)))) m;'
+    );
+    if (!record) return send(response, 404, render('<p>আপনার জন্য এই সদস্য পাওয়া যায়নি।</p>'));
+    const member = JSON.parse(record);
+    const page = (status, message = '', key = randomUUID(), values = {}) => send(response, status,
+      renderWorkspace('নতুন ঋণ আবেদন', 'loans', access.role,
+        '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
+        loanNotice(message) + '<form method="post" action="/loans/new?id=' + id + '">' +
+        '<input type="hidden" name="request_id" value="' + escapeHtml(key) + '">' +
+        '<label for="loan-amount">আবেদনের পরিমাণ (৳)</label><input id="loan-amount" name="amount" inputmode="decimal" maxlength="15" value="' +
+        escapeHtml(values.amount ?? '') + '" required><label for="loan-purpose">ঋণের উদ্দেশ্য</label>' +
+        '<textarea id="loan-purpose" name="purpose" rows="3" maxlength="300" required>' + escapeHtml(values.purpose ?? '') +
+        '</textarea><button type="submit">আবেদন জমা দিন</button></form>'));
+    if (request.method === 'GET') return page(200);
+    if (!isFormPost(request)) return page(403, 'অনুমোদন যাচাই করা যায়নি।');
+    const form = await readForm(request);
+    if (!form) return page(413, 'ফর্মের তথ্য অনেক বড়।');
+    const rawAmount = (form.get('amount') ?? '').slice(0, 15);
+    const amount = normalizedAmount(form.get('amount'));
+    const key = form.get('request_id');
+    const purpose = form.get('purpose')?.trim().normalize('NFC') ?? '';
+    const validKey = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key ?? '');
+    const values = { amount: rawAmount, purpose: purpose.slice(0, 300) };
+    if (!amount || !validKey || !purpose || purpose.length > 300 || /\u0000/u.test(purpose)) {
+      return page(400, 'সঠিক পরিমাণ ও ঋণের উদ্দেশ্য লিখুন।', validKey ? key : randomUUID(), values);
+    }
+    try {
+      await query('SELECT vidyanidhi.submit_loan_application(' + singleSociety + ', ' + session.accountId +
+        ', ' + id + ", '" + key + "'::uuid, " + amount + ', ' + sqlText(purpose) + ');');
+      return redirect(response, '/loans');
+    } catch (error) {
+      if (error.databaseCode === '42501') return page(403, 'এই সদস্যের জন্য আবেদন দেওয়ার অনুমতি নেই।');
+      if (error.databaseCode === '23505') return page(409, 'এই ফর্ম থেকে আগে আবেদন জমা হয়েছে। নতুন আবেদন হলে আবার জমা দিন।', randomUUID(), values);
+      if (error.databaseCode === '22023') return page(400, 'সদস্য ও আবেদনের তথ্য আবার যাচাই করুন।', key, values);
+      throw error;
+    }
+  }
+
+  if (access.role !== 'manager') return send(response, 403, render('<p>শুধু ম্যানেজার আবেদন পর্যালোচনা করবেন।</p>'));
+  const result = await query(
+    'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,l.decision,l.decision_note ' +
+    'FROM vidyanidhi.loan_applications l JOIN vidyanidhi.members m ON (m.society_id,m.id)=(l.society_id,l.member_id) ' +
+    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=l.society_id AND actor.id=' + session.accountId +
+    " WHERE l.id=" + id + ' AND l.society_id=' + singleSociety +
+    " AND actor.enabled AND NOT actor.password_change_required AND actor.role='manager') r;"
+  );
+  if (!result) return send(response, 404, render('<p>ঋণের আবেদন পাওয়া যায়নি।</p>'));
+  const item = JSON.parse(result);
+  const page = (status, message = '') => send(response, status, renderWorkspace('ঋণ আবেদন পর্যালোচনা', 'loans', access.role,
+    '<p><strong>' + escapeHtml(item.full_name) + '</strong> · ' + escapeHtml(item.member_number) + ' · ৳' + escapeHtml(item.amount) + '</p>' +
+    '<p>উদ্দেশ্য: ' + escapeHtml(item.purpose) + '</p><p>' + loanLabels[item.decision ?? 'pending'] + '</p>' + loanNotice(message) +
+    (item.decision ? (item.decision_note ? '<p>মন্তব্য: ' + escapeHtml(item.decision_note) + '</p>' : '') :
+      '<form method="post" action="/loans/review?id=' + id + '">' +
+      '<label for="decision">সিদ্ধান্ত</label><select id="decision" name="decision" required><option value="">বাছুন</option>' +
+      '<option value="approved">অনুমোদন</option><option value="rejected">নাকচ</option></select>' +
+      '<label for="decision-note">মন্তব্য (নাকচ করলে কারণ লিখুন)</label>' +
+      '<textarea name="note" id="decision-note" rows="3" maxlength="300"></textarea>' +
+      '<button type="submit">সিদ্ধান্ত সংরক্ষণ করুন</button></form>') +
+    '<p><a href="/loans">আবেদনের তালিকায় ফিরুন</a></p>'));
+  if (request.method === 'GET') return page(200);
+  if (!isFormPost(request)) return page(403, 'অনুমোদন যাচাই করা যায়নি।');
+  const form = await readForm(request);
+  if (!form) return page(413, 'ফর্মের তথ্য অনেক বড়।');
+  const decision = form.get('decision');
+  const note = form.get('note')?.trim().normalize('NFC') ?? '';
+  if (!['approved', 'rejected'].includes(decision) || note.length > 300 || /\u0000/u.test(note) || (decision === 'rejected' && !note)) {
+    return page(400, 'সিদ্ধান্ত বাছুন এবং নাকচ করলে কারণ লিখুন।');
+  }
+  try {
+    await query('SELECT vidyanidhi.review_loan_application(' + singleSociety + ', ' + session.accountId +
+      ', ' + id + ", '" + decision + "', " + sqlText(note) + ');');
+    return redirect(response, '/loans/review?id=' + id);
+  } catch (error) {
+    if (error.databaseCode === '42501') return page(403, 'এই আবেদন পর্যালোচনার অনুমতি নেই।');
+    if (error.databaseCode === '23505') return page(409, 'এই আবেদনে ইতিমধ্যে সিদ্ধান্ত হয়েছে।');
+    if (error.databaseCode === '22023') return page(400, 'আবেদন ও সিদ্ধান্তের তথ্য আবার যাচাই করুন।');
+    throw error;
+  }
+}
+
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
   try {
     if (request.url === '/healthz') {
@@ -1107,6 +1238,10 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await adminOfficers(request, response);
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/loans' && request.method === 'GET' ||
+        ['/loans/new', '/loans/review'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
+      return await loanRoutes(request, response, url);
+    }
     if (url.pathname === '/reports/cashbook' && request.method === 'GET') {
       return await cashbookReport(request, response, url);
     }
