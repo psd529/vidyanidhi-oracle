@@ -516,7 +516,7 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   const list = rows.slice(0, 50).map(row => '<li><bdi class="member-meta">' + escapeHtml(row.member_number) + '</bdi> <strong>' +
     escapeHtml(row.full_name) + '</strong>' +
     (canCreate ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') +
-    (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + '</li>').join('');
+    (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + ' <a href="/members/savings?id=' + escapeHtml(row.id) + '">সঞ্চয়</a></li>').join('');
   const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form action="/members" method="post">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
@@ -845,6 +845,150 @@ async function dailyReport(request, response, url) {
   return send(response, 200, dailyReportPage(date, report, access.role));
 }
 
+
+function memberSavingsPage(data, role, notice = '', failed = false) {
+  const member = data.member;
+  const accounts = data.accounts;
+  const openAccounts = accounts.filter(account => !account.closed);
+  const entries = accounts.map(account => '<li><strong>' + escapeHtml(account.label) + '</strong> · ৳' +
+    escapeHtml(account.deposited) + ' জমা' + (account.closed ? ' · বন্ধ' : '') +
+    '<span class="member-meta"> · দৈনিক লক্ষ্য ৳' + escapeHtml(account.target) + '</span></li>').join('');
+  const url = '/members/savings?id=' + escapeHtml(member.id);
+  const create = role === 'admin' ? '<details' + (failed ? ' open' : '') + '><summary>সঞ্চয় হিসাব খুলুন</summary>' +
+    '<form method="post" action="' + url + '"><input type="hidden" name="action" value="open">' +
+    '<label for="savings-label">হিসাবের নাম</label><input id="savings-label" name="label" maxlength="80" required>' +
+    '<button type="submit">হিসাব খুলুন</button></form></details>' : '';
+  const receiptOptions = data.receipts.map(receipt => '<option value="' + escapeHtml(receipt.id) + '">রসিদ ' +
+    escapeHtml(receipt.id) + ' · ৳' + escapeHtml(receipt.amount) + ' · ' + escapeHtml(receipt.day) + '</option>').join('');
+  const accountOptions = openAccounts.map(account => '<option value="' + escapeHtml(account.id) + '">' +
+    escapeHtml(account.label) + '</option>').join('');
+  const post = role !== 'admin' ? '' : receiptOptions && accountOptions
+    ? '<h2>রসিদ সঞ্চয়ে পোস্ট করুন</h2><form method="post" action="' + url + '">' +
+      '<input type="hidden" name="action" value="post"><label for="receipt">আদায়ের রসিদ</label>' +
+      '<select id="receipt" name="receipt" required><option value="">রসিদ বাছুন</option>' + receiptOptions + '</select>' +
+      '<label for="savings-account">সঞ্চয় হিসাব</label><select id="savings-account" name="account" required>' +
+      '<option value="">হিসাব বাছুন</option>' + accountOptions +
+      '</select><button type="submit">সঞ্চয়ে পোস্ট করুন</button></form>'
+    : '<p>' + (openAccounts.length ? 'পোস্ট করার মতো নতুন আদায়ের রসিদ নেই।' : 'জমা পোস্টের আগে একটি সঞ্চয় হিসাব খুলুন।') + '</p>';
+  return renderWorkspace('সদস্যের সঞ্চয়', 'members', role,
+    '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
+    (notice ? '<p role="' + (failed ? 'alert' : 'status') + '">' + escapeHtml(notice) + '</p>' : '') +
+    (entries ? '<ul class="items">' + entries + '</ul>' : '<p>এই সদস্যের সঞ্চয় হিসাব নেই।</p>') +
+    create + post + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
+}
+
+async function savingsDetails(session, memberId, journalId) {
+  const recentReceiptSql = [
+    "SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC, r.id DESC), '[]'::json) FROM (",
+    'SELECT c.id::text, c.amount_bdt::text AS amount, c.recorded_at,',
+    "to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day",
+    'FROM member_scope m JOIN vidyanidhi.member_assignments a ON (a.society_id, a.member_id) = (m.society_id, m.id)',
+    'JOIN vidyanidhi.member_collections c ON (c.society_id, c.assignment_id) = (a.society_id, a.id)',
+    "WHERE m.role = 'admin' AND NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j",
+    'WHERE (j.society_id, j.collection_id) = (c.society_id, c.id))',
+    'ORDER BY c.recorded_at DESC, c.id DESC LIMIT 50) r',
+  ].join(' ');
+  const result = await query([
+    'WITH member_scope AS (',
+    'SELECT m.id, m.society_id, m.full_name, m.member_number, actor.role FROM vidyanidhi.members m',
+    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id = m.society_id AND actor.id = ' + session.accountId,
+    'WHERE actor.enabled AND NOT actor.password_change_required AND m.society_id = ' + singleSociety + ' AND m.id = ' + memberId,
+    "AND (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND EXISTS (",
+    'SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id, a.member_id) = (m.society_id, m.id)',
+    'AND a.officer_id = actor.id AND a.released_at IS NULL)))',
+    '), accounts AS (',
+    'SELECT s.id::text, s.label, s.daily_target_bdt::text AS target, s.closed_at IS NOT NULL AS closed,',
+    "coalesce(sum(l.amount_bdt)::text, '0.00') AS deposited",
+    'FROM member_scope m JOIN vidyanidhi.savings_accounts s ON (s.society_id, s.member_id) = (m.society_id, m.id)',
+    'LEFT JOIN vidyanidhi.savings_receipt_postings p ON (p.society_id, p.savings_account_id) = (s.society_id, s.id)',
+    'LEFT JOIN vidyanidhi.journal_entries j ON (j.society_id, j.id) = (p.society_id, p.journal_id) AND j.posted_at IS NOT NULL',
+    'LEFT JOIN vidyanidhi.journal_lines l ON (l.society_id, l.journal_id) = (j.society_id, j.id)',
+    "AND l.side = 'credit' AND l.account_code = 'member_savings_payable' GROUP BY s.id",
+    ') SELECT json_build_object(',
+    "'member', json_build_object('id', m.id::text, 'full_name', m.full_name, 'member_number', m.member_number),",
+    "'accounts', (SELECT coalesce(json_agg(accounts ORDER BY accounts.label, accounts.id), '[]'::json) FROM accounts),",
+    "'receipts', (" + recentReceiptSql + "),",
+    "'posted', EXISTS(SELECT 1 FROM vidyanidhi.savings_receipt_postings p JOIN vidyanidhi.savings_accounts s",
+    'ON (s.society_id, s.id) = (p.society_id, p.savings_account_id)',
+    'WHERE (s.society_id, s.member_id) = (m.society_id, m.id) AND p.journal_id = ' + journalId + '))',
+    'FROM member_scope m;',
+  ].join('\n'));
+  return result ? JSON.parse(result) : null;
+}
+
+async function openSavingsAccount(session, memberId, label) {
+  return query([
+    'BEGIN;',
+    "SELECT pg_advisory_xact_lock(hashtextextended('open_savings:' || " + memberId + '::text, 0));',
+    'WITH actor AS MATERIALIZED (SELECT a.society_id FROM vidyanidhi.staff_accounts a',
+    'JOIN vidyanidhi.members m ON m.society_id = a.society_id AND m.id = ' + memberId,
+    'WHERE a.id = ' + session.accountId + " AND a.enabled AND a.role = 'admin' AND NOT a.password_change_required",
+    'AND a.society_id = ' + singleSociety + ' FOR SHARE OF a),',
+    'created AS (INSERT INTO vidyanidhi.savings_accounts (society_id, member_id, label)',
+    'SELECT society_id, ' + memberId + ', ' + sqlText(label) + ' FROM actor WHERE NOT EXISTS (',
+    'SELECT 1 FROM vidyanidhi.savings_accounts s WHERE s.society_id = actor.society_id AND s.member_id = ' + memberId +
+      ' AND s.closed_at IS NULL AND lower(s.label) = lower(' + sqlText(label) + ')) RETURNING id)',
+    "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN 'opened' WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;",
+    'COMMIT;',
+  ].join('\n'));
+}
+
+async function memberSavings(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  const memberId = url.searchParams.get('id');
+  if (!validRecordId(memberId)) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
+  const requestedJournal = url.searchParams.get('posted');
+  const details = await savingsDetails(session, memberId, validRecordId(requestedJournal) ? requestedJournal : 'NULL');
+  if (!details) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
+  if (request.method === 'GET') {
+    return send(response, 200, memberSavingsPage(details, access.role,
+      access.role === 'admin' && details.posted ? 'রসিদ সঞ্চয় হিসাবে পোস্ট হয়েছে।' : ''));
+  }
+  if (access.role !== 'admin' || !isFormPost(request)) {
+    return send(response, 403, render('<p>শুধু অ্যাডমিন এই কাজ করতে পারবেন।</p>'));
+  }
+  const fields = await readForm(request);
+  if (!fields) return send(response, 413, render('<p>ফর্মের তথ্য অনেক বড়।</p>'));
+  const action = fields.get('action');
+  const base = '/members/savings?id=' + memberId;
+  const error = (status, message) => send(response, status, memberSavingsPage(details, access.role, message, true));
+
+  if (action === 'open') {
+    const label = fields.get('label')?.trim().normalize('NFC') ?? '';
+    if (!label || label.length > 80 || /[\u0000-\u001f\u007f-\u009f]/u.test(label)) {
+      return error(400, 'সঞ্চয় হিসাবের নাম দিন।');
+    }
+    const result = await openSavingsAccount(session, memberId, label);
+    if (result === 'duplicate') return error(409, 'এই নামে ইতিমধ্যে একটি চালু সঞ্চয় হিসাব আছে।');
+    if (result !== 'opened') return error(403, 'অ্যাডমিনের অনুমতি যাচাই করা যায়নি।');
+    return redirect(response, base);
+  }
+
+  const receipt = fields.get('receipt');
+  const account = fields.get('account');
+  if (action !== 'post' || !validRecordId(receipt) || !validRecordId(account)) {
+    return error(400, 'সঠিক রসিদ ও সঞ্চয় হিসাব বাছুন।');
+  }
+  try {
+    const journal = await query(
+      'SELECT vidyanidhi.post_savings_receipt(s.society_id, ' + session.accountId + ', ' + receipt + ', s.id) ' +
+      'FROM vidyanidhi.savings_accounts s WHERE s.id = ' + account + ' AND s.member_id = ' + memberId +
+      ' AND s.society_id = ' + singleSociety + ';'
+    );
+    if (!validRecordId(journal)) return error(400, 'এই সদস্যের সঞ্চয় হিসাব বাছুন।');
+    return redirect(response, base + '&posted=' + journal);
+  } catch (failure) {
+    if (failure.databaseCode === '22023') return error(400, 'এই রসিদটি বাছা সঞ্চয় হিসাবে পোস্ট করা যাবে না।');
+    if (failure.databaseCode === '23505') return error(409, 'রসিদটি ইতিমধ্যে অন্য হিসাবে পোস্ট হয়েছে।');
+    if (failure.databaseCode === '42501') return error(403, 'অ্যাডমিনের অনুমতি যাচাই করা যায়নি।');
+    throw failure;
+  }
+}
+
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
   try {
     if (request.url === '/healthz') {
@@ -873,6 +1017,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     const url = new URL(request.url, 'http://localhost');
     if (url.pathname === '/reports/daily' && request.method === 'GET') {
       return await dailyReport(request, response, url);
+    }
+    if (url.pathname === '/members/savings' && ['GET', 'POST'].includes(request.method)) {
+      return await memberSavings(request, response, url);
     }
     if (url.pathname === '/members/collection' && ['GET', 'POST'].includes(request.method)) {
       return await memberCollection(request, response, url);
