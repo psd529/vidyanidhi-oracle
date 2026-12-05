@@ -158,12 +158,17 @@ const officeNavigation = [
   ['office', '/office', 'অফিস ডেস্ক'],
   ['members', '/members', 'সদস্য'],
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
+  ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
   ['officers', '/admin/officers', 'অফিসার অ্যাকাউন্ট'],
 ];
 const officeRoles = { admin: 'অ্যাডমিন', manager: 'ম্যানেজার', credit_officer: 'ক্রেডিট অফিসার' };
 
 function officeLinks(role) {
-  return officeNavigation.filter(([key]) => key !== 'officers' || role === 'admin');
+  return officeNavigation.filter(([key]) => {
+    if (key === 'officers') return role === 'admin';
+    if (key === 'cashbook') return role === 'admin' || role === 'manager';
+    return true;
+  });
 }
 
 function renderWorkspace(title, active, role, content) {
@@ -239,6 +244,14 @@ function renderWorkspace(title, active, role, content) {
     .metric { padding: .85rem 1rem; border-radius: .65rem; background: var(--soft); margin-bottom: 1.2rem; }
     .metric strong { display: block; font-size: clamp(1.4rem, 4vw, 2rem); font-variant-numeric: tabular-nums; }
     .metric p { margin: 0; }
+    .ledger-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .7rem; }
+    .ledger-summary div { background: var(--soft); border-radius: .6rem; padding: .65rem .85rem; }
+    .ledger-summary dd { margin: .2rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: start; }
+    th, td { padding: .55rem; text-align: start; border-block-end: 1px solid var(--line); }
+    thead, tfoot { background: #f0f3fa; }
+    .amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
     @media (max-width: 720px) {
       .workspace { grid-template-columns: minmax(0,1fr); }
       .nav { display: flex; flex-wrap: wrap; gap: .2rem .35rem; }
@@ -989,6 +1002,85 @@ async function memberSavings(request, response, url) {
   }
 }
 
+
+function cashbookPage(date, report, role, notice = '') {
+  const money = value => '৳' + escapeHtml(value);
+  const summary = '<dl class="ledger-summary">' +
+    [['আগের বইয়ের নগদ', report.opening], ['দিনের প্রাপ্তি', report.received], ['দিনের প্রদান', report.paid], ['দিনশেষের বইয়ের নগদ', report.closing]]
+      .map(([label, amount]) => '<div><dt>' + label + '</dt><dd>' + money(amount) + '</dd></div>').join('') + '</dl>';
+  const accounts = report.accounts.map(row => '<tr><th scope="row">' + escapeHtml(row.label) + '</th>' +
+    '<td class="amount">' + money(row.debit_balance) + '</td><td class="amount">' + money(row.credit_balance) + '</td></tr>').join('');
+  const recent = report.recent.map(row => '<tr><td>' + escapeHtml(row.id) + '</td><th scope="row">' +
+    escapeHtml(row.memo) + '</th><td class="amount">' + money(row.received) +
+    '</td><td class="amount">' + money(row.paid) + '</td></tr>').join('');
+  return renderWorkspace('ক্যাশবুক ও ট্রায়াল ব্যালেন্স', 'cashbook', role,
+    (notice ? '<p role="alert">' + escapeHtml(notice) + '</p>' : '') +
+    '<form action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
+    '<input id="cashbook-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
+    '<button type="submit">হিসাব দেখুন</button></form>' + summary +
+    '<h2>দিনের পোস্ট করা নগদ লেনদেন</h2>' +
+    (recent ? '<div class="table-scroll"><table><thead><tr><th scope="col">জার্নাল</th><th scope="col">বিবরণ</th>' +
+      '<th scope="col">প্রাপ্তি</th><th scope="col">প্রদান</th></tr></thead><tbody>' + recent + '</tbody></table></div>'
+      : '<p>এই দিনে পোস্ট করা নগদ লেনদেন নেই।</p>') +
+    (report.more ? '<p>সর্বশেষ ৫০টি নগদ জার্নাল দেখানো হচ্ছে। মোট হিসাবে দিনের সব জার্নাল আছে।</p>' : '') +
+    '<h2>তারিখ পর্যন্ত ট্রায়াল ব্যালেন্স</h2>' +
+    (accounts ? '<div class="table-scroll"><table><thead><tr><th scope="col">খাত</th><th scope="col">ডেবিট ব্যালেন্স</th>' +
+      '<th scope="col">ক্রেডিট ব্যালেন্স</th></tr></thead><tbody>' + accounts + '</tbody><tfoot><tr><th scope="row">মোট</th>' +
+      '<td class="amount">' + money(report.debit) + '</td><td class="amount">' + money(report.credit) +
+      '</td></tr></tfoot></table></div>' : '<p>এই তারিখ পর্যন্ত খাতায় পোস্ট করা হিসাব নেই।</p>'));
+}
+
+const emptyCashbook = { opening: '0.00', received: '0.00', paid: '0.00', closing: '0.00',
+  accounts: [], recent: [], more: false, debit: '0.00', credit: '0.00' };
+
+async function cashbookReport(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (!['admin', 'manager'].includes(access.role)) {
+    return send(response, 403, render('<p>ক্যাশবুক ও ট্রায়াল ব্যালেন্স অ্যাডমিন এবং ম্যানেজারের জন্য।</p>'));
+  }
+  const day = url.searchParams.get('day');
+  const date = day === null ? localReportDate.format(new Date()) : reportDate(day);
+  if (!date) return send(response, 400,
+    cashbookPage(localReportDate.format(new Date()), emptyCashbook, access.role, 'সঠিক তারিখ বেছে নিন।'));
+  const dateSql = "'" + date + "'::date";
+  const result = await query([
+    'WITH actor AS (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId,
+    "AND enabled AND NOT password_change_required AND role IN ('admin','manager') AND society_id = " + singleSociety + '),',
+    'lines AS (SELECT j.id, j.entry_day, j.memo, l.side, l.amount_bdt, l.account_code, a.label',
+    'FROM actor JOIN vidyanidhi.journal_entries j ON j.society_id = actor.society_id',
+    'JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id) = (j.society_id,j.id)',
+    'JOIN vidyanidhi.ledger_accounts a ON (a.society_id,a.code) = (l.society_id,l.account_code)',
+    'WHERE j.posted_at IS NOT NULL AND j.entry_day <= ' + dateSql + '),',
+    "cash AS (SELECT * FROM lines WHERE account_code = 'cash_on_hand'),",
+    'cash_totals AS (SELECT',
+    "coalesce(sum(CASE WHEN side = 'debit' THEN amount_bdt ELSE -amount_bdt END) FILTER (WHERE entry_day < " + dateSql + '),0) AS opening,',
+    "coalesce(sum(amount_bdt) FILTER (WHERE side = 'debit' AND entry_day = " + dateSql + '),0) AS received,',
+    "coalesce(sum(amount_bdt) FILTER (WHERE side = 'credit' AND entry_day = " + dateSql + '),0) AS paid FROM cash),',
+    'account_totals AS (SELECT account_code, label,',
+    "sum(CASE WHEN side='debit' THEN amount_bdt ELSE -amount_bdt END) AS balance FROM lines GROUP BY account_code,label),",
+    'recent AS (SELECT id, memo,',
+    "coalesce(sum(amount_bdt) FILTER (WHERE side='debit'),0) AS received,",
+    "coalesce(sum(amount_bdt) FILTER (WHERE side='credit'),0) AS paid FROM cash WHERE entry_day = " + dateSql,
+    'GROUP BY id,memo ORDER BY id DESC LIMIT 51)',
+    "SELECT json_build_object('opening', round(opening,2)::text, 'received', round(received,2)::text,",
+    "'paid', round(paid,2)::text, 'closing', round(opening+received-paid,2)::text,",
+    "'accounts', (SELECT coalesce(json_agg(json_build_object('label',label,",
+    "'debit_balance',round(greatest(balance,0),2)::text,'credit_balance',round(greatest(-balance,0),2)::text)",
+    "ORDER BY label, account_code),'[]'::json) FROM account_totals),",
+    "'debit', (SELECT round(coalesce(sum(greatest(balance,0)),0),2)::text FROM account_totals),",
+    "'credit', (SELECT round(coalesce(sum(greatest(-balance,0)),0),2)::text FROM account_totals),",
+    "'recent', (SELECT coalesce(json_agg(json_build_object('id',id::text,'memo',memo,'received',round(received,2)::text,",
+    "'paid',round(paid,2)::text) ORDER BY id DESC),'[]'::json) FROM (SELECT * FROM recent ORDER BY id DESC LIMIT 50) r),",
+    "'more', (SELECT count(*)>50 FROM recent)) FROM actor CROSS JOIN cash_totals;",
+  ].join('\n'));
+  if (!result) return send(response, 403, render('<p>ক্যাশবুকের অনুমতি যাচাই করা যায়নি।</p>'));
+  return send(response, 200, cashbookPage(date, JSON.parse(result), access.role));
+}
+
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
   try {
     if (request.url === '/healthz') {
@@ -1015,6 +1107,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await adminOfficers(request, response);
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/reports/cashbook' && request.method === 'GET') {
+      return await cashbookReport(request, response, url);
+    }
     if (url.pathname === '/reports/daily' && request.method === 'GET') {
       return await dailyReport(request, response, url);
     }
