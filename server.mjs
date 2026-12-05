@@ -53,7 +53,7 @@ async function verifyPassword(password, storedHash) {
 
 function render(content) {
   return '<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>বিদ্যানিধি</title>' + favicon + '<style>' +
-    ':root{font-family:"Noto Sans Bengali",system-ui,sans-serif;color:#18352d;background:#edf4ef}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem}main{width:min(100%,27rem);background:#fff;border:1px solid #d3e2d8;padding:2rem;border-radius:1rem}h1{margin:0 0 .3rem;font-size:2rem}h2{font-size:1.15rem;margin:0 0 1.4rem;font-weight:500}label{display:block;margin:.9rem 0 .3rem;font-weight:600}input,button{width:100%;font:inherit;min-height:2.8rem;padding:.6rem .8rem;border:1px solid #799487;border-radius:.4rem}button{margin-top:1.25rem;color:white;background:#174d3a;cursor:pointer}input:focus-visible,button:focus-visible{outline:3px solid #217854;outline-offset:3px}p[role=alert]{color:#a12525}</style><main><h1>বিদ্যানিধি</h1>' + content + '</main></html>';
+    ':root{font-family:"Noto Sans Bengali",system-ui,sans-serif;color:#18352d;background:#edf4ef}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem}main{width:min(100%,27rem);background:#fff;border:1px solid #d3e2d8;padding:2rem;border-radius:1rem}h1{margin:0 0 .3rem;font-size:2rem}h2{font-size:1.15rem;margin:0 0 1.4rem;font-weight:500}label{display:block;margin:.9rem 0 .3rem;font-weight:600}input,button{width:100%;font:inherit;min-height:2.8rem;padding:.6rem .8rem;border:1px solid #799487;border-radius:.4rem}button{margin-top:1.25rem;color:white;background:#174d3a;cursor:pointer}input:focus-visible,button:focus-visible{outline:3px solid #217854;outline-offset:3px}p[role=alert]{color:#a12525}@media print{.screen-motto{display:none}}</style><main><p class="screen-motto">' + motto + '</p><h1>বিদ্যানিধি</h1>' + content + '</main></html>';
 }
 
 // Original public logo from psd529/bidyanidhi-shobhano-epro-237d929e at 7104d93.
@@ -132,6 +132,7 @@ function renderAuth(content) {
     h3 { margin-bottom: .35rem; }
     ul { padding-inline-start: 1.2rem; overflow-wrap: anywhere; }
     #password-rule { margin: .35rem 0 0; font-size: .88rem; }
+    @media print { .invocation { display: none; } }
     @media (max-width: 650px) {
       main { grid-template-columns: minmax(0, 1fr); max-width: 31rem; }
       header { padding: 1.5rem 1.75rem; }
@@ -144,7 +145,7 @@ function renderAuth(content) {
   <main>
     <header>
       <img class="mark" src="${logoPath}" alt="" width="96" height="96">
-      <p class="invocation">শ্রীশ্রী গুরু-গৌরাঙ্গ জয়তঃ</p>
+      <p class="invocation">${motto}</p>
       <h1>${societyName}</h1>
     </header>
     <section aria-labelledby="auth-heading">${content}</section>
@@ -175,7 +176,6 @@ function officeLinks(role) {
 function renderWorkspace(title, active, role, content) {
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
-  const printMotto = printable ? '<small class="print-motto">' + motto + '</small>' : '';
   const links = officeLinks(role).map(([key, href, label]) =>
     '<a href="' + href + '"' + (active === key ? ' aria-current="page"' : '') + '>' + label + '</a>').join('');
   return `<!doctype html>
@@ -258,7 +258,7 @@ function renderWorkspace(title, active, role, content) {
     thead, tfoot { background: #f0f3fa; }
     .amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .report-actions { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
-    .print-motto { display: none; }
+    .screen-motto { display: block; margin-bottom: .15rem; font-size: .75em; font-weight: 500; }
     .office-hero { background: linear-gradient(110deg,#202944,#303561); border-radius: .85rem; color: #fff;
       display: flex; flex-wrap: wrap; align-items: center; gap: .9rem 1.2rem; padding: clamp(1rem,4vw,2rem); margin-bottom: 1rem; }
     .office-hero img { border-radius: .75rem; background: #fff; object-fit: contain; }
@@ -269,7 +269,7 @@ function renderWorkspace(title, active, role, content) {
       body,.topbar { color: #000; background: #fff; }
       .skip,.session,.nav,.report-actions,form,button { display: none !important; }
       .topbar { padding: 0 0 .7rem; border-bottom: 2px solid #000; justify-content: flex-start; }
-      .print-motto { display: block; margin: 0 0 .35rem; }
+      .screen-motto { display: none; }
       .workspace,.surface { display: block; padding: 0; margin: .7rem 0 0; width: 100%; border: 0; box-shadow: none; }
       .table-scroll { overflow: visible; }
       table { overflow-wrap: anywhere; }
@@ -288,7 +288,7 @@ function renderWorkspace(title, active, role, content) {
 <body>
   <a class="skip" href="#main-content">মূল অংশে যান</a>
   <header class="topbar">
-    <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span>${printMotto}${societyName}</span></a>
+    <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span><small class="screen-motto">${motto}</small>${societyName}</span></a>
     <div class="session"><span>${officeRoles[role]}</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form></div>
   </header>
   <div class="workspace">
@@ -304,7 +304,7 @@ function officeDashboard(role) {
   const actions = officeLinks(role).filter(([key]) => key !== 'office').map(([key, href, label]) =>
     '<li><a href="' + href + '">' + (key === 'members' && role === 'credit_officer' ? 'আমার সদস্য ও আদায়' : label) + '</a></li>').join('');
   const hero = '<section class="office-hero"><img src="' + logoPath + '" alt="" width="72" height="72"><div>' +
-    '<p>' + motto + '</p><h2>' + escapeHtml(societyName) + '</h2></div></section>';
+    '<h2>' + escapeHtml(societyName) + '</h2></div></section>';
   return renderWorkspace('অফিস ডেস্ক', 'office', role, hero + '<ul class="quick">' + actions + '</ul>');
 }
 
@@ -1362,9 +1362,9 @@ function printPage(response, title, body, back) {
     'dl{display:grid;grid-template-columns:minmax(7rem,10rem) 1fr;gap:.4rem;margin-bottom:1.2rem}dt{color:#505a6d}dd{margin:0;font-weight:650}' +
     'table{width:100%;border-collapse:collapse}th,td{padding:.45rem;border-bottom:1px solid #ccd3df;text-align:start}td.amount{white-space:nowrap;text-align:end}' +
     'tfoot th,tfoot td{font-weight:700;border-top:2px solid #333}.sum{font-size:1.45rem;font-weight:750;margin-top:.5rem}' +
-    '@media print{nav{display:none}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0}tr{break-inside:avoid}@page{margin:14mm}}' +
+    '@media print{nav,.screen-motto{display:none}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0}tr{break-inside:avoid}@page{margin:14mm}}' +
     '</style><nav><a href="' + escapeHtml(back) + '">ফিরে যান</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
-    '<main><header><img src="' + logoPath + '" alt="" width="80" height="80"><div><p>' + motto +
+    '<main><header><img src="' + logoPath + '" alt="" width="80" height="80"><div><p class="screen-motto">' + motto +
     '</p><h1>' + escapeHtml(societyName) + '</h1></div></header><h2>' +
     escapeHtml(title) + '</h2>' + body + '</main><script>' + printAction + '</script></html>');
 }
