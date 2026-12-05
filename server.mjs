@@ -918,10 +918,24 @@ function memberSavingsPage(data, role, notice = '', failed = false) {
     '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
     (notice ? '<p role="' + (failed ? 'alert' : 'status') + '">' + escapeHtml(notice) + '</p>' : '') +
     (entries ? '<ul class="items">' + entries + '</ul>' : '<p>এই সদস্যের সঞ্চয় হিসাব নেই।</p>') +
+    '<p><a href="' + url + '&amp;view=statement">সঞ্চয় ও আদায়ের বিবরণী</a></p>' +
     create + post + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
 }
 
-async function savingsDetails(session, memberId, journalId) {
+async function savingsDetails(session, memberId, journalId, statement = false) {
+  const activitySql = statement ? [
+    "SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC, r.id DESC), '[]'::json) FROM (",
+    "SELECT c.id, c.id::text AS receipt, c.amount_bdt::text AS amount, c.recorded_at,",
+    "to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day,",
+    "CASE WHEN p.journal_id IS NOT NULL AND j.posted_at IS NOT NULL THEN 'savings'",
+    "WHEN j.posted_at IS NOT NULL THEN 'posted' ELSE 'pending' END AS status",
+    'FROM member_scope m JOIN vidyanidhi.member_assignments a ON (a.society_id, a.member_id) = (m.society_id, m.id)',
+    'JOIN vidyanidhi.member_collections c ON (c.society_id, c.assignment_id) = (a.society_id, a.id)',
+    'LEFT JOIN vidyanidhi.journal_entries j ON (j.society_id, j.collection_id) = (c.society_id, c.id)',
+    'LEFT JOIN vidyanidhi.savings_receipt_postings p ON (p.society_id, p.journal_id) = (j.society_id, j.id)',
+    "WHERE m.role IN ('admin','manager') OR (m.role = 'credit_officer' AND a.officer_id = " + session.accountId + ')',
+    'ORDER BY c.recorded_at DESC, c.id DESC LIMIT 51) r',
+  ].join(' ') : "SELECT '[]'::json";
   const recentReceiptSql = [
     "SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC, r.id DESC), '[]'::json) FROM (",
     'SELECT c.id::text, c.amount_bdt::text AS amount, c.recorded_at,',
@@ -952,6 +966,7 @@ async function savingsDetails(session, memberId, journalId) {
     "'member', json_build_object('id', m.id::text, 'full_name', m.full_name, 'member_number', m.member_number),",
     "'accounts', (SELECT coalesce(json_agg(accounts ORDER BY accounts.label, accounts.id), '[]'::json) FROM accounts),",
     "'receipts', (" + recentReceiptSql + "),",
+    "'activity', (" + activitySql + "),",
     "'posted', EXISTS(SELECT 1 FROM vidyanidhi.savings_receipt_postings p JOIN vidyanidhi.savings_accounts s",
     'ON (s.society_id, s.id) = (p.society_id, p.savings_account_id)',
     'WHERE (s.society_id, s.member_id) = (m.society_id, m.id) AND p.journal_id = ' + journalId + '))',
@@ -977,6 +992,28 @@ async function openSavingsAccount(session, memberId, label) {
   ].join('\n'));
 }
 
+function memberStatement(response, data) {
+  const member = data.member;
+  const facts = printFacts([['সদস্য', member.full_name], ['সদস্য নম্বর', member.member_number]]);
+  const accounts = data.accounts.map(account => '<tr><th scope="row">' + escapeHtml(account.label) +
+    (account.closed ? ' · বন্ধ' : '') + '</th><td class="amount">৳' + escapeHtml(account.deposited) + '</td></tr>').join('');
+  const statuses = { savings: 'সঞ্চয়ে পোস্ট হয়েছে', posted: 'খাতায় পোস্ট হয়েছে', pending: 'পোস্টের অপেক্ষায়' };
+  const receipts = data.activity.slice(0, 50).map(receipt =>
+    '<tr><td>' + escapeHtml(receipt.day) + '</td><th scope="row"><a href="/print/receipt?id=' +
+    escapeHtml(receipt.receipt) + '">' + escapeHtml(receipt.receipt) + '</a></th><td class="amount">৳' +
+    escapeHtml(receipt.amount) + '</td><td>' + escapeHtml(statuses[receipt.status]) + '</td></tr>').join('');
+  const savings = '<h3>সঞ্চয় হিসাবে পোস্ট করা জমা</h3>' + (accounts
+    ? '<table><thead><tr><th scope="col">হিসাব</th><th scope="col">মোট জমা</th></tr></thead><tbody>' + accounts + '</tbody></table>'
+    : '<p>সঞ্চয় হিসাব নেই।</p>');
+  const activity = '<h3>আদায়ের রসিদ</h3>' + (receipts
+    ? '<table><thead><tr><th scope="col">তারিখ</th><th scope="col">রসিদ</th><th scope="col">আদায়</th>' +
+      '<th scope="col">অবস্থা</th></tr></thead><tbody>' + receipts + '</tbody></table>'
+    : '<p>দেখানোর মতো আদায়ের রসিদ নেই।</p>');
+  const limit = data.activity.length > 50 ? '<p>সর্বশেষ ৫০টি রসিদ দেখানো হচ্ছে।</p>' : '';
+  return printPage(response, 'সদস্যের সঞ্চয় ও আদায়ের বিবরণী', facts + savings + activity + limit,
+    '/members/savings?id=' + member.id);
+}
+
 async function memberSavings(request, response, url) {
   const session = activeSession(request);
   if (!session) return redirect(response, '/login');
@@ -986,8 +1023,10 @@ async function memberSavings(request, response, url) {
   const memberId = url.searchParams.get('id');
   if (!validRecordId(memberId)) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const requestedJournal = url.searchParams.get('posted');
-  const details = await savingsDetails(session, memberId, validRecordId(requestedJournal) ? requestedJournal : 'NULL');
+  const statement = request.method === 'GET' && url.searchParams.get('view') === 'statement';
+  const details = await savingsDetails(session, memberId, validRecordId(requestedJournal) ? requestedJournal : 'NULL', statement);
   if (!details) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
+  if (statement) return memberStatement(response, details);
   if (request.method === 'GET') {
     return send(response, 200, memberSavingsPage(details, access.role,
       access.role === 'admin' && details.posted ? 'রসিদ সঞ্চয় হিসাবে পোস্ট হয়েছে।' : ''));
