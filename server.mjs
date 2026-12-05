@@ -160,6 +160,7 @@ const officeNavigation = [
   ['loans', '/loans', 'ঋণ আবেদন'],
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
+  ['audit', '/reports/audit', 'অডিট লগ'],
   ['officers', '/admin/officers', 'অফিসার অ্যাকাউন্ট'],
 ];
 const officeRoles = { admin: 'অ্যাডমিন', manager: 'ম্যানেজার', credit_officer: 'ক্রেডিট অফিসার' };
@@ -167,7 +168,7 @@ const officeRoles = { admin: 'অ্যাডমিন', manager: 'ম্যা�
 function officeLinks(role) {
   return officeNavigation.filter(([key]) => {
     if (key === 'officers') return role === 'admin';
-    if (key === 'cashbook') return role === 'admin' || role === 'manager';
+    if (key === 'cashbook' || key === 'audit') return role === 'admin' || role === 'manager';
     return true;
   });
 }
@@ -1268,6 +1269,49 @@ async function loanRoutes(request, response, url) {
   }
 }
 
+
+const auditLabels = {
+  collection_recorded: 'আদায় নথিভুক্ত', savings_posted: 'সঞ্চয় পোস্ট',
+  loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
+  loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
+};
+
+async function auditLog(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (!['admin', 'manager'].includes(access.role)) {
+    return send(response, 403, render('<p>অডিট লগ দেখার অনুমতি নেই।</p>'));
+  }
+
+  const before = url.searchParams.get('before');
+  if (before !== null && !validRecordId(before)) {
+    return send(response, 400, renderWorkspace('অডিট লগ', 'audit', access.role, '<p role="alert">অডিট লগের পৃষ্ঠা পাওয়া যায়নি।</p><p><a href="/reports/audit">সাম্প্রতিক কার্যক্রম দেখুন</a></p>'));
+  }
+  const rows = JSON.parse(await query([
+    "SELECT coalesce(json_agg(r ORDER BY r.sort_id DESC),'[]'::json) FROM (",
+    "SELECT e.id::text,e.id AS sort_id,e.event_type,e.target,o.username,",
+    "to_char(e.event_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI') AS event_time",
+    'FROM vidyanidhi.audit_events e JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(e.society_id,e.actor_id)',
+    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=e.society_id AND actor.id=' + session.accountId,
+    "WHERE actor.enabled AND NOT actor.password_change_required AND actor.role IN ('admin','manager') AND actor.society_id=" + singleSociety,
+    before === null ? '' : 'AND e.id < ' + before,
+    'ORDER BY e.id DESC LIMIT 51) r;',
+  ].join('\n')));
+  const entries = rows.slice(0, 50);
+  const list = entries.map(row => '<tr><td>' + escapeHtml(row.event_time) + '</td><th scope="row">' +
+    escapeHtml(auditLabels[row.event_type]) + '</th><td><bdi>' + escapeHtml(row.username) + '</bdi></td><td>' +
+    escapeHtml(row.target) + '</td></tr>').join('');
+  const table = list ? '<div class="table-scroll"><table><thead><tr><th scope="col">ঢাকা সময়</th><th scope="col">কার্যক্রম</th>' +
+    '<th scope="col">কর্মকর্তা</th><th scope="col">রেকর্ড</th></tr></thead><tbody>' + list + '</tbody></table></div>'
+    : '<p>এই পৃষ্ঠায় কোনো কার্যক্রম নেই।</p>';
+  return send(response, 200, renderWorkspace('অডিট লগ', 'audit', access.role, table +
+    (before !== null ? '<p><a href="/reports/audit">সাম্প্রতিক কার্যক্রম</a></p>' : '') +
+    (rows.length > 50 ? '<p><a href="/reports/audit?before=' + escapeHtml(entries.at(-1).id) + '">আরও পুরোনো কার্যক্রম</a></p>' : '')));
+}
+
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
   try {
     if (request.url === '/healthz') {
@@ -1297,6 +1341,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname === '/loans' && request.method === 'GET' ||
         ['/loans/new', '/loans/review'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
       return await loanRoutes(request, response, url);
+    }
+    if (url.pathname === '/reports/audit' && request.method === 'GET') {
+      return await auditLog(request, response, url);
     }
     if (url.pathname === '/reports/cashbook' && ['GET', 'POST'].includes(request.method)) {
       return await cashbookReport(request, response, url);
