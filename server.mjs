@@ -52,9 +52,15 @@ async function verifyPassword(password, storedHash) {
 }
 
 function render(content) {
-  return '<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>বিদ্যানিধি</title><style>' +
+  return '<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>বিদ্যানিধি</title>' + favicon + '<style>' +
     ':root{font-family:"Noto Sans Bengali",system-ui,sans-serif;color:#18352d;background:#edf4ef}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem}main{width:min(100%,27rem);background:#fff;border:1px solid #d3e2d8;padding:2rem;border-radius:1rem}h1{margin:0 0 .3rem;font-size:2rem}h2{font-size:1.15rem;margin:0 0 1.4rem;font-weight:500}label{display:block;margin:.9rem 0 .3rem;font-weight:600}input,button{width:100%;font:inherit;min-height:2.8rem;padding:.6rem .8rem;border:1px solid #799487;border-radius:.4rem}button{margin-top:1.25rem;color:white;background:#174d3a;cursor:pointer}input:focus-visible,button:focus-visible{outline:3px solid #217854;outline-offset:3px}p[role=alert]{color:#a12525}</style><main><h1>বিদ্যানিধি</h1>' + content + '</main></html>';
 }
+
+// Original public logo from psd529/bidyanidhi-shobhano-epro-237d929e at 7104d93.
+const logoBytes = Buffer.from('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', 'base64');
+const logoPath = '/assets/vidyanidhi-logo.webp';
+const favicon = '<link rel="icon" type="image/webp" href="' + logoPath + '">';
+const motto = 'শ্রীশ্রী গুরু-গৌরাঙ্গ জয়তঃ';
 
 const societyName = 'বিদ্যানিধি ঋণদান ও সমবায় সমিতি লিমিটেড';
 
@@ -65,6 +71,7 @@ function renderAuth(content) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${societyName}</title>
+  ${favicon}
   <style>
     :root {
       font-family: "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif;
@@ -105,17 +112,9 @@ function renderAuth(content) {
                   linear-gradient(152deg, #202944, #131d33 74%);
     }
     .mark {
-      display: grid;
-      place-items: center;
-      width: 4rem;
-      aspect-ratio: 1;
-      margin-bottom: 1.8rem;
-      border-radius: 1.05rem;
-      color: #150e25;
-      background: linear-gradient(140deg, #ffad5c 2%, #f080b6 52%, #af9aff 100%);
-      box-shadow: 0 .7rem 1.8rem #c165c04a;
-      font-size: 1.9rem;
-      font-weight: 800;
+      display: block; width: clamp(4.7rem, 11vw, 6rem); height: auto;
+      aspect-ratio: 1; object-fit: contain; background: #fff; padding: .2rem;
+      margin-bottom: 1.15rem; border-radius: 1.15rem; box-shadow: 0 .6rem 2rem #060e2a82;
     }
     .invocation { margin: 0 0 .55rem; color: #f0beae; font-size: .95rem; }
     h1 { margin: 0; max-width: 18ch; font-size: clamp(1.65rem, 3.05vw, 2.7rem); line-height: 1.3; }
@@ -136,7 +135,7 @@ function renderAuth(content) {
     @media (max-width: 650px) {
       main { grid-template-columns: minmax(0, 1fr); max-width: 31rem; }
       header { padding: 1.5rem 1.75rem; }
-      .mark { width: 2.85rem; margin-bottom: .8rem; font-size: 1.4rem; }
+      .mark { width: 4.4rem; margin-bottom: .8rem; }
       h1 { max-width: none; }
     }
   </style>
@@ -144,7 +143,7 @@ function renderAuth(content) {
 <body>
   <main>
     <header>
-      <span class="mark" aria-hidden="true">বি</span>
+      <img class="mark" src="${logoPath}" alt="" width="96" height="96">
       <p class="invocation">শ্রীশ্রী গুরু-গৌরাঙ্গ জয়তঃ</p>
       <h1>${societyName}</h1>
     </header>
@@ -174,6 +173,9 @@ function officeLinks(role) {
 }
 
 function renderWorkspace(title, active, role, content) {
+  const printable = ['reports', 'cashbook', 'audit'].includes(active);
+  const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
+  const printMotto = printable ? '<small class="print-motto">' + motto + '</small>' : '';
   const links = officeLinks(role).map(([key, href, label]) =>
     '<a href="' + href + '"' + (active === key ? ' aria-current="page"' : '') + '>' + label + '</a>').join('');
   return `<!doctype html>
@@ -182,6 +184,7 @@ function renderWorkspace(title, active, role, content) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} | বিদ্যানিধি</title>
+  ${favicon}
   <style>
     :root {
       color-scheme: light;
@@ -204,8 +207,8 @@ function renderWorkspace(title, active, role, content) {
     }
     .brand { color: inherit; font-weight: 700; text-decoration: none; display: flex; gap: .75rem; align-items: center; }
     .brand-mark {
-      display: grid; place-items: center; flex: 0 0 2.2rem; inline-size: 2.2rem; block-size: 2.2rem;
-      border-radius: .55rem; background: linear-gradient(145deg,#ffad5c,#f080b6 55%,#af9aff); color: #151022;
+      display: block; flex: 0 0 2.75rem; inline-size: 2.75rem; block-size: 2.75rem;
+      border-radius: .55rem; background: #fff; object-fit: contain;
     }
     .session { display: flex; align-items: center; gap: .9rem; font-size: .9rem; }
     .session form { margin: 0; }
@@ -254,6 +257,26 @@ function renderWorkspace(title, active, role, content) {
     th, td { padding: .55rem; text-align: start; border-block-end: 1px solid var(--line); }
     thead, tfoot { background: #f0f3fa; }
     .amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .report-actions { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
+    .print-motto { display: none; }
+    .office-hero { background: linear-gradient(110deg,#202944,#303561); border-radius: .85rem; color: #fff;
+      display: flex; flex-wrap: wrap; align-items: center; gap: .9rem 1.2rem; padding: clamp(1rem,4vw,2rem); margin-bottom: 1rem; }
+    .office-hero img { border-radius: .75rem; background: #fff; object-fit: contain; }
+    .office-hero h2,.office-hero p { margin: 0; }
+    .office-hero p { color: #e2e7f5; }
+    @media print {
+      @page { margin: 14mm; }
+      body,.topbar { color: #000; background: #fff; }
+      .skip,.session,.nav,.report-actions,form,button { display: none !important; }
+      .topbar { padding: 0 0 .7rem; border-bottom: 2px solid #000; justify-content: flex-start; }
+      .print-motto { display: block; margin: 0 0 .35rem; }
+      .workspace,.surface { display: block; padding: 0; margin: .7rem 0 0; width: 100%; border: 0; box-shadow: none; }
+      .table-scroll { overflow: visible; }
+      table { overflow-wrap: anywhere; }
+      tr { break-inside: avoid; }
+      h1,h2,h3 { break-after: avoid; }
+      a { color: inherit; text-decoration: none; }
+    }
     @media (max-width: 720px) {
       .workspace { grid-template-columns: minmax(0,1fr); }
       .nav { display: flex; flex-wrap: wrap; gap: .2rem .35rem; }
@@ -265,13 +288,14 @@ function renderWorkspace(title, active, role, content) {
 <body>
   <a class="skip" href="#main-content">মূল অংশে যান</a>
   <header class="topbar">
-    <a class="brand" href="/office"><span class="brand-mark" aria-hidden="true">বি</span>${societyName}</a>
+    <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span>${printMotto}${societyName}</span></a>
     <div class="session"><span>${officeRoles[role]}</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form></div>
   </header>
   <div class="workspace">
     <nav class="nav" aria-label="অফিসের বিভাগ">${links}</nav>
-    <main id="main-content"><h1>${title}</h1><div class="surface">${content}</div></main>
+    <main id="main-content"><h1>${title}</h1>${reportActions}<div class="surface">${content}</div></main>
   </div>
+  ${printable ? '<script>' + printAction + '</script>' : ''}
 </body>
 </html>`;
 }
@@ -279,7 +303,9 @@ function renderWorkspace(title, active, role, content) {
 function officeDashboard(role) {
   const actions = officeLinks(role).filter(([key]) => key !== 'office').map(([key, href, label]) =>
     '<li><a href="' + href + '">' + (key === 'members' && role === 'credit_officer' ? 'আমার সদস্য ও আদায়' : label) + '</a></li>').join('');
-  return renderWorkspace('অফিস ডেস্ক', 'office', role, '<ul class="quick">' + actions + '</ul>');
+  const hero = '<section class="office-hero"><img src="' + logoPath + '" alt="" width="72" height="72"><div>' +
+    '<p>' + motto + '</p><h2>' + escapeHtml(societyName) + '</h2></div></section>';
+  return renderWorkspace('অফিস ডেস্ক', 'office', role, hero + '<ul class="quick">' + actions + '</ul>');
 }
 
 function loginPage(error = '') {
@@ -294,7 +320,7 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
   response.writeHead(status, {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "'",
     'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
@@ -818,6 +844,7 @@ function dailyReportPage(date, report, role, error = '') {
     '<form method="get" action="/reports/daily"><label for="report-day">তারিখ</label>' +
     '<input id="report-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
     '<button type="submit">রিপোর্ট দেখুন</button></form>' +
+    '<p>হিসাবের তারিখ: <time datetime="' + escapeHtml(date) + '">' + escapeHtml(date) + '</time></p>' +
     '<div class="metric">মোট আদায়<strong>৳' + escapeHtml(report.total) + '</strong><p>রসিদ: ' + escapeHtml(report.count) + '</p></div>' +
     (officers ? '<h3>অফিসারভিত্তিক আদায়</h3><ul>' + officers + '</ul>' : '') +
     (receipts ? '<h3>সর্বশেষ রসিদ</h3><ul class="items">' + receipts + '</ul>' : '<p>এই দিনে আদায় নেই।</p>'));
@@ -1041,7 +1068,8 @@ function cashbookPage(date, report, role, notice = '') {
     (notice ? '<p role="alert">' + escapeHtml(notice) + '</p>' : '') +
     '<form action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
     '<input id="cashbook-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
-    '<button type="submit">হিসাব দেখুন</button></form>' + summary + renderCashClosing(date, report, role) +
+    '<button type="submit">হিসাব দেখুন</button></form>' +
+    '<p>হিসাবের তারিখ: <time datetime="' + escapeHtml(date) + '">' + escapeHtml(date) + '</time></p>' + summary + renderCashClosing(date, report, role) +
     '<h2>দিনের পোস্ট করা নগদ লেনদেন</h2>' +
     (recent ? '<div class="table-scroll"><table><thead><tr><th scope="col">জার্নাল</th><th scope="col">বিবরণ</th>' +
       '<th scope="col">প্রাপ্তি</th><th scope="col">প্রদান</th></tr></thead><tbody>' + recent + '</tbody></table></div>'
@@ -1321,13 +1349,13 @@ function printPage(response, title, body, back) {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" +
+    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" +
       printActionHash + "'",
   }).end('<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>' + escapeHtml(title) + ' | বিদ্যানিধি</title><style>' +
+    '<title>' + escapeHtml(title) + ' | বিদ্যানিধি</title>' + favicon + '<style>' +
     'body{font:100%/1.55 "Noto Sans Bengali","Nirmala UI",system-ui,sans-serif;background:#f3f5fa;color:#1b263e;margin:0;padding:clamp(.8rem,4vw,3rem)}' +
     'main{max-width:46rem;margin:auto;background:#fff;padding:clamp(1rem,5vw,2.5rem);border:1px solid #d8deeb;border-radius:.7rem;overflow-wrap:anywhere}' +
-    'header{border-bottom:1px solid #8792aa;margin-bottom:1rem}header p{margin:0;color:#535c70}h1{font-size:1.45rem;margin:.2rem 0 .75rem}h2{margin:.8rem 0}' +
+    'header{display:flex;align-items:center;gap:1rem;border-bottom:2px solid #283b63;padding-bottom:.8rem;margin-bottom:1rem}header img{display:block;width:clamp(3.5rem,13vw,5rem);height:auto;flex:none;object-fit:contain}header p{margin:0;color:#535c70}h1{font-size:1.45rem;margin:.2rem 0}h2{margin:.8rem 0}' +
     'nav{display:flex;align-items:center;justify-content:space-between;gap:.6rem;max-width:46rem;margin:0 auto .75rem}' +
     'button{font:inherit;padding:.45rem .85rem;border:0;border-radius:.4rem;color:white;background:#283b63;cursor:pointer}a{color:#392d79}' +
     ':focus-visible{outline:3px solid #6848cf;outline-offset:3px}' +
@@ -1336,7 +1364,8 @@ function printPage(response, title, body, back) {
     'tfoot th,tfoot td{font-weight:700;border-top:2px solid #333}.sum{font-size:1.45rem;font-weight:750;margin-top:.5rem}' +
     '@media print{nav{display:none}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0}tr{break-inside:avoid}@page{margin:14mm}}' +
     '</style><nav><a href="' + escapeHtml(back) + '">ফিরে যান</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
-    '<main><header><p>শ্রীশ্রী গুরু-গৌরাঙ্গ জয়তঃ</p><h1>' + escapeHtml(societyName) + '</h1></header><h2>' +
+    '<main><header><img src="' + logoPath + '" alt="" width="80" height="80"><div><p>' + motto +
+    '</p><h1>' + escapeHtml(societyName) + '</h1></div></header><h2>' +
     escapeHtml(title) + '</h2>' + body + '</main><script>' + printAction + '</script></html>');
 }
 
@@ -1405,6 +1434,14 @@ async function printRecord(request, response, url) {
 
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
   try {
+    if (request.url === logoPath && ['GET', 'HEAD'].includes(request.method)) {
+      return response.writeHead(200, {
+        'Content-Type': 'image/webp',
+        'Content-Length': logoBytes.length,
+        'Cache-Control': 'public, max-age=86400',
+        'X-Content-Type-Options': 'nosniff',
+      }).end(request.method === 'HEAD' ? undefined : logoBytes);
+    }
     if (request.url === '/healthz') {
       if (request.method !== 'GET') return response.writeHead(405, { Allow: 'GET' }).end();
       try {
