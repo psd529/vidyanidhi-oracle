@@ -1220,6 +1220,41 @@ function loanNotice(message) {
   return message ? '<p role="alert">' + escapeHtml(message) + '</p>' : '';
 }
 
+function loanPreview(response, item, id) {
+  const [whole, fraction = ''] = item.amount.split('.');
+  const principal = BigInt(whole + fraction.padEnd(2, '0').slice(0, 2));
+  const rate = 12n;
+  const count = 112n;
+  const profit = (principal * rate + 50n) / 100n;
+  const total = principal + profit;
+  const bdt = paisa => '৳' + (paisa / 100n) + '.' + String(paisa % 100n).padStart(2, '0');
+  const rows = [];
+  let priorTotal = 0n;
+  let priorPrincipal = 0n;
+  for (let number = 1n; number <= count; number++) {
+    const cumulativeTotal = (total * number + count / 2n) / count;
+    const cumulativePrincipal = cumulativeTotal * principal / total;
+    const installment = cumulativeTotal - priorTotal;
+    const principalPart = cumulativePrincipal - priorPrincipal;
+    rows.push('<tr><th scope="row">' + number + '</th><td class="amount">' + bdt(principalPart) +
+      '</td><td class="amount">' + bdt(installment - principalPart) +
+      '</td><td class="amount">' + bdt(installment) + '</td></tr>');
+    priorTotal = cumulativeTotal;
+    priorPrincipal = cumulativePrincipal;
+  }
+  const facts = printFacts([
+    ['সদস্য', item.full_name], ['সদস্য নম্বর', item.member_number], ['আবেদন', id],
+    ['মূলধন', bdt(principal)], ['এককালীন মুনাফা (' + rate + '%)', bdt(profit)],
+    ['মোট পরিশোধযোগ্য', bdt(total)], ['কিস্তির সংখ্যা', String(count)],
+  ]);
+  return printPage(response, 'ঋণের কিস্তির প্রাক্‌হিসাব', facts +
+    '<p>এটি আবেদনের প্রাক্‌হিসাব। তারিখ নির্ধারণ ও ঋণ বিতরণের হিসাব এখানে করা হয় না। বীমা আলাদা।</p>' +
+    '<table><thead><tr><th scope="col">কিস্তি</th><th scope="col">মূলধন</th><th scope="col">মুনাফা</th>' +
+    '<th scope="col">মোট</th></tr></thead><tbody>' + rows.join('') + '</tbody><tfoot><tr><th scope="row">মোট</th>' +
+    '<td class="amount">' + bdt(principal) + '</td><td class="amount">' + bdt(profit) +
+    '</td><td class="amount">' + bdt(total) + '</td></tr></tfoot></table>', '/loans/review?id=' + id);
+}
+
 async function loanRoutes(request, response, url) {
   const session = activeSession(request);
   if (!session) return redirect(response, '/login');
@@ -1304,6 +1339,7 @@ async function loanRoutes(request, response, url) {
   );
   if (!result) return send(response, 404, render('<p>ঋণের আবেদন পাওয়া যায়নি।</p>'));
   const item = JSON.parse(result);
+  if (request.method === 'GET' && url.searchParams.get('view') === 'preview') return loanPreview(response, item, id);
   const page = (status, message = '') => send(response, status, renderWorkspace('ঋণ আবেদন পর্যালোচনা', 'loans', access.role,
     '<p><strong>' + escapeHtml(item.full_name) + '</strong> · ' + escapeHtml(item.member_number) + ' · ৳' + escapeHtml(item.amount) + '</p>' +
     '<p>উদ্দেশ্য: ' + escapeHtml(item.purpose) + '</p><p>' + loanLabels[item.decision ?? 'pending'] + '</p>' + loanNotice(message) +
@@ -1314,6 +1350,7 @@ async function loanRoutes(request, response, url) {
       '<label for="decision-note">মন্তব্য (নাকচ করলে কারণ লিখুন)</label>' +
       '<textarea name="note" id="decision-note" rows="3" maxlength="300"></textarea>' +
       '<button type="submit">সিদ্ধান্ত সংরক্ষণ করুন</button></form>') +
+    '<p><a href="/loans/review?id=' + id + '&amp;view=preview">কিস্তির প্রাক্‌হিসাব</a></p>' +
     '<p><a href="/loans">আবেদনের তালিকায় ফিরুন</a></p>'));
   if (request.method === 'GET') return page(200);
   if (!isFormPost(request)) return page(403, 'অনুমোদন যাচাই করা যায়নি।');
