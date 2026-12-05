@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 
@@ -712,7 +712,7 @@ function normalizedAmount(value, allowZero = false) {
 
 function collectionPage(member, records = [], requestId = randomUUID(), message = '', failed = false) {
   const history = records.length ? '<h3>সাম্প্রতিক আদায়</h3><ul>' + records.map(item =>
-    '<li>রসিদ ' + escapeHtml(item.id) + ' · ৳' + escapeHtml(item.amount) + ' · ' + escapeHtml(item.day) + '</li>').join('') +
+    '<li><a href="/print/receipt?id=' + escapeHtml(item.id) + '">রসিদ ' + escapeHtml(item.id) + '</a> · ৳' + escapeHtml(item.amount) + ' · ' + escapeHtml(item.day) + '</li>').join('') +
     '</ul>' : '<p>এখনো কোনো আদায় দেখা যাচ্ছে না।</p>';
   return renderWorkspace('সদস্যের টাকা আদায়', 'members', 'credit_officer',
     '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
@@ -811,7 +811,7 @@ function reportDate(input) {
 function dailyReportPage(date, report, role, error = '') {
   const officers = report.officers.map(row => '<li><bdi>' + escapeHtml(row.email) + '</bdi> · ৳' +
     escapeHtml(row.total) + ' <small>(' + escapeHtml(row.count) + ' রসিদ)</small></li>').join('');
-  const receipts = report.receipts.map(row => '<li>রসিদ ' + escapeHtml(row.receipt) + ' · ' +
+  const receipts = report.receipts.map(row => '<li><a href="/print/receipt?id=' + escapeHtml(row.receipt) + '">রসিদ ' + escapeHtml(row.receipt) + '</a> · ' +
     escapeHtml(row.full_name) + ' (' + escapeHtml(row.member_number) + ') · ৳' +
     escapeHtml(row.amount) + ' <small>· ' + escapeHtml(row.time) + '</small></li>').join('');
   return renderWorkspace('দৈনিক আদায়', 'reports', role, (error ? '<p role="alert">' + error + '</p>' : '') +
@@ -1034,7 +1034,7 @@ function cashbookPage(date, report, role, notice = '') {
       .map(([label, amount]) => '<div><dt>' + label + '</dt><dd>' + money(amount) + '</dd></div>').join('') + '</dl>';
   const accounts = report.accounts.map(row => '<tr><th scope="row">' + escapeHtml(row.label) + '</th>' +
     '<td class="amount">' + money(row.debit_balance) + '</td><td class="amount">' + money(row.credit_balance) + '</td></tr>').join('');
-  const recent = report.recent.map(row => '<tr><td>' + escapeHtml(row.id) + '</td><th scope="row">' +
+  const recent = report.recent.map(row => '<tr><td><a href="/print/voucher?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.id) + '</a></td><th scope="row">' +
     escapeHtml(row.memo) + '</th><td class="amount">' + money(row.received) +
     '</td><td class="amount">' + money(row.paid) + '</td></tr>').join('');
   return renderWorkspace('ক্যাশবুক ও ট্রায়াল ব্যালেন্স', 'cashbook', role,
@@ -1312,6 +1312,97 @@ async function auditLog(request, response, url) {
     (rows.length > 50 ? '<p><a href="/reports/audit?before=' + escapeHtml(entries.at(-1).id) + '">আরও পুরোনো কার্যক্রম</a></p>' : '')));
 }
 
+
+const printAction = "document.getElementById('print-page').addEventListener('click', () => window.print());";
+const printActionHash = createHash('sha256').update(printAction).digest('base64');
+
+function printPage(response, title, body, back) {
+  response.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" +
+      printActionHash + "'",
+  }).end('<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>' + escapeHtml(title) + ' | বিদ্যানিধি</title><style>' +
+    'body{font:100%/1.55 "Noto Sans Bengali","Nirmala UI",system-ui,sans-serif;background:#f3f5fa;color:#1b263e;margin:0;padding:clamp(.8rem,4vw,3rem)}' +
+    'main{max-width:46rem;margin:auto;background:#fff;padding:clamp(1rem,5vw,2.5rem);border:1px solid #d8deeb;border-radius:.7rem;overflow-wrap:anywhere}' +
+    'header{border-bottom:1px solid #8792aa;margin-bottom:1rem}header p{margin:0;color:#535c70}h1{font-size:1.45rem;margin:.2rem 0 .75rem}h2{margin:.8rem 0}' +
+    'nav{display:flex;align-items:center;justify-content:space-between;gap:.6rem;max-width:46rem;margin:0 auto .75rem}' +
+    'button{font:inherit;padding:.45rem .85rem;border:0;border-radius:.4rem;color:white;background:#283b63;cursor:pointer}a{color:#392d79}' +
+    ':focus-visible{outline:3px solid #6848cf;outline-offset:3px}' +
+    'dl{display:grid;grid-template-columns:minmax(7rem,10rem) 1fr;gap:.4rem;margin-bottom:1.2rem}dt{color:#505a6d}dd{margin:0;font-weight:650}' +
+    'table{width:100%;border-collapse:collapse}th,td{padding:.45rem;border-bottom:1px solid #ccd3df;text-align:start}td.amount{white-space:nowrap;text-align:end}' +
+    'tfoot th,tfoot td{font-weight:700;border-top:2px solid #333}.sum{font-size:1.45rem;font-weight:750;margin-top:.5rem}' +
+    '@media print{nav{display:none}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0}tr{break-inside:avoid}@page{margin:14mm}}' +
+    '</style><nav><a href="' + escapeHtml(back) + '">ফিরে যান</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
+    '<main><header><p>শ্রীশ্রী গুরু-গৌরাঙ্গ জয়তঃ</p><h1>' + escapeHtml(societyName) + '</h1></header><h2>' +
+    escapeHtml(title) + '</h2>' + body + '</main><script>' + printAction + '</script></html>');
+}
+
+function printFacts(pairs) {
+  return '<dl>' + pairs.map(([label, value]) => '<dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd>').join('') + '</dl>';
+}
+
+async function printRecord(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+
+  const id = url.searchParams.get('id');
+  if (!validRecordId(id)) return send(response, 404, render('<p>রেকর্ড পাওয়া যায়নি।</p>'));
+
+  if (url.pathname === '/print/receipt') {
+    const row = await query([
+      'SELECT row_to_json(r) FROM (SELECT c.id::text,c.amount_bdt::text AS amount,m.full_name,m.member_number,',
+      "to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI') AS received,",
+      'o.username AS collector,j.id::text AS journal_id FROM vidyanidhi.member_collections c',
+      'JOIN vidyanidhi.member_assignments a ON (a.society_id,a.id)=(c.society_id,c.assignment_id)',
+      'JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id)',
+      'JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(a.society_id,a.officer_id)',
+      'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=c.society_id AND actor.id=' + session.accountId,
+      'LEFT JOIN vidyanidhi.journal_entries j ON j.society_id=c.society_id AND j.collection_id=c.id AND j.posted_at IS NOT NULL',
+      'WHERE c.id=' + id + ' AND actor.society_id=' + singleSociety + ' AND actor.enabled AND NOT actor.password_change_required',
+      "AND (actor.role IN ('admin','manager') OR (actor.role='credit_officer' AND a.officer_id=actor.id))) r;",
+    ].join('\n'));
+    if (!row) return send(response, 404, render('<p>আদায়ের রসিদ পাওয়া যায়নি।</p>'));
+    const data = JSON.parse(row);
+    return printPage(response, 'আদায়ের রসিদ', printFacts([
+      ['রসিদ নম্বর', data.id], ['সদস্য', data.full_name], ['সদস্য নম্বর', data.member_number],
+      ['আদায়ের সময়', data.received], ['আদায়কারী', data.collector],
+      ['খাতায় অবস্থা', data.journal_id ? 'পোস্ট হয়েছে · জার্নাল ' + data.journal_id : 'পোস্ট অপেক্ষমাণ'],
+    ]) + '<p class="sum">আদায় ৳' + escapeHtml(data.amount) + '</p>', '/reports/daily');
+  }
+
+  if (!['admin', 'manager'].includes(access.role)) return send(response, 403, render('<p>ভাউচার দেখার অনুমতি নেই।</p>'));
+  const row = await query([
+    'WITH entry AS (SELECT j.society_id,j.id,j.entry_day,j.memo,j.collection_id,o.username',
+    'FROM vidyanidhi.journal_entries j JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(j.society_id,j.created_by)',
+    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=j.society_id AND actor.id=' + session.accountId,
+    'WHERE j.id=' + id + ' AND j.posted_at IS NOT NULL AND actor.society_id=' + singleSociety,
+    "AND actor.enabled AND NOT actor.password_change_required AND actor.role IN ('admin','manager')),",
+    'lines AS (SELECT l.line_number,a.label,l.side,round(l.amount_bdt,2)::text AS amount FROM entry e',
+    'JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(e.society_id,e.id)',
+    'JOIN vidyanidhi.ledger_accounts a ON (a.society_id,a.code)=(l.society_id,l.account_code))',
+    "SELECT json_build_object('id',e.id::text,'day',e.entry_day::text,'memo',e.memo,'operator',e.username,",
+    "'receipt',e.collection_id::text,'lines',(SELECT json_agg(lines ORDER BY line_number) FROM lines),",
+    "'total',(SELECT round(sum(amount::numeric),2)::text FROM lines WHERE side='debit')) FROM entry e;",
+  ].join('\n'));
+  if (!row) return send(response, 404, render('<p>পোস্ট করা ভাউচার পাওয়া যায়নি।</p>'));
+  const data = JSON.parse(row);
+  const details = [['ভাউচার নম্বর', data.id], ['হিসাবের তারিখ', data.day], ['বিবরণ', data.memo], ['নথিভুক্ত করেছেন', data.operator]];
+  if (data.receipt) details.push(['আদায়ের রসিদ', data.receipt]);
+  const lines = data.lines.map(line => '<tr><th scope="row">' + escapeHtml(line.label) + '</th><td class="amount">' +
+    (line.side === 'debit' ? '৳' + escapeHtml(line.amount) : '—') + '</td><td class="amount">' +
+    (line.side === 'credit' ? '৳' + escapeHtml(line.amount) : '—') + '</td></tr>').join('');
+  return printPage(response, 'হিসাবের ভাউচার', printFacts(details) +
+    '<table><thead><tr><th scope="col">হিসাবের খাত</th><th scope="col">ডেবিট</th><th scope="col">ক্রেডিট</th></tr></thead><tbody>' +
+    lines + '</tbody><tfoot><tr><th scope="row">মোট</th><td class="amount">৳' + escapeHtml(data.total) +
+    '</td><td class="amount">৳' + escapeHtml(data.total) + '</td></tr></tfoot></table>', '/reports/cashbook?day=' + data.day);
+}
+
 const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
   try {
     if (request.url === '/healthz') {
@@ -1341,6 +1432,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname === '/loans' && request.method === 'GET' ||
         ['/loans/new', '/loans/review'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
       return await loanRoutes(request, response, url);
+    }
+    if (['/print/receipt','/print/voucher'].includes(url.pathname) && request.method === 'GET') {
+      return await printRecord(request, response, url);
     }
     if (url.pathname === '/reports/audit' && request.method === 'GET') {
       return await auditLog(request, response, url);
