@@ -703,9 +703,9 @@ async function memberAssignment(request, response, url) {
 }
 
 
-function normalizedAmount(value) {
+function normalizedAmount(value, allowZero = false) {
   const amount = (value ?? '').trim().replace(/[০-৯]/g, digit => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
-  if (!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0) return null;
+  if (!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount) || (!allowZero && Number(amount) === 0)) return null;
   return amount;
 }
 
@@ -761,6 +761,7 @@ async function memberCollection(request, response, url) {
         );
       } catch (error) {
         if (error.databaseCode === '42501') return send(response, 403, render('<p>এই সদস্য এখন আপনার দায়িত্বে নেই।</p>'));
+        if (error.databaseCode === '23514') return send(response, 409, render('<p>দিনের হিসাব বন্ধ হয়েছে। নতুন আদায় নেওয়া যাচ্ছে না।</p>'));
         if (error.databaseCode !== '22023') throw error;
         status = 409;
         message = 'এই ফর্ম থেকে ভিন্ন তথ্য দিয়ে আগে আদায় হয়েছে। নতুন ফর্মে আবার দিন।';
@@ -1000,10 +1001,30 @@ async function memberSavings(request, response, url) {
     if (failure.databaseCode === '22023') return error(400, 'এই রসিদটি বাছা সঞ্চয় হিসাবে পোস্ট করা যাবে না।');
     if (failure.databaseCode === '23505') return error(409, 'রসিদটি ইতিমধ্যে অন্য হিসাবে পোস্ট হয়েছে।');
     if (failure.databaseCode === '42501') return error(403, 'অ্যাডমিনের অনুমতি যাচাই করা যায়নি।');
+    if (failure.databaseCode === '23514') return error(409, 'খাতায় পোস্ট করা যায়নি। লেনদেনের দিন ও খাতের সেটিংস যাচাই করুন।');
     throw failure;
   }
 }
 
+
+
+function renderCashClosing(date, report, role) {
+  if (report.counted !== null && report.counted !== undefined) {
+    return '<h2>দৈনিক সমাপনী</h2><p role="status">দিন বন্ধ হয়েছে। গোনা নগদ ৳' + escapeHtml(report.counted) + '।</p>';
+  }
+  if (report.latest_closed && date <= report.latest_closed) {
+    return '<h2>দৈনিক সমাপনী</h2><p>তারিখটি বন্ধ হওয়া হিসাবের সময়সীমায় পড়েছে।</p>';
+  }
+  if (date > localReportDate.format(new Date())) return '';
+  const waiting = Number(report.pending ?? 0);
+  return '<h2>দৈনিক সমাপনী</h2>' +
+    (waiting ? '<p>পোস্ট বাকি রসিদ: <strong>' + escapeHtml(waiting) + '</strong>। আগে রসিদগুলো খাতায় পোস্ট করুন।</p>'
+      : role === 'manager' ? '<p>হাতে গোনা নগদ লিখে মিলিয়ে নিন। দিন বন্ধ হলে ওই তারিখ পর্যন্ত নতুন লেনদেন পোস্ট করা যাবে না।</p>' +
+        '<form method="post" action="/reports/cashbook?day=' + escapeHtml(date) + '">' +
+        '<label for="counted-cash">হাতে গোনা নগদ (৳)</label><input id="counted-cash" name="counted" inputmode="decimal" maxlength="15" required>' +
+        '<button type="submit">দিনের হিসাব বন্ধ করুন</button></form>'
+      : '<p>দিনের সমাপনী এখনো হয়নি।</p>');
+}
 
 function cashbookPage(date, report, role, notice = '') {
   const money = value => '৳' + escapeHtml(value);
@@ -1019,7 +1040,7 @@ function cashbookPage(date, report, role, notice = '') {
     (notice ? '<p role="alert">' + escapeHtml(notice) + '</p>' : '') +
     '<form action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
     '<input id="cashbook-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
-    '<button type="submit">হিসাব দেখুন</button></form>' + summary +
+    '<button type="submit">হিসাব দেখুন</button></form>' + summary + renderCashClosing(date, report, role) +
     '<h2>দিনের পোস্ট করা নগদ লেনদেন</h2>' +
     (recent ? '<div class="table-scroll"><table><thead><tr><th scope="col">জার্নাল</th><th scope="col">বিবরণ</th>' +
       '<th scope="col">প্রাপ্তি</th><th scope="col">প্রদান</th></tr></thead><tbody>' + recent + '</tbody></table></div>'
@@ -1049,6 +1070,34 @@ async function cashbookReport(request, response, url) {
   if (!date) return send(response, 400,
     cashbookPage(localReportDate.format(new Date()), emptyCashbook, access.role, 'সঠিক তারিখ বেছে নিন।'));
   const dateSql = "'" + date + "'::date";
+  let notice = '';
+  let status = 200;
+  if (request.method === 'POST') {
+    if (access.role !== 'manager' || !isFormPost(request)) return send(response, 403, render('<p>শুধু ম্যানেজার দিন বন্ধ করতে পারবেন।</p>'));
+    const values = await readForm(request);
+    if (!values) return send(response, 413, render('<p>ফর্মের তথ্য অনেক বড়।</p>'));
+    const counted = normalizedAmount(values.get('counted'), true);
+    if (counted === null || date > localReportDate.format(new Date())) {
+      notice = 'তারিখ ও হাতে গোনা নগদ সঠিকভাবে দিন।';
+      status = 400;
+    } else {
+      try {
+        await query('SELECT vidyanidhi.close_cash_day(' + singleSociety + ', ' + session.accountId + ', ' + dateSql + ', ' + counted + ');');
+        return redirect(response, '/reports/cashbook?day=' + date);
+      } catch (error) {
+        if (error.databaseCode === '42501') return send(response, 403, render('<p>সমাপনী করার অনুমতি যাচাই করা যায়নি।</p>'));
+        const explanation = {
+          '22023': 'তারিখ ও হাতে গোনা নগদ সঠিকভাবে দিন।',
+          '23505': 'এই তারিখের হিসাব আগেই বন্ধ হয়েছে।',
+          '23514': 'হাতে গোনা নগদ ও বইয়ের নগদ মিলছে না। অঙ্কটি আবার যাচাই করুন।',
+          '55000': 'আদায়ের রসিদ খাতায় পোস্ট বাকি আছে।',
+        };
+        notice = explanation[error.databaseCode];
+        if (!notice) throw error;
+        status = error.databaseCode === '22023' ? 400 : 409;
+      }
+    }
+  }
   const result = await query([
     'WITH actor AS (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId,
     "AND enabled AND NOT password_change_required AND role IN ('admin','manager') AND society_id = " + singleSociety + '),',
@@ -1077,10 +1126,17 @@ async function cashbookReport(request, response, url) {
     "'credit', (SELECT round(coalesce(sum(greatest(-balance,0)),0),2)::text FROM account_totals),",
     "'recent', (SELECT coalesce(json_agg(json_build_object('id',id::text,'memo',memo,'received',round(received,2)::text,",
     "'paid',round(paid,2)::text) ORDER BY id DESC),'[]'::json) FROM (SELECT * FROM recent ORDER BY id DESC LIMIT 50) r),",
-    "'more', (SELECT count(*)>50 FROM recent)) FROM actor CROSS JOIN cash_totals;",
+    "'more', (SELECT count(*)>50 FROM recent),",
+    "'pending', (SELECT count(*) FROM vidyanidhi.member_collections c WHERE c.society_id=actor.society_id",
+    'AND c.recorded_at < ((' + dateSql + " + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')",
+    'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j WHERE j.society_id=c.society_id AND j.collection_id=c.id',
+    'AND j.posted_at IS NOT NULL AND j.entry_day <= ' + dateSql + ')),',
+    "'counted', (SELECT round(counted_bdt,2)::text FROM vidyanidhi.cash_closings WHERE society_id=actor.society_id AND business_day=" + dateSql + '),',
+    "'latest_closed', (SELECT max(business_day)::text FROM vidyanidhi.cash_closings WHERE society_id=actor.society_id))",
+    'FROM actor CROSS JOIN cash_totals;',
   ].join('\n'));
   if (!result) return send(response, 403, render('<p>ক্যাশবুকের অনুমতি যাচাই করা যায়নি।</p>'));
-  return send(response, 200, cashbookPage(date, JSON.parse(result), access.role));
+  return send(response, status, cashbookPage(date, JSON.parse(result), access.role, notice));
 }
 
 
@@ -1242,7 +1298,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
         ['/loans/new', '/loans/review'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
       return await loanRoutes(request, response, url);
     }
-    if (url.pathname === '/reports/cashbook' && request.method === 'GET') {
+    if (url.pathname === '/reports/cashbook' && ['GET', 'POST'].includes(request.method)) {
       return await cashbookReport(request, response, url);
     }
     if (url.pathname === '/reports/daily' && request.method === 'GET') {
