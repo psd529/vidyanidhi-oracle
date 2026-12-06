@@ -270,9 +270,34 @@ function renderWorkspace(title, active, role, content) {
     .screen-motto { display: block; margin-bottom: .15rem; font-size: .75em; font-weight: 500; }
     .profile-actions { display:flex; flex-wrap:wrap; gap:.55rem; margin:1rem 0; }
     .profile-actions a { display:block; padding:.55rem .75rem; border:1px solid var(--line); border-radius:.5rem; background:var(--soft); }
-    .member-identity { display:flex; align-items:center; flex-wrap:wrap; gap:1rem; }
-    .member-identity h2,.member-identity p { margin:.2rem 0; }
-    .member-photo { display:grid; place-items:center; width:96px; height:96px; object-fit:cover; border-radius:1rem; background:var(--soft); font-size:2rem; }
+    .member-profile { --profile-line:#dfe6ed; --profile-muted:#475873; --profile-accent:#075e55; }
+    .member-identity { display:flex; align-items:center; gap:1rem; padding:1.2rem; border:1px solid var(--profile-line);
+      border-radius:1rem; background:linear-gradient(115deg,#edf8f5,#f7f9fd 70%); }
+    .member-identity h2 { margin:0; font-size:clamp(1.45rem,3vw,1.95rem); }
+    .member-identity p { margin:.25rem 0 0; color:var(--profile-muted); overflow-wrap:anywhere; }
+    .member-identity div { min-width:0; }
+    .member-photo { display:grid; place-items:center; flex:none; width:72px; height:72px; object-fit:cover;
+      border:2px solid #fff; border-radius:1rem; background:#d6ede6; color:#07564e; font-weight:700; font-size:1.85rem; }
+    .profile-actions { display:flex; flex-wrap:wrap; gap:.55rem; margin:1rem 0 1.25rem; }
+    .profile-actions a,.profile-link { padding:.48rem .72rem; border:1px solid var(--profile-line);
+      border-radius:.55rem; color:#213b53; background:#fff; text-decoration:none; font-weight:650; }
+    .profile-actions a:hover,.profile-link:hover { text-decoration:underline; }
+    .profile-actions a[href^="/members/collection?"] { color:#fff; background:#075e55; border-color:#075e55; }
+    .profile-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:.65rem; margin:0 0 1rem; }
+    .profile-metrics div { padding:.75rem .85rem; border:1px solid var(--profile-line); border-radius:.7rem; background:#f7f9fc; }
+    .profile-metrics div:first-child { background:#ecf8f4; border-color:#c4e5dc; }
+    .profile-metrics dt { color:var(--profile-muted); font-size:.9rem; }
+    .profile-metrics dd { margin:.2rem 0 0; font-weight:750; font-variant-numeric:tabular-nums; font-size:clamp(1.15rem,3vw,1.6rem); overflow-wrap:anywhere; }
+    .profile-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
+    .profile-panel { min-width:0; border:1px solid var(--profile-line); border-radius:.8rem; padding:1rem; }
+    .profile-panel h3 { margin:0 0 .6rem; }
+    .profile-panel ul { padding:0; margin:0; list-style:none; }
+    .profile-panel li { padding:.55rem 0; border-bottom:1px solid var(--profile-line); overflow-wrap:anywhere; }
+    .profile-panel li:last-child { border:0; }
+    .profile-panel dl { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.45rem .65rem; margin:.5rem 0; }
+    .profile-panel dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
+    .profile-activity { margin-top:1rem; }
+    @media (max-width:850px) { .profile-grid { grid-template-columns:1fr; } }
     .desk-date { color: #4c5872; margin: 0 0 1rem; }
     .desk-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .75rem; }
     .desk-card { display: grid; gap: .3rem; padding: 1rem; border: 1px solid var(--line);
@@ -675,6 +700,8 @@ async function importMemberNames(request, response) {
     '<button type="submit">যাচাই করা তালিকা যোগ করুন</button></form><p><a href="' + path + '">নতুন করে তালিকা দিন</a></p>');
 }
 
+const profileCurrency = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+
 async function memberProfile(request,response,url) {
   const session = activeSession(request);
   if (!session) return redirect(response,'/login');
@@ -749,9 +776,10 @@ async function memberProfile(request,response,url) {
     'WHERE d.settled_at IS NULL AND (d.society_id,d.member_id) IN (SELECT m.society_id,m.id ' + scope + ')) r;',
   ].join(' '));
   const activeLoan = loan ? JSON.parse(loan) : null;
-  const loanSummary = activeLoan ? printFacts([
-    ['ঋণের অবশিষ্ট','৳'+activeLoan.balance],['আগের বকেয়া','৳'+activeLoan.overdue],['আজকের কিস্তি বাকি','৳'+activeLoan.today],
-  ]) + (access.role === 'manager' ? '<p><a href="/loans/review?id=' + escapeHtml(activeLoan.id) + '">ঋণের হিসাব খুলুন</a></p>' : '') :
+  const moneyLabel = amount => '৳' + profileCurrency.format(amount);
+  const loanSummary = activeLoan ?
+    (access.role === 'manager' ? '<p><a class="profile-link" href="/loans/review?id=' + escapeHtml(activeLoan.id) +
+      '">ঋণের হিসাব খুলুন</a></p>' : '') + savingsReserveFacts(savings.reserve) :
     '<p>চলমান ঋণ নেই।</p>';
   const photo = member.photo ? '<img class="member-photo" src="' + photoPath + '" alt="সদস্যের ছবি" width="96" height="96">' :
     '<span class="member-photo" aria-hidden="true">' + escapeHtml(new Intl.Segmenter('bn').segment(member.full_name)[Symbol.iterator]().next().value?.segment ?? '') + '</span>';
@@ -759,13 +787,17 @@ async function memberProfile(request,response,url) {
     '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
-  const accounts = savings.accounts.map(item => '<li>' + escapeHtml(item.label) + ' · ৳' + escapeHtml(item.balance) + '</li>').join('');
+  const accounts = savings.accounts.map(item => '<li>' + escapeHtml(item.label) + ' · ' +
+    escapeHtml(moneyLabel(item.balance)) + '</li>').join('');
+  const metrics = [['মোট সঞ্চয়',moneyLabel(savings.savings_total)]];
+  if (activeLoan) metrics.push(['ঋণের অবশিষ্ট',moneyLabel(activeLoan.balance)],
+    ['আগের বকেয়া',moneyLabel(activeLoan.overdue)],['আজকের কিস্তি বাকি',moneyLabel(activeLoan.today)]);
   const profileLinks = [
+    ...(access.role === 'credit_officer' ? [['/members/collection?id=', 'আদায় নিন']] : []),
     ['/members/savings?id=', 'সঞ্চয় হিসাব'],
     ['/members/savings?id=', 'প্রিন্টযোগ্য বিবরণী', '&amp;view=statement'],
   ];
   if (access.role === 'admin') profileLinks.push(['/members/assignment?id=', 'দায়িত্ব বণ্টন']);
-  if (access.role === 'credit_officer') profileLinks.push(['/members/collection?id=', 'আদায় নিন']);
   if (access.role === 'admin' || access.role === 'credit_officer') profileLinks.push(['/loans/new?id=', 'ঋণ আবেদন করুন']);
   const links = '<nav class="profile-actions" aria-label="সদস্যের কাজ">' +
     profileLinks.map(([base,label,suffix='']) => '<a href="' + base + id + suffix + '">' + label + '</a>').join('') + '</nav>';
@@ -775,14 +807,19 @@ async function memberProfile(request,response,url) {
   const withdrawals = savings.withdrawals.slice(0,5).map(row =>
     '<li><a href="/print/voucher?id=' + escapeHtml(row.journal) + '">ভাউচার ' + escapeHtml(row.journal) + '</a> · ' +
     escapeHtml(row.day) + ' · ' + escapeHtml(row.label) + ' · ৳' + escapeHtml(row.amount) + '</li>').join('');
-  const activity = '<h3>সাম্প্রতিক আদায়ের রসিদ</h3>' + (receipts ? '<ul class="items">' + receipts + '</ul>' :
-    '<p>দেখানোর মতো রসিদ নেই।</p>') + (withdrawals ? '<h3>সাম্প্রতিক সঞ্চয় উত্তোলন</h3><ul class="items">' + withdrawals + '</ul>' : '');
+  const activity = '<div class="profile-grid profile-activity"><section class="profile-panel"><h3>সাম্প্রতিক আদায়ের রসিদ</h3>' +
+    (receipts ? '<ul>' + receipts + '</ul>' : '<p>দেখানোর মতো রসিদ নেই।</p>') + '</section>' +
+    (withdrawals ? '<section class="profile-panel"><h3>সাম্প্রতিক সঞ্চয় উত্তোলন</h3><ul>' + withdrawals + '</ul></section>' : '') + '</div>';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
-    '<div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর ' +
-    escapeHtml(member.member_number) + '</p><p>দায়িত্বপ্রাপ্ত অফিসার ' + escapeHtml(member.officer ?? 'বণ্টন হয়নি') +
-    '</p></div></div>' + form + links + '<h3>বর্তমান সঞ্চয়</h3>' +
-    '<div class="metric">সব সঞ্চয় হিসাবের মোট ব্যালেন্স<strong>৳' + escapeHtml(savings.savings_total) + '</strong></div>' +
-    (accounts ? '<ul class="items">' + accounts + '</ul>' : '<p>সঞ্চয় হিসাব নেই।</p>') + '<h3>চলমান ঋণ</h3>' + loanSummary + savingsReserveFacts(savings.reserve) + activity));
+    '<div class="member-profile"><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
+    '</h2><p>সদস্য নম্বর ' + escapeHtml(member.member_number) + '</p><p>দায়িত্বপ্রাপ্ত অফিসার ' +
+    escapeHtml(member.officer ?? 'বণ্টন হয়নি') + '</p></div></div>' + form + links +
+    '<dl class="profile-metrics">' + metrics.map(([label,value]) => '<div><dt>' + escapeHtml(label) + '</dt><dd>' +
+      escapeHtml(value) + '</dd></div>').join('') + '</dl>' +
+    '<div class="profile-grid"><section class="profile-panel"><h3>সঞ্চয় হিসাব</h3>' +
+    (accounts ? '<ul>' + accounts + '</ul>' : '<p>সঞ্চয় হিসাব নেই।</p>') +
+    '</section><section class="profile-panel"><h3>চলমান ঋণ</h3>' + loanSummary + '</section></div>' +
+    activity + '</div>'));
 }
 
 async function createMember(request, response, session, access) {
@@ -1105,8 +1142,7 @@ function savingsReserveFacts(reserve) {
   return '<h3>চলমান ঋণের জন্য সংরক্ষিত সঞ্চয়</h3>' + printFacts([
     ['মূল ঋণ','৳'+reserve.principal],
     ['ন্যূনতম রাখতে হবে (মূল ঋণের ১৫%)','৳'+reserve.required],
-    ['খাতায় পোস্ট করা মোট সঞ্চয়','৳'+reserve.savings],
-    ['ন্যূনতমের চেয়ে বেশি সঞ্চয়','৳'+reserve.excess],
+        ['ন্যূনতমের চেয়ে বেশি সঞ্চয়','৳'+reserve.excess],
     ['ন্যূনতম পূরণে আরও প্রয়োজন','৳'+reserve.shortfall],
   ]);
 }
