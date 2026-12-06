@@ -41,7 +41,7 @@ BEGIN
     RETURNS bigint LANGUAGE plpgsql SET search_path = pg_catalog, vidyanidhi AS $disburse$
     DECLARE
         application vidyanidhi.loan_applications%ROWTYPE;
-        business_day date;
+        current_business_day date;
         journal bigint;
         cash_balance numeric;
         principal numeric;
@@ -61,8 +61,8 @@ BEGIN
         SELECT journal_id INTO journal FROM vidyanidhi.disbursed_loans
             WHERE society_id=p_society AND application_id=p_application;
         IF FOUND THEN RETURN journal; END IF;
-        business_day := (clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date;
-        IF p_day IS DISTINCT FROM business_day THEN RAISE EXCEPTION 'Business date changed' USING ERRCODE='22023'; END IF;
+        current_business_day := (clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date;
+        IF p_day IS DISTINCT FROM current_business_day THEN RAISE EXCEPTION 'Business date changed' USING ERRCODE='22023'; END IF;
         IF EXISTS (SELECT 1 FROM vidyanidhi.cash_closings WHERE society_id=p_society AND business_day >= p_day)
             THEN RAISE EXCEPTION 'Business day closed' USING ERRCODE='23514'; END IF;
         IF EXISTS (SELECT 1 FROM vidyanidhi.disbursed_loans
