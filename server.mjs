@@ -165,6 +165,7 @@ const officeNavigation = [
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
   ['arrears', '/reports/loan-arrears', 'ঋণের বকেয়া'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
+  ['deposits', '/reports/term-deposits', 'ডিপিএস ও এফডিআর'],
   ['closing', '/reports/closing', 'হিসাব সমাপনী'],
   ['audit', '/reports/audit', 'অডিট লগ'],
   ['annual', '/reports/annual', 'বার্ষিক অডিট'],
@@ -177,7 +178,7 @@ function officeLinks(role) {
   return officeNavigation.filter(([key]) => {
     if (key === 'calendar') return role === 'admin' || role === 'manager';
     if (key === 'officers' || key === 'loan-approval') return role === 'admin';
-    if (key === 'arrears' || key === 'cashbook' || key === 'closing' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
+    if (key === 'arrears' || key === 'cashbook' || key === 'closing' || key === 'deposits' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
     return true;
   });
 }
@@ -314,7 +315,7 @@ function renderWorkspace(title, active, role, content) {
     .desk-actions ul { display:flex; flex-wrap:wrap; gap:.55rem; list-style:none; padding:0; margin:0; }
     .desk-actions li + li { margin:0; }
     .desk-actions a { display:block; border:1px solid var(--line); border-radius:.6rem; padding:.55rem .8rem; text-decoration:none; }
-    .desk-actions a:hover,.desk-queue a:hover { background:var(--soft); }
+    .desk-actions a[aria-current=page],.desk-actions a:hover,.desk-queue a:hover { background:var(--soft); }
     @media (max-width:780px) { .desk-overview { grid-template-columns:minmax(0,1fr); } }
     @media screen and (prefers-reduced-motion:no-preference) {
       .desk-overview,.desk-actions { animation:desk-appear 220ms ease-out both; }
@@ -1520,6 +1521,70 @@ function renderCashClosing(date, report, role) {
 }
 
 
+
+async function termDepositRegister(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>এই রেজিস্টার অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+  const route = '/reports/term-deposits';
+  const kind = url.searchParams.get('kind') === 'fdr' ? 'fdr' : 'dps';
+  const label = kind === 'fdr' ? 'এফডিআর' : 'ডিপিএস';
+  let error = '';
+  let status = 200;
+  if (request.method === 'POST') {
+    if (access.role !== 'admin' || !isFormPost(request)) return send(response,403,render('<p>চুক্তি যোগ করতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
+    const fields = await readForm(request);
+    if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    const member = (fields.get('member') ?? '').trim().normalize('NFC');
+    const reference = (fields.get('reference') ?? '').trim().normalize('NFC');
+    const opened = reportDate(fields.get('opened'));
+    const maturity = reportDate(fields.get('maturity'));
+    const amount = normalizedAmount(fields.get('amount'));
+    if (!member || member.length > 32 || !reference || reference.length > 60 || !opened || !maturity || opened >= maturity || opened > localReportDate.format(new Date()) || !amount) {
+      status = 400;
+      error = 'সদস্য নম্বর, চুক্তি নম্বর, শুরুর তারিখ, মেয়াদপূর্তি ও টাকার অঙ্ক যাচাই করুন।';
+    } else {
+      const saved = await query(
+        'WITH actor AS MATERIALIZED (SELECT id,society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
+        " AND society_id=" + singleSociety + " AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) " +
+        'INSERT INTO vidyanidhi.term_deposit_contracts (society_id,member_id,kind,reference,opened_on,matures_on,contract_amount,recorded_by) ' +
+        'SELECT actor.society_id,m.id,' + [kind,reference,opened,maturity,amount].map(sqlText).join(',') + ',actor.id FROM actor ' +
+        'JOIN vidyanidhi.members m ON m.society_id=actor.society_id AND m.member_number=' + sqlText(member) +
+        ' ON CONFLICT (society_id,kind,reference) DO NOTHING RETURNING id;'
+      );
+      if (saved) return redirect(response,route+'?kind='+kind+'&saved=1');
+      status = 409;
+      error = 'সদস্য নম্বর পাওয়া যায়নি, চুক্তি নম্বরটি আগে ব্যবহৃত হয়েছে, অথবা অনুমতি বদলেছে।';
+    }
+  }
+  const pageText = url.searchParams.get('page') ?? '1';
+  const page = /^[1-9][0-9]{0,4}$/.test(pageText) ? Number(pageText) : 1;
+  const records = JSON.parse(await query(
+    "SELECT coalesce(json_agg(r ORDER BY r.id DESC),'[]'::json) FROM (SELECT t.id,m.member_number,m.full_name,t.reference,t.opened_on,t.matures_on,t.contract_amount::text AS amount " +
+    'FROM vidyanidhi.term_deposit_contracts t JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) ' +
+    'WHERE t.society_id='+singleSociety+' AND t.kind='+sqlText(kind)+' ORDER BY t.id DESC LIMIT 51 OFFSET '+((page-1)*50)+') r;'
+  ));
+  const format = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const form = access.role === 'admin' ? '<details'+(error?' open':'')+'><summary>পুরোনো '+label+' চুক্তি যোগ করুন</summary><form method="post" action="'+route+'?kind='+kind+'">'+
+    '<label>সদস্য নম্বর<input name="member" maxlength="32" required></label><label>চুক্তি নম্বর<input name="reference" maxlength="60" required></label>'+
+    '<label>শুরুর তারিখ<input type="date" name="opened" required></label><label>মেয়াদপূর্তির তারিখ<input type="date" name="maturity" required></label>'+
+    '<label>'+(kind==='dps'?'মাসিক কিস্তি':'চুক্তির মূল জমা')+' (৳)<input name="amount" inputmode="decimal" required></label><button>চুক্তি সংরক্ষণ করুন</button></form></details>' : '';
+  const table = records.length ? '<div class="table-scroll"><table><thead><tr><th>সদস্য</th><th>চুক্তি</th><th>মেয়াদপূর্তি</th><th>' +
+    (kind==='dps'?'মাসিক কিস্তি':'মূল জমা')+'</th></tr></thead><tbody>'+records.slice(0,50).map(row=>'<tr><td>'+
+    escapeHtml(row.full_name)+' · '+escapeHtml(row.member_number)+'</td><td>'+escapeHtml(row.reference)+'</td><td>'+escapeHtml(row.matures_on)+
+    '</td><td>৳'+format.format(row.amount)+'</td></tr>').join('')+'</tbody></table></div>' : '<p>এই ধরনের কোনো চুক্তি যোগ করা হয়নি।</p>';
+  const pagination=(page>1?'<a href="'+route+'?kind='+kind+'&amp;page='+(page-1)+'">আগের পৃষ্ঠা</a> ':'')+
+    (records.length>50?'<a href="'+route+'?kind='+kind+'&amp;page='+(page+1)+'">পরের পৃষ্ঠা</a>':'');
+  return send(response,status,renderWorkspace('মেয়াদি সঞ্চয়','deposits',access.role,
+    '<div class="desk-actions"><ul><li><a href="'+route+'?kind=dps"'+(kind==='dps'?' aria-current="page"':'')+'>ডিপিএস</a></li><li><a href="'+route+
+    '?kind=fdr"'+(kind==='fdr'?' aria-current="page"':'')+'>এফডিআর</a></li></ul></div><h2>'+label+' চুক্তি</h2>'+
+    '<p>পুরোনো চুক্তির রেজিস্টার। এখান থেকে খাতায় টাকা পোস্ট হয় না।</p>'+
+    (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">চুক্তি সংরক্ষিত হয়েছে।</p>':'')+table+pagination+form));
+}
+
 function financialPeriod(mode, month, today) {
   if (mode === 'year') {
     const year = Number(today.slice(0,4)) + (Number(today.slice(5,7)) >= 7 ? 1 : 0);
@@ -2411,6 +2476,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await printRecord(request, response, url);
     }
     if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return loanArrearsReport(request,response,url);
+    if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return termDepositRegister(request,response,url);
     if (url.pathname === '/reports/closing' && request.method === 'GET') return closingOverview(request,response,url);
     if (url.pathname === '/reports/annual' && request.method === 'GET') return annualAudit(request,response,url);
     if (url.pathname === '/reports/audit' && request.method === 'GET') {
