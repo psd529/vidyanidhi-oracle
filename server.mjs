@@ -983,6 +983,17 @@ async function dailyReport(request, response, url) {
 }
 
 
+function savingsReserveFacts(reserve) {
+  if (!reserve) return '';
+  return '<h3>চলমান ঋণের জন্য সংরক্ষিত সঞ্চয়</h3>' + printFacts([
+    ['মূল ঋণ','৳'+reserve.principal],
+    ['ন্যূনতম রাখতে হবে (মূল ঋণের ১৫%)','৳'+reserve.required],
+    ['খাতায় পোস্ট করা মোট সঞ্চয়','৳'+reserve.savings],
+    ['ন্যূনতমের চেয়ে বেশি সঞ্চয়','৳'+reserve.excess],
+    ['ন্যূনতম পূরণে আরও প্রয়োজন','৳'+reserve.shortfall],
+  ]);
+}
+
 function memberSavingsPage(data, role, notice = '', failed = false) {
   const member = data.member;
   const accounts = data.accounts;
@@ -1012,7 +1023,7 @@ function memberSavingsPage(data, role, notice = '', failed = false) {
     (notice ? '<p role="' + (failed ? 'alert' : 'status') + '">' + escapeHtml(notice) + '</p>' : '') +
     (entries ? '<ul class="items">' + entries + '</ul>' : '<p>এই সদস্যের সঞ্চয় হিসাব নেই।</p>') +
     '<p><a href="' + url + '&amp;view=statement">সঞ্চয় ও আদায়ের বিবরণী</a></p>' +
-    create + post + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
+    savingsReserveFacts(data.reserve) + create + post + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
 }
 
 async function savingsDetails(session, memberId, journalId, statement = false) {
@@ -1058,6 +1069,12 @@ async function savingsDetails(session, memberId, journalId, statement = false) {
     ') SELECT json_build_object(',
     "'member', json_build_object('id', m.id::text, 'full_name', m.full_name, 'member_number', m.member_number),",
     "'accounts', (SELECT coalesce(json_agg(accounts ORDER BY accounts.label, accounts.id), '[]'::json) FROM accounts),",
+    "'reserve', (SELECT json_build_object('principal',round(d.principal_bdt,2)::text,",
+    "'required',round(r.minimum,2)::text,'savings',round(r.saved,2)::text,",
+    "'excess',round(greatest(r.saved-r.minimum,0),2)::text,'shortfall',round(greatest(r.minimum-r.saved,0),2)::text)",
+    'FROM vidyanidhi.disbursed_loans d CROSS JOIN LATERAL (SELECT ceil(d.principal_bdt*15)/100 AS minimum,',
+    'coalesce((SELECT sum(deposited::numeric) FROM accounts),0) AS saved) r',
+    "WHERE (d.society_id,d.member_id)=(m.society_id,m.id) AND d.settled_at IS NULL AND m.role IN ('admin','manager')),",
     "'receipts', (" + recentReceiptSql + "),",
     "'activity', (" + activitySql + "),",
     "'posted', EXISTS(SELECT 1 FROM vidyanidhi.savings_receipt_postings p JOIN vidyanidhi.savings_accounts s",
@@ -1103,7 +1120,7 @@ function memberStatement(response, data) {
       '<th scope="col">অবস্থা</th></tr></thead><tbody>' + receipts + '</tbody></table>'
     : '<p>দেখানোর মতো আদায়ের রসিদ নেই।</p>');
   const limit = data.activity.length > 50 ? '<p>সর্বশেষ ৫০টি রসিদ দেখানো হচ্ছে।</p>' : '';
-  return printPage(response, 'সদস্যের সঞ্চয় ও আদায়ের বিবরণী', facts + savings + activity + limit,
+  return printPage(response, 'সদস্যের সঞ্চয় ও আদায়ের বিবরণী', facts + savings + savingsReserveFacts(data.reserve) + activity + limit,
     '/members/savings?id=' + member.id);
 }
 
