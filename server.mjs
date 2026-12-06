@@ -1423,14 +1423,41 @@ async function loanRoutes(request, response, url) {
 
   if (access.role !== 'manager') return send(response, 403, render('<p>শুধু ম্যানেজার আবেদন পর্যালোচনা করবেন।</p>'));
   const result = await query(
-    'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,l.decision,l.decision_note ' +
+    'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,l.decision,l.decision_note,d.journal_id::text,d.disbursed_on::text ' +
     'FROM vidyanidhi.loan_applications l JOIN vidyanidhi.members m ON (m.society_id,m.id)=(l.society_id,l.member_id) ' +
+    'LEFT JOIN vidyanidhi.disbursed_loans d ON (d.society_id,d.application_id)=(l.society_id,l.id) ' +
     'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=l.society_id AND actor.id=' + session.accountId +
     " WHERE l.id=" + id + ' AND l.society_id=' + singleSociety +
     " AND actor.enabled AND NOT actor.password_change_required AND actor.role='manager') r;"
   );
   if (!result) return send(response, 404, render('<p>ঋণের আবেদন পাওয়া যায়নি।</p>'));
   const item = JSON.parse(result);
+  const today = localReportDate.format(new Date());
+  if (request.method === 'GET' && url.searchParams.get('view') === 'schedule' && item.journal_id) {
+    const rows = JSON.parse(await query([
+      "SELECT coalesce(json_agg(i ORDER BY i.installment_no), '[]'::json) FROM (",
+      'SELECT x.installment_no, x.due_on::text, x.principal_bdt::text, x.profit_bdt::text,',
+      '(x.principal_bdt+x.profit_bdt)::text AS total FROM vidyanidhi.loan_installments x',
+      'JOIN vidyanidhi.staff_accounts a USING (society_id) WHERE a.id=' + session.accountId,
+      "AND a.enabled AND NOT a.password_change_required AND a.role='manager'",
+      'AND x.society_id=' + singleSociety + ' AND x.application_id=' + id + ') i;',
+    ].join(' ')));
+    if (!rows.length) return send(response, 404, render('<p>কিস্তির তালিকা পাওয়া যায়নি।</p>'));
+    const schedule = rows.map(row => '<tr><th scope="row">' + row.installment_no + '</th><td>' +
+      escapeHtml(row.due_on) + '</td>' + [row.principal_bdt,row.profit_bdt,row.total].map(amount =>
+        '<td class="amount">৳' + escapeHtml(amount) + '</td>').join('') + '</tr>').join('');
+    return printPage(response, 'বিতরণকৃত ঋণের কিস্তির তালিকা',
+      printFacts([['সদস্য',item.full_name],['সদস্য নম্বর',item.member_number],['বিতরণের তারিখ',item.disbursed_on]]) +
+      '<table><thead><tr><th>কিস্তি</th><th>তারিখ</th><th>মূলধন</th><th>মুনাফা</th><th>মোট</th></tr></thead><tbody>' +
+      schedule + '</tbody></table>', '/loans/review?id=' + id);
+  }
+  const disbursement = item.journal_id ? '<p>বিতরণ হয়েছে · ' + escapeHtml(item.disbursed_on) +
+    ' · <a href="/print/voucher?id=' + escapeHtml(item.journal_id) + '">ভাউচার</a> · <a href="/loans/review?id=' +
+    id + '&amp;view=schedule">সংরক্ষিত কিস্তি</a></p>' : item.decision === 'approved' ?
+    '<details><summary>নগদ বিতরণ</summary><form method="post" action="/loans/review?id=' + id + '">' +
+    '<input type="hidden" name="action" value="disburse"><input type="hidden" name="day" value="' + today + '">' +
+    '<p>৳' + escapeHtml(item.amount) + ' নগদ বিতরণ হলে আজকের ক্যাশবুকে পোস্ট করুন।</p>' +
+    '<button type="submit">বিতরণ খাতায় পোস্ট করুন</button></form></details>' : '';
   const plannedDay = reportDate(url.searchParams.get('disbursement'));
   if (request.method === 'GET' && url.searchParams.get('view') === 'preview') {
     if (url.searchParams.has('disbursement') && (!plannedDay || plannedDay > '9998-12-31')) {
@@ -1449,7 +1476,7 @@ async function loanRoutes(request, response, url) {
       '<label for="decision-note">মন্তব্য (নাকচ করলে কারণ লিখুন)</label>' +
       '<textarea name="note" id="decision-note" rows="3" maxlength="300"></textarea>' +
       '<button type="submit">সিদ্ধান্ত সংরক্ষণ করুন</button></form>') +
-    '<h2>কিস্তির প্রাক্‌হিসাব</h2><form action="/loans/review" method="get">' +
+    disbursement + '<h2>কিস্তির প্রাক্‌হিসাব</h2><form action="/loans/review" method="get">' +
     '<input type="hidden" name="id" value="' + id + '"><input type="hidden" name="view" value="preview">' +
     '<label for="planned-day">প্রস্তাবিত বিতরণের তারিখ</label><input id="planned-day" name="disbursement" type="date" required max="9998-12-31">' +
     '<p>বন্ধের দিন <a href="/office/calendar">সমিতির ক্যালেন্ডার</a> থেকে বাদ যাবে।</p>' +
@@ -1460,6 +1487,22 @@ async function loanRoutes(request, response, url) {
   if (!isFormPost(request)) return page(403, 'অনুমোদন যাচাই করা যায়নি।');
   const form = await readForm(request);
   if (!form) return page(413, 'ফর্মের তথ্য অনেক বড়।');
+  if (form.get('action') === 'disburse') {
+    const day = reportDate(form.get('day'));
+    if (!day) return page(400, 'বিতরণের সঠিক তারিখ দিন।');
+    try {
+      await query('SELECT vidyanidhi.disburse_loan(' + singleSociety + ', ' + session.accountId +
+        ', ' + id + ", '" + day + "'::date);");
+      return redirect(response, '/loans/review?id=' + id);
+    } catch (error) {
+      if (error.databaseCode === 'P0001') return page(409, 'খাতায় পর্যাপ্ত নগদ নেই।');
+      if (error.databaseCode === '23505') return page(409, 'সদস্যের একটি চলমান ঋণ আছে।');
+      if (error.databaseCode === '23514') return page(409, 'দিনের হিসাব বন্ধ হয়েছে।');
+      if (error.databaseCode === '22023') return page(409, 'আবেদন অনুমোদিত কি না এবং আজকের তারিখ যাচাই করুন।');
+      if (error.databaseCode === '42501') return page(403, 'ঋণ বিতরণের অনুমতি নেই।');
+      throw error;
+    }
+  }
   const decision = form.get('decision');
   const note = form.get('note')?.trim().normalize('NFC') ?? '';
   if (!['approved', 'rejected'].includes(decision) || note.length > 300 || /\u0000/u.test(note) || (decision === 'rejected' && !note)) {
