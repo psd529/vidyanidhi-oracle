@@ -1669,21 +1669,33 @@ async function loanRoutes(request, response, url) {
   const today = localReportDate.format(new Date());
   if (request.method === 'GET' && url.searchParams.get('view') === 'schedule' && item.journal_id) {
     const rows = JSON.parse(await query([
-      "SELECT coalesce(json_agg(i ORDER BY i.installment_no), '[]'::json) FROM (",
-      'SELECT x.installment_no, x.due_on::text, x.principal_bdt::text, x.profit_bdt::text,',
-      '(x.principal_bdt+x.profit_bdt)::text AS total FROM vidyanidhi.loan_installments x',
-      'JOIN vidyanidhi.staff_accounts a USING (society_id) WHERE a.id=' + session.accountId,
-      "AND a.enabled AND NOT a.password_change_required AND a.role='manager'",
-      'AND x.society_id=' + singleSociety + ' AND x.application_id=' + id + ') i;',
+      'WITH scope AS (SELECT a.society_id FROM vidyanidhi.staff_accounts a WHERE a.id=' + session.accountId,
+      "AND a.enabled AND NOT a.password_change_required AND a.role='manager' AND a.society_id=" + singleSociety + '),',
+      'payment AS (SELECT coalesce(sum(p.amount_bdt),0) AS paid FROM scope',
+      "JOIN vidyanidhi.loan_receipt_postings p USING (society_id) WHERE p.purpose='repayment' AND p.application_id=" + id + '),',
+      'schedule AS (SELECT x.installment_no,x.due_on,x.principal_bdt,x.profit_bdt,x.principal_bdt+x.profit_bdt AS total,',
+      'coalesce(sum(x.principal_bdt+x.profit_bdt) OVER(ORDER BY x.installment_no ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS prior',
+      'FROM scope JOIN vidyanidhi.loan_installments x USING (society_id) WHERE x.application_id=' + id + '),',
+      'progress AS (SELECT s.*,greatest(least(p.paid-s.prior,s.total),0) AS received FROM schedule s CROSS JOIN payment p)',
+      "SELECT coalesce(json_agg(json_build_object('no',installment_no,'day',due_on::text,'principal',round(principal_bdt,2)::text,",
+      "'profit',round(profit_bdt,2)::text,'total',round(total,2)::text,'paid',round(received,2)::text,",
+      "'remaining',round(total-received,2)::text) ORDER BY installment_no),'[]'::json) FROM progress;",
     ].join(' ')));
     if (!rows.length) return send(response, 404, render('<p>কিস্তির তালিকা পাওয়া যায়নি।</p>'));
-    const schedule = rows.map(row => '<tr><th scope="row">' + row.installment_no + '</th><td>' +
-      escapeHtml(row.due_on) + '</td>' + [row.principal_bdt,row.profit_bdt,row.total].map(amount =>
-        '<td class="amount">৳' + escapeHtml(amount) + '</td>').join('') + '</tr>').join('');
+    const schedule = rows.map(row => {
+      const status = row.remaining === '0.00' ? 'মিটেছে' :
+        row.day < today ? 'বকেয়া' : row.day === today ? 'আজ পরিশোধযোগ্য' : 'সামনে';
+      return '<tr><th scope="row">' + row.no + '</th><td>' + escapeHtml(row.day) + '</td>' +
+        [row.principal,row.profit,row.total,row.paid,row.remaining].map(amount =>
+          '<td class="amount">৳' + escapeHtml(amount) + '</td>').join('') + '<td>' + status + '</td></tr>';
+    }).join('');
     return printPage(response, 'বিতরণকৃত ঋণের কিস্তির তালিকা',
-      printFacts([['সদস্য',item.full_name],['সদস্য নম্বর',item.member_number],['বিতরণের তারিখ',item.disbursed_on]]) +
-      '<table><thead><tr><th>কিস্তি</th><th>তারিখ</th><th>মূলধন</th><th>মুনাফা</th><th>মোট</th></tr></thead><tbody>' +
-      schedule + '</tbody></table>', '/loans/review?id=' + id);
+      printFacts([['সদস্য',item.full_name],['সদস্য নম্বর',item.member_number],
+        ['বিতরণের তারিখ',item.disbursed_on],['হিসাব দেখা হয়েছে',today]]) +
+      '<div class="print-table"><table><thead><tr><th scope="col">কিস্তি</th><th scope="col">তারিখ</th>' +
+      '<th scope="col">আসল</th><th scope="col">মুনাফা</th><th scope="col">মোট</th>' +
+      '<th scope="col">জমা</th><th scope="col">বাকি</th><th scope="col">অবস্থা</th></tr></thead><tbody>' +
+      schedule + '</tbody></table></div>', '/loans/review?id=' + id);
   }
   const disbursement = item.journal_id ? '<p>বিতরণ হয়েছে · ' + escapeHtml(item.disbursed_on) +
     ' · <a href="/print/voucher?id=' + escapeHtml(item.journal_id) + '">ভাউচার</a> · <a href="/loans/review?id=' +
@@ -1907,9 +1919,9 @@ function printPage(response, title, body, back) {
     'button{font:inherit;padding:.45rem .85rem;border:0;border-radius:.4rem;color:white;background:#283b63;cursor:pointer}a{color:#392d79}' +
     ':focus-visible{outline:3px solid #6848cf;outline-offset:3px}' +
     'dl{display:grid;grid-template-columns:minmax(7rem,10rem) 1fr;gap:.4rem;margin-bottom:1.2rem}dt{color:#505a6d}dd{margin:0;font-weight:650}' +
-    'table{width:100%;border-collapse:collapse}th,td{padding:.45rem;border-bottom:1px solid #ccd3df;text-align:start}td.amount{white-space:nowrap;text-align:end}' +
+    '.print-table{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{padding:.45rem;border-bottom:1px solid #ccd3df;text-align:start}td.amount{white-space:nowrap;text-align:end}' +
     'tfoot th,tfoot td{font-weight:700;border-top:2px solid #333}.sum{font-size:1.45rem;font-weight:750;margin-top:.5rem}' +
-    '@media print{nav,.screen-motto{display:none}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0}tr{break-inside:avoid}@page{margin:14mm}}' +
+    '@media print{nav,.screen-motto{display:none}.print-table{overflow:visible}.print-table th,.print-table td{padding:.23rem}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0}tr{break-inside:avoid}@page{margin:14mm}}' +
     '</style><nav><a href="' + escapeHtml(back) + '">ফিরে যান</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
     printWatermark + '<main><header><img src="' + logoPath + '" alt="" width="80" height="80"><div><p class="screen-motto">' + motto +
     '</p><h1>' + escapeHtml(societyName) + '</h1></div></header><h2>' +
