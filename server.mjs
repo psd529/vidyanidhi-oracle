@@ -1670,10 +1670,24 @@ async function dpsSchedule(request,response,url) {
   if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>কিস্তির সময়সূচি অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
   const id=url.searchParams.get('id');
   if (!validRecordId(id)) return send(response,404,render('<p>ডিপিএস চুক্তি পাওয়া যায়নি।</p>'));
+  let notice='';
+  if (request.method==='POST') {
+    if (access.role!=='admin' || !isFormPost(request)) return send(response,403,render('<p>শুধু অ্যাডমিন কিস্তি খাতায় যোগ করতে পারবেন।</p>'));
+    const fields=await readForm(request);
+    const installment=fields?.get('installment') ?? '';
+    if (!/^[1-9][0-9]{0,2}$/.test(installment)) return send(response,400,render('<p>সঠিক কিস্তি বেছে নিন।</p>'));
+    try {
+      await query('SELECT vidyanidhi.post_dps_installment('+[singleSociety,session.accountId,id,installment].join(',')+');');
+      return redirect(response,'/reports/term-deposits/schedule?id='+id+'&saved=1');
+    } catch (error) {
+      if (!['23514','22023','42501'].includes(error.databaseCode)) throw error;
+      notice=error.databaseCode==='23514'?'খাতায় যোগ করা যায়নি। দিনের হিসাব বন্ধ কি না যাচাই করুন।':'এই কিস্তি খাতায় যোগ করার অনুমতি বা চুক্তির তথ্য যাচাই করুন।';
+    }
+  }
   const data=await query(
     'SELECT row_to_json(r) FROM (SELECT t.reference,m.full_name,m.member_number,t.opened_on,t.matures_on,t.contract_amount::text AS amount,p.term_months,' +
-    "(t.contract_amount * p.term_months)::text AS total, (SELECT json_agg(json_build_object('number',n,'due',(t.opened_on+make_interval(months=>n))::date) ORDER BY n) " +
-    'FROM generate_series(1,p.term_months) AS due(n)) AS installments FROM vidyanidhi.term_deposit_contracts t ' +
+    "(t.contract_amount * p.term_months)::text AS total, (SELECT json_agg(json_build_object('number',n,'due',(t.opened_on+make_interval(months=>n))::date,'journal',pay.journal_id::text) ORDER BY n) " +
+    'FROM generate_series(1,p.term_months) AS due(n) LEFT JOIN vidyanidhi.dps_installment_postings pay ON (pay.society_id,pay.contract_id,pay.installment_number)=(t.society_id,t.id,n)) AS installments FROM vidyanidhi.term_deposit_contracts t ' +
     'JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) ' +
     'LEFT JOIN vidyanidhi.term_deposit_policies p ON (p.society_id,p.kind,p.id)=(t.society_id,t.kind,t.policy_id) ' +
     "WHERE t.kind='dps' AND t.society_id="+singleSociety+' AND t.id='+id+') r;'
@@ -1684,13 +1698,17 @@ async function dpsSchedule(request,response,url) {
   const date=new Intl.DateTimeFormat('bn-BD',{dateStyle:'long',timeZone:'Asia/Dhaka'});
   const day=value=>date.format(new Date(value+'T00:00:00Z'));
   const amount='৳'+n.format(contract.amount);
-  return send(response,200,renderWorkspace('ডিপিএস কিস্তির সময়সূচি','deposits',access.role,
+  const action='/reports/term-deposits/schedule?id='+id;
+  return send(response,notice?409:200,renderWorkspace('ডিপিএস কিস্তির সময়সূচি','deposits',access.role,
+    (notice?'<p role="alert">'+notice+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">কিস্তি খাতায় যোগ হয়েছে।</p>':'')+
     '<p><a href="/reports/term-deposits?kind=dps">ডিপিএস তালিকায় ফিরুন</a></p><h2>'+escapeHtml(contract.full_name)+'</h2><p>'+
     escapeHtml(contract.member_number)+' · চুক্তি '+escapeHtml(contract.reference)+'</p>'+
     '<dl class="ledger-summary"><div><dt>মাসিক কিস্তি</dt><dd>'+amount+'</dd></div><div><dt>মেয়াদপূর্তি</dt><dd>'+day(contract.matures_on)+'</dd></div>'+
     (contract.total?'<div><dt>পরিকল্পিত মোট জমা</dt><dd>৳'+n.format(contract.total)+'</dd></div>':'')+'</dl>'+
-    (contract.installments?'<p>প্রথম কিস্তি শুরুর এক মাস পর। তালিকায় পরিকল্পিত তারিখ ও অঙ্ক দেখানো হয়েছে।</p><div class="table-scroll"><table><thead><tr><th>কিস্তি</th><th>নির্ধারিত তারিখ</th><th>অঙ্ক</th></tr></thead><tbody>'+
-      contract.installments.map(row=>'<tr><td>'+n.format(row.number)+'</td><td>'+day(row.due)+'</td><td>'+amount+'</td></tr>').join('')+
+    (contract.installments?'<p>প্রথম কিস্তি শুরুর এক মাস পর। প্রতিটি পূর্ণ নগদ কিস্তি আলাদাভাবে খাতায় যোগ করা যায়।</p><div class="table-scroll"><table><thead><tr><th>কিস্তি</th><th>নির্ধারিত তারিখ</th><th>অঙ্ক</th><th>খাতার অবস্থা</th></tr></thead><tbody>'+
+      contract.installments.map(row=>'<tr><td>'+n.format(row.number)+'</td><td>'+day(row.due)+'</td><td>'+amount+'</td><td>'+
+        (row.journal?'<a href="/print/voucher?id='+escapeHtml(row.journal)+'">ভাউচার দেখুন</a>':access.role==='admin'?
+          '<form method="post" action="'+action+'"><button name="installment" value="'+row.number+'">'+amount+' নগদ জমা পোস্ট করুন</button></form>':'জমা পোস্ট হয়নি')+'</td></tr>').join('')+
       '</tbody></table></div>':'<p>পুরোনো চুক্তিটির কিস্তির সময়সূচি তুলতে মূল চুক্তির কিস্তির তালিকা প্রয়োজন।</p>')));
 }
 
@@ -2585,7 +2603,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await printRecord(request, response, url);
     }
     if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return loanArrearsReport(request,response,url);
-    if (url.pathname === '/reports/term-deposits/schedule' && request.method === 'GET') return dpsSchedule(request,response,url);
+    if (url.pathname === '/reports/term-deposits/schedule' && ['GET','POST'].includes(request.method)) return dpsSchedule(request,response,url);
     if (url.pathname === '/reports/term-deposits/policy' && ['GET','POST'].includes(request.method)) return termDepositPolicy(request,response,url);
     if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return termDepositRegister(request,response,url);
     if (url.pathname === '/reports/closing' && request.method === 'GET') return closingOverview(request,response,url);
