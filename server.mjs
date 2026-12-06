@@ -268,6 +268,8 @@ function renderWorkspace(title, active, role, content) {
     .amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .report-actions { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
     .screen-motto { display: block; margin-bottom: .15rem; font-size: .75em; font-weight: 500; }
+    .profile-actions { display:flex; flex-wrap:wrap; gap:.55rem; margin:1rem 0; }
+    .profile-actions a { display:block; padding:.55rem .75rem; border:1px solid var(--line); border-radius:.5rem; background:var(--soft); }
     .member-identity { display:flex; align-items:center; flex-wrap:wrap; gap:1rem; }
     .member-identity h2,.member-identity p { margin:.2rem 0; }
     .member-photo { display:grid; place-items:center; width:96px; height:96px; object-fit:cover; border-radius:1rem; background:var(--soft); font-size:2rem; }
@@ -758,9 +760,15 @@ async function memberProfile(request,response,url) {
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
   const accounts = savings.accounts.map(item => '<li>' + escapeHtml(item.label) + ' · ৳' + escapeHtml(item.balance) + '</li>').join('');
-  const links = '<p><a href="/members/savings?id=' + id + '">সঞ্চয় হিসাব</a> · <a href="/members/savings?id=' + id +
-    '&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a>' + (access.role === 'credit_officer' ? ' · <a href="/members/collection?id=' + id +
-    '">আদায় নিন</a>' : '') + '</p>';
+  const profileLinks = [
+    ['/members/savings?id=', 'সঞ্চয় হিসাব'],
+    ['/members/savings?id=', 'প্রিন্টযোগ্য বিবরণী', '&amp;view=statement'],
+  ];
+  if (access.role === 'admin') profileLinks.push(['/members/assignment?id=', 'দায়িত্ব বণ্টন']);
+  if (access.role === 'credit_officer') profileLinks.push(['/members/collection?id=', 'আদায় নিন']);
+  if (access.role === 'admin' || access.role === 'credit_officer') profileLinks.push(['/loans/new?id=', 'ঋণ আবেদন করুন']);
+  const links = '<nav class="profile-actions" aria-label="সদস্যের কাজ">' +
+    profileLinks.map(([base,label,suffix='']) => '<a href="' + base + id + suffix + '">' + label + '</a>').join('') + '</nav>';
   const receipts = savings.activity.slice(0,5).map(row =>
     '<li><a href="/print/receipt?id=' + escapeHtml(row.receipt) + '">রসিদ ' + escapeHtml(row.receipt) + '</a> · ' +
     escapeHtml(row.day) + ' · ৳' + escapeHtml(row.amount) + (row.status === 'pending' ? ' · পোস্ট অপেক্ষমাণ' : ' · পোস্ট হয়েছে') + '</li>').join('');
