@@ -164,6 +164,7 @@ const officeNavigation = [
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
   ['audit', '/reports/audit', 'অডিট লগ'],
+  ['annual', '/reports/annual', 'বার্ষিক অডিট'],
   ['calendar', '/office/calendar', 'সমিতির ক্যালেন্ডার'],
   ['officers', '/admin/officers', 'অফিসার অ্যাকাউন্ট'],
 ];
@@ -173,7 +174,7 @@ function officeLinks(role) {
   return officeNavigation.filter(([key]) => {
     if (key === 'calendar') return role === 'admin' || role === 'manager';
     if (key === 'officers') return role === 'admin';
-    if (key === 'cashbook' || key === 'audit') return role === 'admin' || role === 'manager';
+    if (key === 'cashbook' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
     return true;
   });
 }
@@ -1626,6 +1627,67 @@ async function auditLog(request, response, url) {
 }
 
 
+async function annualAudit(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response, 403, render('<p>বার্ষিক অডিট দেখার অনুমতি নেই।</p>'));
+
+  const today = localReportDate.format(new Date());
+  const thisYear = Number(today.slice(0,4));
+  const currentEndYear = today.slice(5) >= '07-01' ? thisYear + 1 : thisYear;
+  const raw = url.searchParams.get('year') ?? String(currentEndYear);
+  const year = Number(raw);
+  if (!/^20[0-9]{2}$/.test(raw) || year > currentEndYear) {
+    return send(response,400,render('<p>অর্থবছর শেষ হওয়ার সঠিক সাল দিন।</p><a href="/reports/annual">বর্তমান অর্থবছর দেখুন</a>'));
+  }
+  const from = (year-1) + '-07-01';
+  const end = year + '-06-30';
+  const through = end < today ? end : today;
+  const report = JSON.parse(await query([
+    'WITH actor AS (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId,
+    "AND enabled AND NOT password_change_required AND role IN ('admin','manager') AND society_id=" + singleSociety + '),',
+    'lines AS (SELECT j.id,j.entry_day,l.account_code,l.side,l.amount_bdt,a.label FROM actor',
+    'JOIN vidyanidhi.journal_entries j USING (society_id)',
+    'JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id)',
+    'JOIN vidyanidhi.ledger_accounts a ON (a.society_id,a.code)=(l.society_id,l.account_code)',
+    "WHERE j.posted_at IS NOT NULL AND j.entry_day<='" + through + "'::date),",
+    'stats AS (SELECT account_code,label,',
+    "coalesce(sum(CASE WHEN side='debit' THEN amount_bdt ELSE -amount_bdt END) FILTER (WHERE entry_day<'" + from + "'::date),0) AS opening,",
+    "coalesce(sum(amount_bdt) FILTER (WHERE side='debit' AND entry_day>='" + from + "'::date),0) AS debit,",
+    "coalesce(sum(amount_bdt) FILTER (WHERE side='credit' AND entry_day>='" + from + "'::date),0) AS credit",
+    'FROM lines GROUP BY account_code,label), balances AS (SELECT *,opening+debit-credit AS balance FROM stats)',
+    "SELECT json_build_object('entries',(SELECT count(DISTINCT id) FROM lines WHERE entry_day>='" + from + "'::date),",
+    "'totals',json_build_array(round(coalesce(sum(debit),0),2)::text,round(coalesce(sum(credit),0),2)::text,",
+    'round(coalesce(sum(greatest(balance,0)),0),2)::text,round(coalesce(sum(greatest(-balance,0)),0),2)::text),',
+    "'rows',coalesce(json_agg(json_build_object('label',label,'opening',round(opening,2)::text,",
+    "'debit',round(debit,2)::text,'credit',round(credit,2)::text,'balance',round(balance,2)::text)",
+    "ORDER BY label,account_code),'[]'::json)) FROM balances;",
+  ].join(' ')));
+  const amount = value => '৳' + escapeHtml(value.startsWith('-') ? value.slice(1) : value);
+  const balance = value => amount(value) + (value === '0.00' ? '' : value.startsWith('-') ? ' ক্রেডিট' : ' ডেবিট');
+  const rows = report.rows.map(row => '<tr><th scope="row">' + escapeHtml(row.label) +
+    '</th><td class="amount">' + balance(row.opening) + '</td><td class="amount">' + amount(row.debit) +
+    '</td><td class="amount">' + amount(row.credit) + '</td><td class="amount">' + balance(row.balance) + '</td></tr>').join('');
+  const totals = printFacts([['শুরুর তারিখ',from],['হিসাব নেওয়া হয়েছে',through],['অর্থবছর শেষ',end],
+    ['পোস্ট করা জার্নাল',String(report.entries)],['মোট লেনদেন ডেবিট',amount(report.totals[0])],
+    ['মোট লেনদেন ক্রেডিট',amount(report.totals[1])],['শেষের মোট ডেবিট ব্যালেন্স',amount(report.totals[2])],
+    ['শেষের মোট ক্রেডিট ব্যালেন্স',amount(report.totals[3])]]);
+  const table = rows ? '<div class="table-scroll"><table><thead><tr><th scope="col">খাত</th><th scope="col">শুরুর ব্যালেন্স</th>' +
+    '<th scope="col">বছরের ডেবিট</th><th scope="col">বছরের ক্রেডিট</th><th scope="col">শেষের ব্যালেন্স</th>' +
+    '</tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p>এই সময় পর্যন্ত খাতায় পোস্ট করা হিসাব নেই।</p>';
+  const content = (through < end ? '<p>চলতি অর্থবছরের হিসাব</p>' : '') + totals + table;
+  const path = '/reports/annual?year=' + year;
+  if (url.searchParams.get('view') === 'print') return printPage(response,'বার্ষিক অডিট রিপোর্ট',content,path);
+  return send(response,200,renderWorkspace('বার্ষিক অডিট রিপোর্ট','annual',access.role,
+    '<form method="get" action="/reports/annual"><label for="audit-year">অর্থবছর শেষ হওয়ার সাল</label>' +
+    '<input name="year" id="audit-year" type="number" min="2000" max="' + currentEndYear + '" value="' + year + '" required>' +
+    '<button type="submit">রিপোর্ট দেখুন</button></form>' +
+    '<p><a href="' + path + '&amp;view=print">প্রিন্ট / PDF পৃষ্ঠা খুলুন</a></p>' + content));
+}
+
 const printAction = "document.getElementById('print-page').addEventListener('click', () => window.print());";
 const printActionHash = createHash('sha256').update(printAction).digest('base64');
 
@@ -1764,6 +1826,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (['/print/receipt','/print/voucher'].includes(url.pathname) && request.method === 'GET') {
       return await printRecord(request, response, url);
     }
+    if (url.pathname === '/reports/annual' && request.method === 'GET') return annualAudit(request,response,url);
     if (url.pathname === '/reports/audit' && request.method === 'GET') {
       return await auditLog(request, response, url);
     }
