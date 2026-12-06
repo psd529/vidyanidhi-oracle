@@ -1489,16 +1489,38 @@ async function loanPaymentPanel(session, id, today) {
     'AND d.society_id=' + singleSociety + ' AND d.application_id=' + id + '),',
     'paid AS (SELECT coalesce(sum(p.amount_bdt) FILTER (WHERE p.purpose=\'repayment\'),0) AS repayment,',
     "coalesce(sum(p.amount_bdt) FILTER (WHERE p.purpose='fund'),0) AS fund FROM scope d",
-    'JOIN vidyanidhi.loan_receipt_postings p USING (society_id,application_id))',
+    'JOIN vidyanidhi.loan_receipt_postings p USING (society_id,application_id)),',
+    'schedule AS (SELECT x.installment_no,x.due_on,x.principal_bdt+x.profit_bdt AS amount,',
+    'sum(x.principal_bdt+x.profit_bdt) OVER (ORDER BY x.installment_no) AS cumulative',
+    'FROM scope d JOIN vidyanidhi.loan_installments x USING (society_id,application_id)),',
+    'next_due AS (SELECT due_on,least(cumulative-p.repayment,amount) AS required',
+    'FROM schedule CROSS JOIN paid p WHERE cumulative>p.repayment ORDER BY installment_no LIMIT 1),',
+    'pending AS (SELECT c.id,c.amount_bdt FROM scope d JOIN vidyanidhi.member_assignments a USING (society_id,member_id)',
+    'JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id)',
+    "WHERE (c.recorded_at AT TIME ZONE 'Asia/Dhaka')::date>=d.disbursed_on",
+    'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id))',
+    'ORDER BY c.id LIMIT 20), splits AS (SELECT p.id,p.amount_bdt,CASE WHEN p.amount_bdt>=n.required THEN n.required ELSE 0 END AS loan',
+    'FROM pending p CROSS JOIN next_due n)',
     "SELECT json_build_object('paid', p.repayment::text, 'balance', (d.principal_bdt+d.profit_bdt-p.repayment)::text,",
     "'fund', (d.emergency_fund_bdt-p.fund)::text,",
+    "'next_due', (SELECT json_build_object('day',due_on::text,'required',round(required,2)::text) FROM next_due),",
+    "'splits',(SELECT coalesce(json_agg(json_build_object('id',id::text,'amount',round(amount_bdt,2)::text,",
+    "'loan',round(loan,2)::text,'savings',round(amount_bdt-loan,2)::text) ORDER BY id),'[]'::json) FROM splits),",
     "'overdue', greatest(coalesce((SELECT sum(x.principal_bdt+x.profit_bdt) FROM vidyanidhi.loan_installments x",
     "WHERE (x.society_id,x.application_id)=(d.society_id,d.application_id) AND x.due_on < '" + today + "'::date),0)-p.repayment,0)::text) FROM scope d CROSS JOIN paid p;",
   ].join(' ')) || 'null');
   if (!data) return '';
   const totals = printFacts([['কিস্তি পরিশোধ','৳'+data.paid],['ঋণের অবশিষ্ট','৳'+data.balance],
     ['আজকের আগের বকেয়া','৳'+data.overdue],['আপৎকালীন তহবিল বাকি','৳'+data.fund]]);
-  return '<h2>পরিশোধ ও বকেয়া</h2>' + totals;
+  const next = data.next_due ? '<p>পুরোনো বাকি কিস্তি · ' + escapeHtml(data.next_due.day) + ' · ৳' +
+    escapeHtml(data.next_due.required) + '</p>' : '';
+  const rows = data.splits.map(row => '<tr><th scope="row">' + escapeHtml(row.id) + '</th>' +
+    [row.amount,row.loan,row.savings].map(amount => '<td class="amount">৳' + escapeHtml(amount) + '</td>').join('') + '</tr>').join('');
+  const preview = rows ? '<h3>রসিদের ভাগ যাচাই</h3><p>প্রতিটি রসিদের হিসাব বর্তমান বাকি কিস্তি ধরে দেখানো হয়েছে।' +
+    ' একটি রসিদ পোস্ট হলে পরেরটির ভাগ বদলাতে পারে।</p><div class="table-scroll"><table>' +
+    '<thead><tr><th scope="col">রসিদ</th><th scope="col">আদায়</th><th scope="col">কিস্তিতে</th><th scope="col">সঞ্চয়ে</th></tr></thead>' +
+    '<tbody>' + rows + '</tbody></table></div>' : '';
+  return '<h2>পরিশোধ ও বকেয়া</h2>' + totals + next + preview;
 }
 
 async function loanRoutes(request, response, url) {
