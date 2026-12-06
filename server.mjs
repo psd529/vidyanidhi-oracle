@@ -1522,6 +1522,68 @@ function renderCashClosing(date, report, role) {
 
 
 
+
+async function termDepositPolicy(request,response,url) {
+  const session=activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>এই নীতিমালা অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+  const kind=url.searchParams.get('kind')==='fdr'?'fdr':'dps';
+  const label=kind==='dps'?'ডিপিএস':'এফডিআর';
+  const path='/reports/term-deposits/policy?kind='+kind;
+  const earlyLabels={blocked:'আগাম ভাঙানো যাবে না',principal_only:'শুধু মূল জমা ফেরত',manual:'নথিভুক্ত শর্ত অনুযায়ী'};
+  let error='';
+  if (request.method==='POST') {
+    if (access.role!=='admin' || !isFormPost(request)) return send(response,403,render('<p>শুধু অ্যাডমিন নীতিমালা সংরক্ষণ করতে পারবেন।</p>'));
+    const fields=await readForm(request);
+    if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    const rate=normalizedAmount(fields.get('rate'),true);
+    const months=normalizedAmount(fields.get('months'));
+    const early=fields.get('early');
+    const note=(fields.get('note')??'').trim().normalize('NFC');
+    if (rate===null || Number(rate)>100 || !/^[0-9]{1,3}$/.test(months??'') || Number(months)>600 ||
+        !Object.hasOwn(earlyLabels,early) || note.length>500 || (early==='manual' && !note)) {
+      error='লাভের হার, পূর্ণ মাসের মেয়াদ ও আগাম ভাঙানোর শর্ত যাচাই করুন।';
+    } else {
+      const values=[kind,rate,months,early,note].map(sqlText).join(',');
+      const saved=await query(
+        'WITH actor AS MATERIALIZED (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+        " AND society_id="+singleSociety+" AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) "+
+        'INSERT INTO vidyanidhi.term_deposit_policies(society_id,recorded_by,kind,annual_rate,term_months,early_mode,early_note) '+
+        'SELECT society_id,id,'+values+' FROM actor RETURNING id;'
+      );
+      if (!saved) return send(response,403,render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
+      return redirect(response,path+'&saved=1');
+    }
+  }
+  const history=JSON.parse(await query(
+    "SELECT coalesce(json_agg(p ORDER BY p.id DESC),'[]'::json) FROM (SELECT p.id,p.annual_rate::text,p.term_months,p.early_mode,p.early_note,"+
+    "to_char(p.recorded_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI') AS recorded, a.username AS admin FROM vidyanidhi.term_deposit_policies p "+
+    'JOIN vidyanidhi.staff_accounts a ON (a.society_id,a.id)=(p.society_id,p.recorded_by) WHERE p.society_id='+singleSociety+
+    ' AND p.kind='+sqlText(kind)+' ORDER BY p.id DESC LIMIT 20) p;'
+  ));
+  const latest=history[0];
+  const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const form=access.role==='admin'?'<h2>নতুন সংস্করণ সংরক্ষণ</h2><form method="post" action="'+path+'"><label>বার্ষিক লাভের হার (%)'+
+    '<input name="rate" inputmode="decimal" maxlength="8" value="'+escapeHtml(latest?.annual_rate??'')+'" required></label>'+
+    '<label>মেয়াদ (মাস)<input name="months" inputmode="numeric" maxlength="3" value="'+escapeHtml(latest?.term_months??'')+'" required></label>'+
+    '<label>আগাম ভাঙানোর নিয়ম<select name="early" required><option value="">নিয়ম বেছে নিন</option>'+
+    Object.entries(earlyLabels).map(([key,text])=>'<option value="'+key+'"'+(latest?.early_mode===key?' selected':'')+'>'+text+'</option>').join('')+
+    '</select></label><label>শর্তের বিবরণ<textarea name="note" maxlength="500">'+escapeHtml(latest?.early_note??'')+'</textarea></label>'+
+    '<button>নীতিমালা সংরক্ষণ করুন</button></form>':'';
+  return send(response,error?400:200,renderWorkspace(label+' নীতিমালা','deposits',access.role,
+    '<p><a href="/reports/term-deposits?kind='+kind+'">চুক্তির তালিকায় ফিরুন</a></p>'+
+    (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">নীতিমালা সংরক্ষিত হয়েছে।</p>':'')+
+    '<section class="closing-step"><h2>সর্বশেষ সংরক্ষিত নিয়ম</h2>'+
+    (latest?'<strong>'+number.format(latest.annual_rate)+'% বার্ষিক · '+number.format(latest.term_months)+' মাস</strong><p>'+
+      escapeHtml(earlyLabels[latest.early_mode])+(latest.early_note?' · '+escapeHtml(latest.early_note):'')+'</p>':'<p>এখনও নিয়ম সংরক্ষণ করা হয়নি।</p>')+
+    '</section>'+form+(history.length?'<h2>পরিবর্তনের ইতিহাস</h2><ul>'+history.map(row=>'<li>'+escapeHtml(row.recorded)+' · '+
+      escapeHtml(row.admin)+' · '+number.format(row.annual_rate)+'% · '+number.format(row.term_months)+' মাস · '+escapeHtml(earlyLabels[row.early_mode])+'</li>').join('')+'</ul>':'')+
+    '<p class="muted">নীতিমালা সংরক্ষণে পুরোনো চুক্তি বা খাতার অঙ্ক বদলায় না।</p>'));
+}
+
 async function termDepositRegister(request, response, url) {
   const session = activeSession(request);
   if (!session) return redirect(response, '/login');
@@ -1581,6 +1643,7 @@ async function termDepositRegister(request, response, url) {
   return send(response,status,renderWorkspace('মেয়াদি সঞ্চয়','deposits',access.role,
     '<div class="desk-actions"><ul><li><a href="'+route+'?kind=dps"'+(kind==='dps'?' aria-current="page"':'')+'>ডিপিএস</a></li><li><a href="'+route+
     '?kind=fdr"'+(kind==='fdr'?' aria-current="page"':'')+'>এফডিআর</a></li></ul></div><h2>'+label+' চুক্তি</h2>'+
+    '<p><a href="/reports/term-deposits/policy?kind='+kind+'">'+label+' নীতিমালা দেখুন</a></p>'+
     '<p>পুরোনো চুক্তির রেজিস্টার। এখান থেকে খাতায় টাকা পোস্ট হয় না।</p>'+
     (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">চুক্তি সংরক্ষিত হয়েছে।</p>':'')+table+pagination+form));
 }
@@ -2476,6 +2539,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await printRecord(request, response, url);
     }
     if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return loanArrearsReport(request,response,url);
+    if (url.pathname === '/reports/term-deposits/policy' && ['GET','POST'].includes(request.method)) return termDepositPolicy(request,response,url);
     if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return termDepositRegister(request,response,url);
     if (url.pathname === '/reports/closing' && request.method === 'GET') return closingOverview(request,response,url);
     if (url.pathname === '/reports/annual' && request.method === 'GET') return annualAudit(request,response,url);
