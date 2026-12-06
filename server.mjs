@@ -670,6 +670,8 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form action="/members" method="post">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
+    '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" inputmode="tel" maxlength="20" required>' +
+    '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" inputmode="tel" maxlength="20" required>' +
     '<button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
   return renderWorkspace(canCollect ? 'আমার সদস্য' : 'সদস্য তালিকা', 'members', role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
@@ -863,6 +865,12 @@ async function memberProfile(request,response,url) {
     activity + '</div>'));
 }
 
+function normalizeMemberMobile(value) {
+  const mobile = (value ?? '').trim().replace(/[০-৯]/g, digit => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)))
+    .replace(/[ -]/g, '').replace(/^(?:\+88|88)(?=01)/, '');
+  return /^01[3-9][0-9]{8}$/.test(mobile) ? mobile : null;
+}
+
 async function createMember(request, response, session, access) {
   if (!access.canRegister) return send(response, 403, render('<p>সদস্য যোগ করতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
   if (!isFormPost(request)) return send(response, 403, memberPage([], '', true, 'অনুমোদন যাচাই করা যায়নি।', 1, false, access.role));
@@ -874,11 +882,16 @@ async function createMember(request, response, session, access) {
       !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(number)) {
     return send(response, 400, memberPage([], '', true, 'সঠিক সদস্য নম্বর ও পূর্ণ নাম দিন।', 1, false, access.role));
   }
+  const mobile = normalizeMemberMobile(fields.get('mobile'));
+  const nomineeMobile = normalizeMemberMobile(fields.get('nominee_mobile'));
+  if (!mobile || !nomineeMobile) {
+    return send(response, 400, memberPage([], '', true, 'সদস্যের নিজের সচল মোবাইল ও নমিনির সঠিক মোবাইল নম্বর দিন।', 1, false, access.role));
+  }
   const result = await query(
     'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id = ' +
     session.accountId + " AND (role = 'admin' OR (role = 'manager' AND can_register_members)) AND society_id = " + singleSociety + ' FOR SHARE), ' +
-    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name) ' +
-    'SELECT society_id, ' + sqlText(number) + ', ' + sqlText(name) + ' FROM actor ' +
+    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile) ' +
+    'SELECT society_id, ' + [number,name,mobile,nomineeMobile].map(sqlText).join(', ') + ' FROM actor ' +
     'ON CONFLICT (society_id, member_number) DO NOTHING RETURNING id) ' +
     "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN 'created' " +
     "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
