@@ -1251,13 +1251,25 @@ function loanNotice(message) {
   return message ? '<p role="alert">' + escapeHtml(message) + '</p>' : '';
 }
 
-function loanPreview(response, item, id) {
+function loanPreview(response, item, id, plannedDay, closedDays) {
   const [whole, fraction = ''] = item.amount.split('.');
   const principal = BigInt(whole + fraction.padEnd(2, '0').slice(0, 2));
   const rate = 12n;
   const count = 112n;
   const profit = (principal * rate + 50n) / 100n;
   const total = principal + profit;
+  const fund = (principal * 175n + 5000n) / 10000n;
+  const calendar = plannedDay ? new Date(plannedDay + 'T00:00:00Z') : null;
+  const excluded = new Set(closedDays);
+  const nextDue = () => {
+    if (!calendar) return '—';
+    let day;
+    do {
+      calendar.setUTCDate(calendar.getUTCDate() + 1);
+      day = calendar.toISOString().slice(0, 10);
+    } while (excluded.has(day));
+    return day;
+  };
   const bdt = paisa => '৳' + (paisa / 100n) + '.' + String(paisa % 100n).padStart(2, '0');
   const rows = [];
   let priorTotal = 0n;
@@ -1267,7 +1279,7 @@ function loanPreview(response, item, id) {
     const cumulativePrincipal = cumulativeTotal * principal / total;
     const installment = cumulativeTotal - priorTotal;
     const principalPart = cumulativePrincipal - priorPrincipal;
-    rows.push('<tr><th scope="row">' + number + '</th><td class="amount">' + bdt(principalPart) +
+    rows.push('<tr><th scope="row">' + number + '</th><td>' + nextDue() + '</td><td class="amount">' + bdt(principalPart) +
       '</td><td class="amount">' + bdt(installment - principalPart) +
       '</td><td class="amount">' + bdt(installment) + '</td></tr>');
     priorTotal = cumulativeTotal;
@@ -1277,11 +1289,13 @@ function loanPreview(response, item, id) {
     ['সদস্য', item.full_name], ['সদস্য নম্বর', item.member_number], ['আবেদন', id],
     ['মূলধন', bdt(principal)], ['এককালীন মুনাফা (' + rate + '%)', bdt(profit)],
     ['মোট পরিশোধযোগ্য', bdt(total)], ['কিস্তির সংখ্যা', String(count)],
+    ['আলাদা আপৎকালীন তহবিল (১.৭৫%)', bdt(fund)],
+    ...(plannedDay ? [['প্রস্তাবিত বিতরণের তারিখ', plannedDay]] : []),
   ]);
   return printPage(response, 'ঋণের কিস্তির প্রাক্‌হিসাব', facts +
-    '<p>এটি আবেদনের প্রাক্‌হিসাব। তারিখ নির্ধারণ ও ঋণ বিতরণের হিসাব এখানে করা হয় না। বীমা আলাদা।</p>' +
-    '<table><thead><tr><th scope="col">কিস্তি</th><th scope="col">মূলধন</th><th scope="col">মুনাফা</th>' +
-    '<th scope="col">মোট</th></tr></thead><tbody>' + rows.join('') + '</tbody><tfoot><tr><th scope="row">মোট</th>' +
+    '<p>এটি আবেদনের প্রাক্‌হিসাব। আপৎকালীন তহবিল আলাদা জমা হবে।</p>' +
+    '<table><thead><tr><th scope="col">কিস্তি</th><th scope="col">তারিখ</th><th scope="col">মূলধন</th><th scope="col">মুনাফা</th>' +
+    '<th scope="col">মোট</th></tr></thead><tbody>' + rows.join('') + '</tbody><tfoot><tr><th scope="row" colspan="2">মোট</th>' +
     '<td class="amount">' + bdt(principal) + '</td><td class="amount">' + bdt(profit) +
     '</td><td class="amount">' + bdt(total) + '</td></tr></tfoot></table>', '/loans/review?id=' + id);
 }
@@ -1370,7 +1384,17 @@ async function loanRoutes(request, response, url) {
   );
   if (!result) return send(response, 404, render('<p>ঋণের আবেদন পাওয়া যায়নি।</p>'));
   const item = JSON.parse(result);
-  if (request.method === 'GET' && url.searchParams.get('view') === 'preview') return loanPreview(response, item, id);
+  const plannedDay = reportDate(url.searchParams.get('disbursement'));
+  const closedInput = url.searchParams.get('closed') ?? '';
+  const closedDays = closedInput.trim() ? closedInput.trim().split(/[\s,]+/) : [];
+  if (request.method === 'GET' && url.searchParams.get('view') === 'preview') {
+    if ((url.searchParams.has('disbursement') && (!plannedDay || plannedDay > '9998-12-31')) ||
+        closedInput.length > 1600 || closedDays.some(day => !reportDate(day)) || (closedDays.length && !plannedDay)) {
+      return send(response, 400, render('<p>বিতরণের তারিখ ও বন্ধের দিন সঠিকভাবে লিখুন।</p>' +
+        '<a href="/loans/review?id=' + id + '">আবেদনে ফিরুন</a>'));
+    }
+    return loanPreview(response, item, id, plannedDay, closedDays);
+  }
   const page = (status, message = '') => send(response, status, renderWorkspace('ঋণ আবেদন পর্যালোচনা', 'loans', access.role,
     '<p><strong>' + escapeHtml(item.full_name) + '</strong> · ' + escapeHtml(item.member_number) + ' · ৳' + escapeHtml(item.amount) + '</p>' +
     '<p>উদ্দেশ্য: ' + escapeHtml(item.purpose) + '</p><p>' + loanLabels[item.decision ?? 'pending'] + '</p>' + loanNotice(message) +
@@ -1381,7 +1405,13 @@ async function loanRoutes(request, response, url) {
       '<label for="decision-note">মন্তব্য (নাকচ করলে কারণ লিখুন)</label>' +
       '<textarea name="note" id="decision-note" rows="3" maxlength="300"></textarea>' +
       '<button type="submit">সিদ্ধান্ত সংরক্ষণ করুন</button></form>') +
-    '<p><a href="/loans/review?id=' + id + '&amp;view=preview">কিস্তির প্রাক্‌হিসাব</a></p>' +
+    '<h2>কিস্তির প্রাক্‌হিসাব</h2><form action="/loans/review" method="get">' +
+    '<input type="hidden" name="id" value="' + id + '"><input type="hidden" name="view" value="preview">' +
+    '<label for="planned-day">প্রস্তাবিত বিতরণের তারিখ</label><input id="planned-day" name="disbursement" type="date" required max="9998-12-31">' +
+    '<label for="closed-days">সমিতির ক্যালেন্ডারে বন্ধের তারিখ (YYYY-MM-DD)</label>' +
+    '<textarea id="closed-days" name="closed" rows="2" maxlength="1600" placeholder="প্রতি লাইনে একটি তারিখ"></textarea>' +
+    '<button type="submit">তারিখসহ ১১২ কিস্তি দেখুন</button></form>' +
+    '<p><a href="/loans/review?id=' + id + '&amp;view=preview">শুধু অঙ্ক দেখুন</a></p>' +
     '<p><a href="/loans">আবেদনের তালিকায় ফিরুন</a></p>'));
   if (request.method === 'GET') return page(200);
   if (!isFormPost(request)) return page(403, 'অনুমোদন যাচাই করা যায়নি।');
