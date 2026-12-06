@@ -1049,6 +1049,15 @@ async function savingsDetails(session, memberId, journalId, statement = false) {
     "WHERE m.role IN ('admin','manager') OR (m.role = 'credit_officer' AND a.officer_id = " + session.accountId + ')',
     'ORDER BY c.recorded_at DESC, c.id DESC LIMIT 51) r',
   ].join(' ') : "SELECT '[]'::json";
+  const withdrawalSql = statement ? [
+    "SELECT coalesce(json_agg(w ORDER BY w.day DESC,w.sort_id DESC), '[]'::json) FROM (",
+    "SELECT j.id AS sort_id,j.id::text AS journal,j.entry_day::text AS day,s.label,round(w.amount_bdt,2)::text AS amount",
+    'FROM member_scope m JOIN vidyanidhi.savings_accounts s ON (s.society_id,s.member_id)=(m.society_id,m.id)',
+    'JOIN vidyanidhi.savings_withdrawals w ON (w.society_id,w.account_id)=(s.society_id,s.id)',
+    'JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(w.society_id,w.journal_id)',
+    "WHERE m.role IN ('admin','manager') AND j.posted_at IS NOT NULL",
+    'ORDER BY j.entry_day DESC,j.id DESC LIMIT 51) w',
+  ].join(' ') : "SELECT '[]'::json";
   const recentReceiptSql = [
     "SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC, r.id DESC), '[]'::json) FROM (",
     'SELECT c.id::text, c.amount_bdt::text AS amount, c.recorded_at,',
@@ -1071,7 +1080,9 @@ async function savingsDetails(session, memberId, journalId, statement = false) {
     'SELECT s.id::text, s.label, s.daily_target_bdt::text AS target, s.closed_at IS NOT NULL AS closed,',
     "round(coalesce(sum(l.amount_bdt),0),2)::text AS deposited,",
     "round(coalesce(sum(l.amount_bdt),0)-coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w",
-    "WHERE (w.society_id,w.account_id)=(s.society_id,s.id)),0),2)::text AS balance",
+    "WHERE (w.society_id,w.account_id)=(s.society_id,s.id)),0),2)::text AS balance,",
+    "round(coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w",
+    "WHERE (w.society_id,w.account_id)=(s.society_id,s.id)),0),2)::text AS withdrawn",
     'FROM member_scope m JOIN vidyanidhi.savings_accounts s ON (s.society_id, s.member_id) = (m.society_id, m.id)',
     'LEFT JOIN vidyanidhi.savings_receipt_postings p ON (p.society_id, p.savings_account_id) = (s.society_id, s.id)',
     'LEFT JOIN vidyanidhi.journal_entries j ON (j.society_id, j.id) = (p.society_id, p.journal_id) AND j.posted_at IS NOT NULL',
@@ -1088,6 +1099,7 @@ async function savingsDetails(session, memberId, journalId, statement = false) {
     "WHERE (d.society_id,d.member_id)=(m.society_id,m.id) AND d.settled_at IS NULL AND m.role IN ('admin','manager')),",
     "'receipts', (" + recentReceiptSql + "),",
     "'activity', (" + activitySql + "),",
+    "'withdrawals', (" + withdrawalSql + "),",
     "'posted', EXISTS(SELECT 1 FROM vidyanidhi.savings_receipt_postings p JOIN vidyanidhi.savings_accounts s",
     'ON (s.society_id, s.id) = (p.society_id, p.savings_account_id)',
     'WHERE (s.society_id, s.member_id) = (m.society_id, m.id) AND p.journal_id = ' + journalId + '))',
@@ -1117,21 +1129,30 @@ function memberStatement(response, data) {
   const member = data.member;
   const facts = printFacts([['সদস্য', member.full_name], ['সদস্য নম্বর', member.member_number]]);
   const accounts = data.accounts.map(account => '<tr><th scope="row">' + escapeHtml(account.label) +
-    (account.closed ? ' · বন্ধ' : '') + '</th><td class="amount">৳' + escapeHtml(account.deposited) + '</td><td class="amount">৳' + escapeHtml(account.balance) + '</td></tr>').join('');
+    (account.closed ? ' · বন্ধ' : '') + '</th><td class="amount">৳' + escapeHtml(account.deposited) + '</td><td class="amount">৳' + escapeHtml(account.withdrawn) +
+    '</td><td class="amount">৳' + escapeHtml(account.balance) + '</td></tr>').join('');
   const statuses = { savings: 'সঞ্চয়ে পোস্ট হয়েছে', posted: 'খাতায় পোস্ট হয়েছে', pending: 'পোস্টের অপেক্ষায়' };
   const receipts = data.activity.slice(0, 50).map(receipt =>
     '<tr><td>' + escapeHtml(receipt.day) + '</td><th scope="row"><a href="/print/receipt?id=' +
     escapeHtml(receipt.receipt) + '">' + escapeHtml(receipt.receipt) + '</a></th><td class="amount">৳' +
     escapeHtml(receipt.amount) + '</td><td>' + escapeHtml(statuses[receipt.status]) + '</td></tr>').join('');
   const savings = '<h3>সঞ্চয় হিসাবে পোস্ট করা জমা</h3>' + (accounts
-    ? '<table><thead><tr><th scope="col">হিসাব</th><th scope="col">মোট জমা</th><th scope="col">বর্তমান ব্যালেন্স</th></tr></thead><tbody>' + accounts + '</tbody></table>'
+    ? '<table><thead><tr><th scope="col">হিসাব</th><th scope="col">মোট জমা</th><th scope="col">মোট উত্তোলন</th><th scope="col">বর্তমান ব্যালেন্স</th></tr></thead><tbody>' + accounts + '</tbody></table>'
     : '<p>সঞ্চয় হিসাব নেই।</p>');
   const activity = '<h3>আদায়ের রসিদ</h3>' + (receipts
     ? '<table><thead><tr><th scope="col">তারিখ</th><th scope="col">রসিদ</th><th scope="col">আদায়</th>' +
       '<th scope="col">অবস্থা</th></tr></thead><tbody>' + receipts + '</tbody></table>'
     : '<p>দেখানোর মতো আদায়ের রসিদ নেই।</p>');
+  const withdrawals = data.withdrawals.slice(0,50).map(row =>
+    '<tr><td>' + escapeHtml(row.day) + '</td><th scope="row">' + escapeHtml(row.label) +
+    '</th><td class="amount">৳' + escapeHtml(row.amount) + '</td><td><a href="/print/voucher?id=' +
+    escapeHtml(row.journal) + '">' + escapeHtml(row.journal) + '</a></td></tr>').join('');
+  const withdrawalHistory = withdrawals ? '<h3>সঞ্চয় উত্তোলনের ইতিহাস</h3><table><thead><tr>' +
+    '<th scope="col">তারিখ</th><th scope="col">হিসাব</th><th scope="col">উত্তোলন</th><th scope="col">ভাউচার</th>' +
+    '</tr></thead><tbody>' + withdrawals + '</tbody></table>' +
+    (data.withdrawals.length > 50 ? '<p>সর্বশেষ ৫০টি উত্তোলন দেখানো হচ্ছে।</p>' : '') : '';
   const limit = data.activity.length > 50 ? '<p>সর্বশেষ ৫০টি রসিদ দেখানো হচ্ছে।</p>' : '';
-  return printPage(response, 'সদস্যের সঞ্চয় ও আদায়ের বিবরণী', facts + savings + savingsReserveFacts(data.reserve) + activity + limit,
+  return printPage(response, 'সদস্যের সঞ্চয় ও আদায়ের বিবরণী', facts + savings + savingsReserveFacts(data.reserve) + withdrawalHistory + activity + limit,
     '/members/savings?id=' + member.id);
 }
 
