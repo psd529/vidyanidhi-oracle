@@ -1354,31 +1354,16 @@ async function loanPaymentPanel(session, id, today) {
     'AND d.society_id=' + singleSociety + ' AND d.application_id=' + id + '),',
     'paid AS (SELECT coalesce(sum(p.amount_bdt) FILTER (WHERE p.purpose=\'repayment\'),0) AS repayment,',
     "coalesce(sum(p.amount_bdt) FILTER (WHERE p.purpose='fund'),0) AS fund FROM scope d",
-    'JOIN vidyanidhi.loan_receipt_postings p USING (society_id,application_id)),',
-    'available AS (SELECT c.id::text, c.amount_bdt::text AS amount, c.recorded_at FROM scope d',
-    'JOIN vidyanidhi.member_assignments a USING (society_id,member_id)',
-    'JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id)',
-    "WHERE (c.recorded_at AT TIME ZONE 'Asia/Dhaka')::date >= d.disbursed_on",
-    'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id))',
-    'ORDER BY c.recorded_at DESC,c.id DESC LIMIT 50)',
+    'JOIN vidyanidhi.loan_receipt_postings p USING (society_id,application_id))',
     "SELECT json_build_object('paid', p.repayment::text, 'balance', (d.principal_bdt+d.profit_bdt-p.repayment)::text,",
     "'fund', (d.emergency_fund_bdt-p.fund)::text,",
     "'overdue', greatest(coalesce((SELECT sum(x.principal_bdt+x.profit_bdt) FROM vidyanidhi.loan_installments x",
-    "WHERE (x.society_id,x.application_id)=(d.society_id,d.application_id) AND x.due_on < '" + today + "'::date),0)-p.repayment,0)::text,",
-    "'receipts', (SELECT coalesce(json_agg(available ORDER BY recorded_at DESC), '[]'::json) FROM available)) FROM scope d CROSS JOIN paid p;",
+    "WHERE (x.society_id,x.application_id)=(d.society_id,d.application_id) AND x.due_on < '" + today + "'::date),0)-p.repayment,0)::text) FROM scope d CROSS JOIN paid p;",
   ].join(' ')) || 'null');
   if (!data) return '';
   const totals = printFacts([['কিস্তি পরিশোধ','৳'+data.paid],['ঋণের অবশিষ্ট','৳'+data.balance],
     ['আজকের আগের বকেয়া','৳'+data.overdue],['আপৎকালীন তহবিল বাকি','৳'+data.fund]]);
-  const options = data.receipts.map(r => '<option value="' + escapeHtml(r.id) + '">রসিদ ' + escapeHtml(r.id) +
-    ' · ৳' + escapeHtml(r.amount) + '</option>').join('');
-  const form = options ? '<form method="post" action="/loans/review?id=' + id + '">' +
-    '<input type="hidden" name="action" value="payment"><label for="loan-receipt">আদায়ের রসিদ</label>' +
-    '<select id="loan-receipt" name="receipt" required><option value="">রসিদ বাছুন</option>' + options + '</select>' +
-    '<label for="loan-payment-purpose">যে খাতে জমা হবে</label><select id="loan-payment-purpose" name="purpose" required>' +
-    '<option value="repayment">ঋণের কিস্তি</option><option value="fund">আপৎকালীন তহবিল</option></select>' +
-    '<button type="submit">রসিদ খাতায় পোস্ট করুন</button></form>' : '<p>পোস্টের অপেক্ষায় কোনো রসিদ নেই।</p>';
-  return '<h2>পরিশোধ ও বকেয়া</h2>' + totals + form;
+  return '<h2>পরিশোধ ও বকেয়া</h2>' + totals;
 }
 
 async function loanRoutes(request, response, url) {
@@ -1487,11 +1472,7 @@ async function loanRoutes(request, response, url) {
   }
   const disbursement = item.journal_id ? '<p>বিতরণ হয়েছে · ' + escapeHtml(item.disbursed_on) +
     ' · <a href="/print/voucher?id=' + escapeHtml(item.journal_id) + '">ভাউচার</a> · <a href="/loans/review?id=' +
-    id + '&amp;view=schedule">সংরক্ষিত কিস্তি</a></p>' : item.decision === 'approved' ?
-    '<details><summary>নগদ বিতরণ</summary><form method="post" action="/loans/review?id=' + id + '">' +
-    '<input type="hidden" name="action" value="disburse"><input type="hidden" name="day" value="' + today + '">' +
-    '<p>৳' + escapeHtml(item.amount) + ' নগদ বিতরণ হলে আজকের ক্যাশবুকে পোস্ট করুন।</p>' +
-    '<button type="submit">বিতরণ খাতায় পোস্ট করুন</button></form></details>' : '';
+    id + '&amp;view=schedule">সংরক্ষিত কিস্তি</a></p>' : '';
   const plannedDay = reportDate(url.searchParams.get('disbursement'));
   if (request.method === 'GET' && url.searchParams.get('view') === 'preview') {
     if (url.searchParams.has('disbursement') && (!plannedDay || plannedDay > '9998-12-31')) {
@@ -1511,7 +1492,7 @@ async function loanRoutes(request, response, url) {
       '<label for="decision-note">মন্তব্য (নাকচ করলে কারণ লিখুন)</label>' +
       '<textarea name="note" id="decision-note" rows="3" maxlength="300"></textarea>' +
       '<button type="submit">সিদ্ধান্ত সংরক্ষণ করুন</button></form>') +
-    disbursement + payments + '<h2>কিস্তির প্রাক্‌হিসাব</h2><form action="/loans/review" method="get">' +
+    disbursement + payments + '<p>ঋণ বিতরণ ও কিস্তি খাতায় পোস্ট করার নিয়ম অনুমোদনের অপেক্ষায় আছে।</p><h2>কিস্তির প্রাক্‌হিসাব</h2><form action="/loans/review" method="get">' +
     '<input type="hidden" name="id" value="' + id + '"><input type="hidden" name="view" value="preview">' +
     '<label for="planned-day">প্রস্তাবিত বিতরণের তারিখ</label><input id="planned-day" name="disbursement" type="date" required max="9998-12-31">' +
     '<p>বন্ধের দিন <a href="/office/calendar">সমিতির ক্যালেন্ডার</a> থেকে বাদ যাবে।</p>' +
@@ -1522,38 +1503,8 @@ async function loanRoutes(request, response, url) {
   if (!isFormPost(request)) return page(403, 'অনুমোদন যাচাই করা যায়নি।');
   const form = await readForm(request);
   if (!form) return page(413, 'ফর্মের তথ্য অনেক বড়।');
-  if (form.get('action') === 'payment') {
-    const receipt = form.get('receipt');
-    const purpose = form.get('purpose');
-    if (!validRecordId(receipt) || !['repayment','fund'].includes(purpose)) return page(400, 'সঠিক রসিদ ও খাত দিন।');
-    try {
-      const journal = await query('SELECT vidyanidhi.post_loan_receipt(' + singleSociety + ', ' + session.accountId +
-        ', ' + id + ', ' + receipt + ", '" + purpose + "');");
-      return redirect(response, '/print/voucher?id=' + journal);
-    } catch (error) {
-      if (error.databaseCode === 'P0001') return page(409, 'রসিদের অঙ্ক এই খাতের অবশিষ্ট টাকার চেয়ে বেশি।');
-      if (error.databaseCode === '23505') return page(409, 'রসিদটি আগেই খাতায় পোস্ট হয়েছে।');
-      if (error.databaseCode === '23514') return page(409, 'রসিদের দিনের হিসাব বন্ধ হয়েছে।');
-      if (error.databaseCode === '22023') return page(400, 'এই সদস্যের ঋণ বিতরণের দিন বা পরের রসিদ বাছুন।');
-      if (error.databaseCode === '42501') return page(403, 'রসিদ পোস্ট করার অনুমতি নেই।');
-      throw error;
-    }
-  }
-  if (form.get('action') === 'disburse') {
-    const day = reportDate(form.get('day'));
-    if (!day) return page(400, 'বিতরণের সঠিক তারিখ দিন।');
-    try {
-      await query('SELECT vidyanidhi.disburse_loan(' + singleSociety + ', ' + session.accountId +
-        ', ' + id + ", '" + day + "'::date);");
-      return redirect(response, '/loans/review?id=' + id);
-    } catch (error) {
-      if (error.databaseCode === 'P0001') return page(409, 'খাতায় পর্যাপ্ত নগদ নেই।');
-      if (error.databaseCode === '23505') return page(409, 'সদস্যের একটি চলমান ঋণ আছে।');
-      if (error.databaseCode === '23514') return page(409, 'দিনের হিসাব বন্ধ হয়েছে।');
-      if (error.databaseCode === '22023') return page(409, 'আবেদন অনুমোদিত কি না এবং আজকের তারিখ যাচাই করুন।');
-      if (error.databaseCode === '42501') return page(403, 'ঋণ বিতরণের অনুমতি নেই।');
-      throw error;
-    }
+  if (['payment','disburse'].includes(form.get('action'))) {
+    return page(409, 'ঋণ খাতায় পোস্ট করার নিয়ম অনুমোদনের অপেক্ষায় আছে।');
   }
   const decision = form.get('decision');
   const note = form.get('note')?.trim().normalize('NFC') ?? '';
