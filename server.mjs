@@ -1664,7 +1664,7 @@ async function termDepositRegister(request, response, url) {
     (kind==='dps'?'মাসিক কিস্তি':'মূল জমা')+'</th><th>নীতিমালা</th>'+(kind==='fdr'?'<th>জমার অবস্থা</th>':'')+'</tr></thead><tbody>'+records.slice(0,50).map(row=>'<tr><td>'+
     escapeHtml(row.full_name)+' · '+escapeHtml(row.member_number)+'</td><td>'+(kind==='dps'?'<a href="/reports/term-deposits/schedule?id='+escapeHtml(row.id)+'">'+escapeHtml(row.reference)+'</a>':escapeHtml(row.reference))+'</td><td>'+escapeHtml(row.matures_on)+
     '</td><td>৳'+format.format(row.amount)+'</td><td>'+(row.policy_id?'সংস্করণ '+format.format(row.policy_id)+' · '+format.format(row.rate)+'%':'পুরোনো চুক্তি')+'</td>'+
-    (kind==='fdr'?'<td>'+(row.journal_id?'<a href="/print/voucher?id='+escapeHtml(row.journal_id)+'">ভাউচার দেখুন</a>':
+    (kind==='fdr'?'<td>'+(row.journal_id?'<a href="/print/fdr-receipt?id='+escapeHtml(row.journal_id)+'">এফডিআর রসিদ দেখুন</a>':
       row.policy_id&&access.role==='admin'?'<form method="post" action="'+route+'?kind=fdr"><button name="fdr_contract" value="'+escapeHtml(row.id)+'">৳'+format.format(row.amount)+' নগদ পোস্ট করুন</button></form>':
       row.policy_id?'জমা পোস্ট হয়নি':'পুরোনো স্থিতি যাচাই প্রয়োজন')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>' : '<p>এই ধরনের কোনো চুক্তি যোগ করা হয়নি।</p>';
   const pagination=(page>1?'<a href="'+route+'?kind='+kind+'&amp;page='+(page-1)+'">আগের পৃষ্ঠা</a> ':'')+
@@ -2472,6 +2472,48 @@ async function annualAudit(request, response, url) {
 const printAction = "document.getElementById('print-page').addEventListener('click', () => window.print());";
 const printActionHash = createHash('sha256').update(printAction).digest('base64');
 
+
+function fdrReceiptPage(record) {
+  const currency=new Intl.NumberFormat('bn-BD',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const day=new Intl.DateTimeFormat('bn-BD',{dateStyle:'long',timeZone:'Asia/Dhaka'});
+  const showDay=value=>day.format(new Date(value+'T00:00:00Z'));
+  const facts=[['সদস্য নম্বর',record.member_number],['চুক্তি নম্বর',record.reference],['মেয়াদপূর্তি',showDay(record.matures_on)],['পোস্ট করেছেন',record.officer]];
+  const signatures=['আদায়কারী কর্মকর্তা','হিসাব কর্মকর্তা','ম্যানেজার','সভাপতি','সাধারণ সম্পাদক'];
+  return '<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>এফডিআর মূল জমার রসিদ | বিদ্যানিধি</title>'+favicon+'<style>'+
+    '*,*::before,*::after{box-sizing:border-box}body{margin:0;background:#edf2ef;color:#18382f;font:15px/1.45 "Noto Sans Bengali","Nirmala UI",sans-serif}.tools{max-width:850px;margin:18px auto;display:flex;justify-content:space-between;padding:0 12px}.tools a,.tools button{font:inherit;background:#0c6048;color:#fff;padding:8px 14px;border:0;border-radius:8px;text-decoration:none;cursor:pointer}.sheet{position:relative;isolation:isolate;width:min(850px,calc(100% - 24px));margin:0 auto 24px;padding:20px;border:2px solid #276553;border-radius:14px;background:#fff;overflow:hidden}.seal-mark{position:absolute;z-index:-1;width:32%;max-width:230px;left:50%;top:50%;transform:translate(-50%,-50%);opacity:.10;object-fit:contain}.head{display:flex;align-items:center;gap:12px;border-bottom:2px solid #286753;padding-bottom:9px}.head img{width:54px;height:54px;object-fit:contain;border-radius:50%}.head h1{font-size:clamp(17px,3vw,23px);margin:0}.head p{margin:2px 0}.serial{margin-left:auto;text-align:right;white-space:nowrap;font-size:13px}.pay{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:14px 0 10px}.pay h2{margin:0;font-size:22px}.amount{background:#e9f5ef;border:1px solid #a8cbbb;padding:8px 12px;border-radius:8px;font-size:24px;white-space:nowrap}.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}.facts div{border-top:1px solid #a8c1b6;padding-top:5px;overflow-wrap:anywhere}.facts dt{font-size:12px}.facts dd{margin:1px 0 0;font-weight:700}.sign{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:48px;text-align:center;font-size:12px}.sign div{border-top:1px solid #315b4e;padding-top:5px}.sample{font-size:12px;margin:10px 0 0}@media screen and (max-width:550px){.head,.pay{flex-wrap:wrap}.serial{width:100%;text-align:left}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.sign{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:36px}}@page{size:A4 portrait;margin:12mm}@media print{body{background:white;font-size:11pt}.tools{display:none}.sheet{width:100%;margin:0;padding:5mm;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}.sign{margin-top:14mm}.head h1{font-size:15pt}}'+
+    '</style><div class="tools"><a href="/reports/term-deposits?kind=fdr">এফডিআর তালিকায় ফিরুন</a><button id="print-page" type="button">প্রিন্ট / PDF</button></div>'+
+    '<main class="sheet"><img class="seal-mark" src="'+logoPath+'" alt="" aria-hidden="true"><header class="head"><img src="'+logoPath+'" alt="সমিতির লোগো">'+
+    '<div><h1>'+escapeHtml(societyName)+'</h1><p>এফডিআর মূল জমার রসিদ</p></div><div class="serial">রসিদ নং '+escapeHtml(record.id)+'<br>'+showDay(record.entry_day)+'</div></header>'+
+    '<section class="pay"><div>যাঁর নামে জমা<h2>'+escapeHtml(record.full_name)+'</h2></div><strong class="amount">৳'+currency.format(record.amount)+'</strong></section>'+
+    '<dl class="facts">'+facts.map(([key,value])=>'<div><dt>'+key+'</dt><dd>'+escapeHtml(value)+'</dd></div>').join('')+'</dl>'+
+    '<div class="sign" aria-label="স্বাক্ষরের জায়গা">'+signatures.map(role=>'<div>'+role+'</div>').join('')+'</div>'+
+    '</main><script>'+printAction+'</script></html>';
+}
+
+async function printFdrReceipt(request,response,url) {
+  const session=activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>এই রসিদ অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+  const id=url.searchParams.get('id');
+  if (!validRecordId(id)) return send(response,404,render('<p>রসিদ পাওয়া যায়নি।</p>'));
+  const row=await query(
+    'SELECT row_to_json(r) FROM (SELECT j.id::text,j.entry_day,t.reference,t.matures_on,m.full_name,m.member_number,'+
+    ' debit.amount_bdt::text AS amount,a.username AS officer FROM vidyanidhi.fdr_deposit_postings f '+
+    'JOIN vidyanidhi.term_deposit_contracts t ON (t.society_id,t.id)=(f.society_id,f.contract_id) '+
+    'JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) '+
+    'JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(f.society_id,f.journal_id) '+
+    'JOIN vidyanidhi.staff_accounts a ON (a.society_id,a.id)=(j.society_id,j.created_by) '+
+    "JOIN vidyanidhi.journal_lines debit ON (debit.society_id,debit.journal_id)=(j.society_id,j.id) AND debit.account_code='cash_on_hand' AND debit.side='debit' "+
+    'WHERE j.posted_at IS NOT NULL AND f.society_id='+singleSociety+' AND f.journal_id='+id+') r;'
+  );
+  if (!row) return send(response,404,render('<p>রসিদ পাওয়া যায়নি।</p>'));
+  return send(response,200,fdrReceiptPage(JSON.parse(row)));
+}
+
 function printPage(response, title, body, back) {
   response.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
@@ -2620,6 +2662,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await printRecord(request, response, url);
     }
     if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return loanArrearsReport(request,response,url);
+    if (url.pathname === '/print/fdr-receipt' && request.method === 'GET') return printFdrReceipt(request,response,url);
     if (url.pathname === '/reports/term-deposits/schedule' && ['GET','POST'].includes(request.method)) return dpsSchedule(request,response,url);
     if (url.pathname === '/reports/term-deposits/policy' && ['GET','POST'].includes(request.method)) return termDepositPolicy(request,response,url);
     if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return termDepositRegister(request,response,url);
