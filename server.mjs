@@ -199,10 +199,10 @@ function renderWorkspace(title, active, role, content) {
       color-scheme: light;
       font: 100%/1.55 "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif;
       color: #19243b;
-      background: #f3f5fa;
-      --navy: #17243e; --ink: #19243b; --muted: #525c70;
-      --line: #d8deeb; --paper: #fff; --primary: #283b63;
-      --ring: #6848cf; --soft: #e9eef9; --link: #3d3182;
+      background: #f6f7f2;
+      --navy: #142f35; --ink: #172c2b; --muted: #496058;
+      --line: #dce6df; --paper: #fff; --primary: #09644a;
+      --ring: #087d61; --soft: #e9f3ec; --link: #115c47;
     }
     * { box-sizing: border-box; }
     body { margin: 0; min-block-size: 100vh; }
@@ -226,7 +226,7 @@ function renderWorkspace(title, active, role, content) {
     .nav { display: grid; gap: .35rem; padding: .65rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--paper); }
     .nav a { display: block; padding: .65rem .75rem; border-radius: .45rem; color: var(--ink); text-decoration: none; }
     .nav a:hover, .nav a[aria-current="page"] { background: var(--soft); }
-    .nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 3px 0 #54439c; }
+    .nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 3px 0 var(--primary); }
     main { min-inline-size: 0; }
     h1 { font-size: clamp(1.65rem, 3vw, 2.25rem); line-height: 1.3; margin: 0 0 1rem; }
     h2, h3 { line-height: 1.4; margin: 1.25rem 0 .5rem; }
@@ -240,7 +240,7 @@ function renderWorkspace(title, active, role, content) {
       color: inherit; background: #fff;
     }
     button { margin-top: .85rem; padding: .45rem .85rem; border: 0; background: var(--primary); color: white; font-weight: 700; cursor: pointer; }
-    button:hover { background: #3c527e; }
+    button:hover { background: #074c38; }
     ul { padding-inline-start: 1.3rem; }
     ul li + li { margin-block-start: .45rem; }
     .items { list-style: none; padding: 0; }
@@ -302,13 +302,14 @@ function renderWorkspace(title, active, role, content) {
     .desk-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .75rem; }
     .desk-card { display: grid; gap: .3rem; padding: 1rem; border: 1px solid var(--line);
       background: var(--soft); border-radius: .7rem; color: var(--ink); text-decoration: none; }
-    .desk-card:hover { border-color: #6256a0; }
+    .desk-card:hover { border-color: var(--primary); }
     .desk-card strong { font-size: clamp(1.3rem,3vw,1.8rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .desk-card span:last-child { color: #413583; font-size: .88rem; }
+    .desk-card span:last-child { color: var(--link); font-size: .88rem; }
+    .mobile-navigation { display: none; }
     @media print {
       @page { margin: 14mm; }
       body,.topbar { color: #000; background: #fff; }
-      .skip,.session,.nav,.report-actions,form,button { display: none !important; }
+      .skip,.session,.nav,.mobile-navigation,.report-actions,form,button { display: none !important; }
       .topbar { padding: 0 0 .7rem; border-bottom: 2px solid #000; justify-content: flex-start; }
       .screen-motto { display: none; }
       .workspace,.surface { display: block; padding: 0; margin: .7rem 0 0; width: 100%; border: 0; box-shadow: none; }
@@ -320,7 +321,9 @@ function renderWorkspace(title, active, role, content) {
     }
     @media (max-width: 720px) {
       .workspace { grid-template-columns: minmax(0,1fr); }
-      .nav { display: flex; flex-wrap: wrap; gap: .2rem .35rem; }
+      .desktop-navigation { display: none; }
+      .mobile-navigation { display: block; margin: 0; padding: .7rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); }
+      .mobile-navigation .nav { margin-top: .65rem; }
       .nav a { padding: .5rem .6rem; }
       .brand { font-size: .9rem; }
     }
@@ -334,7 +337,8 @@ function renderWorkspace(title, active, role, content) {
   </header>
   ${printable ? printWatermark : ''}
   <div class="workspace">
-    <nav class="nav" aria-label="অফিসের বিভাগ">${links}</nav>
+    <nav class="nav desktop-navigation" aria-label="অফিসের বিভাগ">${links}</nav>
+    <details class="mobile-navigation"><summary>অফিসের মেনু</summary><nav class="nav" aria-label="অফিসের বিভাগ">${links}</nav></details>
     <main id="main-content"><h1>${title}</h1>${reportActions}<div class="surface">${content}</div></main>
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
