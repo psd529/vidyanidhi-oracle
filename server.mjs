@@ -1600,39 +1600,53 @@ async function termDepositRegister(request, response, url) {
     if (access.role !== 'admin' || !isFormPost(request)) return send(response,403,render('<p>চুক্তি যোগ করতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
     const fields = await readForm(request);
     if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
-    const member = (fields.get('member') ?? '').trim().normalize('NFC');
-    const reference = (fields.get('reference') ?? '').trim().normalize('NFC');
-    const opened = reportDate(fields.get('opened'));
-    const policy = fields.get('policy') ?? '';
-    const maturity = policy ? null : reportDate(fields.get('maturity'));
-    const amount = normalizedAmount(fields.get('amount'));
-    if (!member || member.length > 32 || !reference || reference.length > 60 || !opened || (policy ? !validRecordId(policy) || fields.get('maturity') : !maturity || opened >= maturity) || opened > localReportDate.format(new Date()) || !amount) {
-      status = 400;
-      error = 'সদস্য নম্বর, চুক্তি নম্বর, শুরুর তারিখ, মেয়াদপূর্তি ও টাকার অঙ্ক যাচাই করুন।';
+    if (fields.has('fdr_contract')) {
+      const id = fields.get('fdr_contract');
+      if (kind !== 'fdr' || !validRecordId(id)) return send(response,400,render('<p>সঠিক এফডিআর চুক্তি বেছে নিন।</p>'));
+      try {
+        await query('SELECT vidyanidhi.post_fdr_deposit('+[singleSociety,session.accountId,id].join(',')+');');
+        return redirect(response,route+'?kind=fdr&funded=1');
+      } catch (failure) {
+        if (!['23514','22023','42501'].includes(failure.databaseCode)) throw failure;
+        status = 409;
+        error = 'জমা পোস্ট করা যায়নি। চুক্তি, অনুমতি ও দিনের নগদ সমাপনী যাচাই করুন।';
+      }
     } else {
-      const saved = await query(
-        'WITH actor AS MATERIALIZED (SELECT id,society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
-        " AND society_id=" + singleSociety + " AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) " +
-        'INSERT INTO vidyanidhi.term_deposit_contracts (society_id,member_id,kind,reference,opened_on,matures_on,contract_amount,recorded_by,policy_id) ' +
-        'SELECT actor.society_id,m.id,' + [kind,reference,opened].map(sqlText).join(',') + ',' +
-        (policy ? '(' + sqlText(opened) + '::date + make_interval(months => policy.term_months))::date' : sqlText(maturity)) +
-        ',' + sqlText(amount) + ',actor.id,' + (policy ? 'policy.id' : 'NULL') + ' FROM actor ' +
-        (policy ? 'JOIN vidyanidhi.term_deposit_policies policy ON policy.society_id=actor.society_id AND policy.kind=' + sqlText(kind) +
-          ' AND policy.id=' + policy + ' AND policy.id=(SELECT max(p.id) FROM vidyanidhi.term_deposit_policies p WHERE p.society_id=actor.society_id AND p.kind=policy.kind) ' : '') +
-        'JOIN vidyanidhi.members m ON m.society_id=actor.society_id AND m.member_number=' + sqlText(member) +
-        ' ON CONFLICT (society_id,kind,reference) DO NOTHING RETURNING id;'
-      );
-      if (saved) return redirect(response,route+'?kind='+kind+'&saved=1');
-      status = 409;
-      error = 'সদস্য নম্বর পাওয়া যায়নি, চুক্তি নম্বরটি আগে ব্যবহৃত হয়েছে, অথবা নীতিমালা বা অনুমতি বদলেছে।';
+      const member = (fields.get('member') ?? '').trim().normalize('NFC');
+      const reference = (fields.get('reference') ?? '').trim().normalize('NFC');
+      const opened = reportDate(fields.get('opened'));
+      const policy = fields.get('policy') ?? '';
+      const maturity = policy ? null : reportDate(fields.get('maturity'));
+      const amount = normalizedAmount(fields.get('amount'));
+      if (!member || member.length > 32 || !reference || reference.length > 60 || !opened || (policy ? !validRecordId(policy) || fields.get('maturity') : !maturity || opened >= maturity) || opened > localReportDate.format(new Date()) || !amount) {
+        status = 400;
+        error = 'সদস্য নম্বর, চুক্তি নম্বর, শুরুর তারিখ, মেয়াদপূর্তি ও টাকার অঙ্ক যাচাই করুন।';
+      } else {
+        const saved = await query(
+          'WITH actor AS MATERIALIZED (SELECT id,society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
+          " AND society_id=" + singleSociety + " AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) " +
+          'INSERT INTO vidyanidhi.term_deposit_contracts (society_id,member_id,kind,reference,opened_on,matures_on,contract_amount,recorded_by,policy_id) ' +
+          'SELECT actor.society_id,m.id,' + [kind,reference,opened].map(sqlText).join(',') + ',' +
+          (policy ? '(' + sqlText(opened) + '::date + make_interval(months => policy.term_months))::date' : sqlText(maturity)) +
+          ',' + sqlText(amount) + ',actor.id,' + (policy ? 'policy.id' : 'NULL') + ' FROM actor ' +
+          (policy ? 'JOIN vidyanidhi.term_deposit_policies policy ON policy.society_id=actor.society_id AND policy.kind=' + sqlText(kind) +
+            ' AND policy.id=' + policy + ' AND policy.id=(SELECT max(p.id) FROM vidyanidhi.term_deposit_policies p WHERE p.society_id=actor.society_id AND p.kind=policy.kind) ' : '') +
+          'JOIN vidyanidhi.members m ON m.society_id=actor.society_id AND m.member_number=' + sqlText(member) +
+          ' ON CONFLICT (society_id,kind,reference) DO NOTHING RETURNING id;'
+        );
+        if (saved) return redirect(response,route+'?kind='+kind+'&saved=1');
+        status = 409;
+        error = 'সদস্য নম্বর পাওয়া যায়নি, চুক্তি নম্বরটি আগে ব্যবহৃত হয়েছে, অথবা নীতিমালা বা অনুমতি বদলেছে।';
     }
+  }
   }
   const pageText = url.searchParams.get('page') ?? '1';
   const page = /^[1-9][0-9]{0,4}$/.test(pageText) ? Number(pageText) : 1;
   const records = JSON.parse(await query(
-    "SELECT coalesce(json_agg(r ORDER BY r.id DESC),'[]'::json) FROM (SELECT t.id,m.member_number,m.full_name,t.reference,t.opened_on,t.matures_on,t.policy_id::text,policy.annual_rate::text AS rate,t.contract_amount::text AS amount " +
+    "SELECT coalesce(json_agg(r ORDER BY r.id DESC),'[]'::json) FROM (SELECT t.id,m.member_number,m.full_name,t.reference,t.opened_on,t.matures_on,t.policy_id::text,policy.annual_rate::text AS rate,funding.journal_id::text,t.contract_amount::text AS amount " +
     'FROM vidyanidhi.term_deposit_contracts t JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) ' +
     'LEFT JOIN vidyanidhi.term_deposit_policies policy ON policy.id=t.policy_id AND policy.society_id=t.society_id ' +
+    'LEFT JOIN vidyanidhi.fdr_deposit_postings funding ON (funding.society_id,funding.contract_id)=(t.society_id,t.id) ' +
     'WHERE t.society_id='+singleSociety+' AND t.kind='+sqlText(kind)+' ORDER BY t.id DESC LIMIT 51 OFFSET '+((page-1)*50)+') r;'
   ));
   const format = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
@@ -1647,17 +1661,20 @@ async function termDepositRegister(request, response, url) {
     '<label>'+(kind==='dps'?'মাসিক কিস্তি':'চুক্তির মূল জমা')+' (৳)<input name="amount" inputmode="decimal" required></label><button>চুক্তি সংরক্ষণ করুন</button></form></details>';
   const form = access.role === 'admin' ? (latest ? adminForm(latest) : '<p>নতুন চুক্তি যোগ করতে আগে নীতিমালা সংরক্ষণ করুন।</p>') + adminForm(null) : '';
   const table = records.length ? '<div class="table-scroll"><table><thead><tr><th>সদস্য</th><th>চুক্তি</th><th>মেয়াদপূর্তি</th><th>' +
-    (kind==='dps'?'মাসিক কিস্তি':'মূল জমা')+'</th><th>নীতিমালা</th></tr></thead><tbody>'+records.slice(0,50).map(row=>'<tr><td>'+
+    (kind==='dps'?'মাসিক কিস্তি':'মূল জমা')+'</th><th>নীতিমালা</th>'+(kind==='fdr'?'<th>জমার অবস্থা</th>':'')+'</tr></thead><tbody>'+records.slice(0,50).map(row=>'<tr><td>'+
     escapeHtml(row.full_name)+' · '+escapeHtml(row.member_number)+'</td><td>'+(kind==='dps'?'<a href="/reports/term-deposits/schedule?id='+escapeHtml(row.id)+'">'+escapeHtml(row.reference)+'</a>':escapeHtml(row.reference))+'</td><td>'+escapeHtml(row.matures_on)+
-    '</td><td>৳'+format.format(row.amount)+'</td><td>'+(row.policy_id?'সংস্করণ '+format.format(row.policy_id)+' · '+format.format(row.rate)+'%':'পুরোনো চুক্তি')+'</td></tr>').join('')+'</tbody></table></div>' : '<p>এই ধরনের কোনো চুক্তি যোগ করা হয়নি।</p>';
+    '</td><td>৳'+format.format(row.amount)+'</td><td>'+(row.policy_id?'সংস্করণ '+format.format(row.policy_id)+' · '+format.format(row.rate)+'%':'পুরোনো চুক্তি')+'</td>'+
+    (kind==='fdr'?'<td>'+(row.journal_id?'<a href="/print/voucher?id='+escapeHtml(row.journal_id)+'">ভাউচার দেখুন</a>':
+      row.policy_id&&access.role==='admin'?'<form method="post" action="'+route+'?kind=fdr"><button name="fdr_contract" value="'+escapeHtml(row.id)+'">৳'+format.format(row.amount)+' নগদ পোস্ট করুন</button></form>':
+      row.policy_id?'জমা পোস্ট হয়নি':'পুরোনো স্থিতি যাচাই প্রয়োজন')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>' : '<p>এই ধরনের কোনো চুক্তি যোগ করা হয়নি।</p>';
   const pagination=(page>1?'<a href="'+route+'?kind='+kind+'&amp;page='+(page-1)+'">আগের পৃষ্ঠা</a> ':'')+
     (records.length>50?'<a href="'+route+'?kind='+kind+'&amp;page='+(page+1)+'">পরের পৃষ্ঠা</a>':'');
   return send(response,status,renderWorkspace('মেয়াদি সঞ্চয়','deposits',access.role,
     '<div class="desk-actions"><ul><li><a href="'+route+'?kind=dps"'+(kind==='dps'?' aria-current="page"':'')+'>ডিপিএস</a></li><li><a href="'+route+
     '?kind=fdr"'+(kind==='fdr'?' aria-current="page"':'')+'>এফডিআর</a></li></ul></div><h2>'+label+' চুক্তি</h2>'+
     '<p><a href="/reports/term-deposits/policy?kind='+kind+'">'+label+' নীতিমালা দেখুন</a></p>'+
-    '<p>পুরোনো ও নতুন চুক্তির রেজিস্টার। এখান থেকে খাতায় টাকা পোস্ট হয় না।</p>'+
-    (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">চুক্তি সংরক্ষিত হয়েছে।</p>':'')+table+pagination+form));
+    '<p>পুরোনো ও নতুন চুক্তির রেজিস্টার। নতুন এফডিআরের নগদ মূল জমা আলাদাভাবে পোস্ট করুন।</p>'+
+    (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">চুক্তি সংরক্ষিত হয়েছে।</p>':url.searchParams.get('funded')==='1'?'<p role="status">এফডিআরের মূল জমা খাতায় যোগ হয়েছে।</p>':'')+table+pagination+form));
 }
 
 
