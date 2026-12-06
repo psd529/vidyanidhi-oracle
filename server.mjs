@@ -1603,48 +1603,60 @@ async function termDepositRegister(request, response, url) {
     const member = (fields.get('member') ?? '').trim().normalize('NFC');
     const reference = (fields.get('reference') ?? '').trim().normalize('NFC');
     const opened = reportDate(fields.get('opened'));
-    const maturity = reportDate(fields.get('maturity'));
+    const policy = fields.get('policy') ?? '';
+    const maturity = policy ? null : reportDate(fields.get('maturity'));
     const amount = normalizedAmount(fields.get('amount'));
-    if (!member || member.length > 32 || !reference || reference.length > 60 || !opened || !maturity || opened >= maturity || opened > localReportDate.format(new Date()) || !amount) {
+    if (!member || member.length > 32 || !reference || reference.length > 60 || !opened || (policy ? !validRecordId(policy) || fields.get('maturity') : !maturity || opened >= maturity) || opened > localReportDate.format(new Date()) || !amount) {
       status = 400;
       error = 'সদস্য নম্বর, চুক্তি নম্বর, শুরুর তারিখ, মেয়াদপূর্তি ও টাকার অঙ্ক যাচাই করুন।';
     } else {
       const saved = await query(
         'WITH actor AS MATERIALIZED (SELECT id,society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
         " AND society_id=" + singleSociety + " AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) " +
-        'INSERT INTO vidyanidhi.term_deposit_contracts (society_id,member_id,kind,reference,opened_on,matures_on,contract_amount,recorded_by) ' +
-        'SELECT actor.society_id,m.id,' + [kind,reference,opened,maturity,amount].map(sqlText).join(',') + ',actor.id FROM actor ' +
+        'INSERT INTO vidyanidhi.term_deposit_contracts (society_id,member_id,kind,reference,opened_on,matures_on,contract_amount,recorded_by,policy_id) ' +
+        'SELECT actor.society_id,m.id,' + [kind,reference,opened].map(sqlText).join(',') + ',' +
+        (policy ? '(' + sqlText(opened) + '::date + make_interval(months => policy.term_months))::date' : sqlText(maturity)) +
+        ',' + sqlText(amount) + ',actor.id,' + (policy ? 'policy.id' : 'NULL') + ' FROM actor ' +
+        (policy ? 'JOIN vidyanidhi.term_deposit_policies policy ON policy.society_id=actor.society_id AND policy.kind=' + sqlText(kind) +
+          ' AND policy.id=' + policy + ' AND policy.id=(SELECT max(p.id) FROM vidyanidhi.term_deposit_policies p WHERE p.society_id=actor.society_id AND p.kind=policy.kind) ' : '') +
         'JOIN vidyanidhi.members m ON m.society_id=actor.society_id AND m.member_number=' + sqlText(member) +
         ' ON CONFLICT (society_id,kind,reference) DO NOTHING RETURNING id;'
       );
       if (saved) return redirect(response,route+'?kind='+kind+'&saved=1');
       status = 409;
-      error = 'সদস্য নম্বর পাওয়া যায়নি, চুক্তি নম্বরটি আগে ব্যবহৃত হয়েছে, অথবা অনুমতি বদলেছে।';
+      error = 'সদস্য নম্বর পাওয়া যায়নি, চুক্তি নম্বরটি আগে ব্যবহৃত হয়েছে, অথবা নীতিমালা বা অনুমতি বদলেছে।';
     }
   }
   const pageText = url.searchParams.get('page') ?? '1';
   const page = /^[1-9][0-9]{0,4}$/.test(pageText) ? Number(pageText) : 1;
   const records = JSON.parse(await query(
-    "SELECT coalesce(json_agg(r ORDER BY r.id DESC),'[]'::json) FROM (SELECT t.id,m.member_number,m.full_name,t.reference,t.opened_on,t.matures_on,t.contract_amount::text AS amount " +
+    "SELECT coalesce(json_agg(r ORDER BY r.id DESC),'[]'::json) FROM (SELECT t.id,m.member_number,m.full_name,t.reference,t.opened_on,t.matures_on,t.policy_id::text,policy.annual_rate::text AS rate,t.contract_amount::text AS amount " +
     'FROM vidyanidhi.term_deposit_contracts t JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) ' +
+    'LEFT JOIN vidyanidhi.term_deposit_policies policy ON policy.id=t.policy_id AND policy.society_id=t.society_id ' +
     'WHERE t.society_id='+singleSociety+' AND t.kind='+sqlText(kind)+' ORDER BY t.id DESC LIMIT 51 OFFSET '+((page-1)*50)+') r;'
   ));
   const format = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
-  const form = access.role === 'admin' ? '<details'+(error?' open':'')+'><summary>পুরোনো '+label+' চুক্তি যোগ করুন</summary><form method="post" action="'+route+'?kind='+kind+'">'+
+  const latest = access.role === 'admin' ? JSON.parse(await query(
+    "SELECT coalesce((SELECT row_to_json(p)::text FROM (SELECT id::text, annual_rate::text, term_months FROM vidyanidhi.term_deposit_policies WHERE society_id=" +
+    singleSociety + " AND kind=" + sqlText(kind) + " ORDER BY id DESC LIMIT 1) p),'null');"
+  )) : null;
+  const adminForm = policy => '<details'+(error?' open':'')+'><summary>'+(policy?'নতুন ':'পুরোনো ')+label+' চুক্তি যোগ করুন</summary><form method="post" action="'+route+'?kind='+kind+'">'+
+    (policy?'<input type="hidden" name="policy" value="'+escapeHtml(policy.id)+'"><p>সংস্করণ '+format.format(policy.id)+' · '+format.format(policy.annual_rate)+'% বার্ষিক · '+format.format(policy.term_months)+' মাস</p>':'')+
     '<label>সদস্য নম্বর<input name="member" maxlength="32" required></label><label>চুক্তি নম্বর<input name="reference" maxlength="60" required></label>'+
-    '<label>শুরুর তারিখ<input type="date" name="opened" required></label><label>মেয়াদপূর্তির তারিখ<input type="date" name="maturity" required></label>'+
-    '<label>'+(kind==='dps'?'মাসিক কিস্তি':'চুক্তির মূল জমা')+' (৳)<input name="amount" inputmode="decimal" required></label><button>চুক্তি সংরক্ষণ করুন</button></form></details>' : '';
+    '<label>শুরুর তারিখ<input type="date" name="opened" required></label>'+(policy?'':'<label>মেয়াদপূর্তির তারিখ<input type="date" name="maturity" required></label>')+
+    '<label>'+(kind==='dps'?'মাসিক কিস্তি':'চুক্তির মূল জমা')+' (৳)<input name="amount" inputmode="decimal" required></label><button>চুক্তি সংরক্ষণ করুন</button></form></details>';
+  const form = access.role === 'admin' ? (latest ? adminForm(latest) : '<p>নতুন চুক্তি যোগ করতে আগে নীতিমালা সংরক্ষণ করুন।</p>') + adminForm(null) : '';
   const table = records.length ? '<div class="table-scroll"><table><thead><tr><th>সদস্য</th><th>চুক্তি</th><th>মেয়াদপূর্তি</th><th>' +
-    (kind==='dps'?'মাসিক কিস্তি':'মূল জমা')+'</th></tr></thead><tbody>'+records.slice(0,50).map(row=>'<tr><td>'+
+    (kind==='dps'?'মাসিক কিস্তি':'মূল জমা')+'</th><th>নীতিমালা</th></tr></thead><tbody>'+records.slice(0,50).map(row=>'<tr><td>'+
     escapeHtml(row.full_name)+' · '+escapeHtml(row.member_number)+'</td><td>'+escapeHtml(row.reference)+'</td><td>'+escapeHtml(row.matures_on)+
-    '</td><td>৳'+format.format(row.amount)+'</td></tr>').join('')+'</tbody></table></div>' : '<p>এই ধরনের কোনো চুক্তি যোগ করা হয়নি।</p>';
+    '</td><td>৳'+format.format(row.amount)+'</td><td>'+(row.policy_id?'সংস্করণ '+format.format(row.policy_id)+' · '+format.format(row.rate)+'%':'পুরোনো চুক্তি')+'</td></tr>').join('')+'</tbody></table></div>' : '<p>এই ধরনের কোনো চুক্তি যোগ করা হয়নি।</p>';
   const pagination=(page>1?'<a href="'+route+'?kind='+kind+'&amp;page='+(page-1)+'">আগের পৃষ্ঠা</a> ':'')+
     (records.length>50?'<a href="'+route+'?kind='+kind+'&amp;page='+(page+1)+'">পরের পৃষ্ঠা</a>':'');
   return send(response,status,renderWorkspace('মেয়াদি সঞ্চয়','deposits',access.role,
     '<div class="desk-actions"><ul><li><a href="'+route+'?kind=dps"'+(kind==='dps'?' aria-current="page"':'')+'>ডিপিএস</a></li><li><a href="'+route+
     '?kind=fdr"'+(kind==='fdr'?' aria-current="page"':'')+'>এফডিআর</a></li></ul></div><h2>'+label+' চুক্তি</h2>'+
     '<p><a href="/reports/term-deposits/policy?kind='+kind+'">'+label+' নীতিমালা দেখুন</a></p>'+
-    '<p>পুরোনো চুক্তির রেজিস্টার। এখান থেকে খাতায় টাকা পোস্ট হয় না।</p>'+
+    '<p>পুরোনো ও নতুন চুক্তির রেজিস্টার। এখান থেকে খাতায় টাকা পোস্ট হয় না।</p>'+
     (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">চুক্তি সংরক্ষিত হয়েছে।</p>':'')+table+pagination+form));
 }
 
