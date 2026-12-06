@@ -164,12 +164,14 @@ const officeNavigation = [
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
   ['audit', '/reports/audit', 'অডিট লগ'],
+  ['calendar', '/office/calendar', 'সমিতির ক্যালেন্ডার'],
   ['officers', '/admin/officers', 'অফিসার অ্যাকাউন্ট'],
 ];
 const officeRoles = { admin: 'অ্যাডমিন', manager: 'ম্যানেজার', credit_officer: 'ক্রেডিট অফিসার' };
 
 function officeLinks(role) {
   return officeNavigation.filter(([key]) => {
+    if (key === 'calendar') return role === 'admin' || role === 'manager';
     if (key === 'officers') return role === 'admin';
     if (key === 'cashbook' || key === 'audit') return role === 'admin' || role === 'manager';
     return true;
@@ -1251,6 +1253,51 @@ function loanNotice(message) {
   return message ? '<p role="alert">' + escapeHtml(message) + '</p>' : '';
 }
 
+async function societyCalendar(request, response) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response, 403, render('<p>ক্যালেন্ডার দেখার অনুমতি নেই।</p>'));
+  if (request.method === 'POST') {
+    if (access.role !== 'admin' || !isFormPost(request)) return send(response, 403, render('<p>ক্যালেন্ডার বদলানোর অনুমতি নেই।</p>'));
+    const form = await readForm(request);
+    const day = reportDate(form?.get('day'));
+    const action = form?.get('action');
+    if (!day || !['close','open'].includes(action)) return send(response, 400, render('<p>সঠিক তারিখ ও অবস্থা দিন।</p>'));
+    const updated = await query([
+      'INSERT INTO vidyanidhi.calendar_days (society_id, day, closed, changed_by)',
+      "SELECT society_id, '" + day + "'::date, " + (action === 'close') + ', id FROM vidyanidhi.staff_accounts',
+      'WHERE id = ' + session.accountId + ' AND society_id = ' + singleSociety,
+      "AND role = 'admin' AND enabled AND NOT password_change_required",
+      'ON CONFLICT (society_id, day) DO UPDATE SET closed = excluded.closed, changed_by = excluded.changed_by, changed_at = clock_timestamp()',
+      'RETURNING day;',
+    ].join(' '));
+    if (!updated) return send(response, 403, render('<p>ক্যালেন্ডার বদলানোর অনুমতি নেই।</p>'));
+    return redirect(response, '/office/calendar');
+  }
+  const days = await loanCalendarDays(session);
+  const form = access.role === 'admin' ? '<form action="/office/calendar" method="post">' +
+    '<label for="calendar-day">তারিখ</label><input type="date" id="calendar-day" name="day" required>' +
+    '<label for="calendar-action">অবস্থা</label><select id="calendar-action" name="action"><option value="close">বন্ধ</option>' +
+    '<option value="open">খোলা</option></select><button type="submit">সংরক্ষণ করুন</button></form>' : '';
+  const upcoming = days.filter(day => day >= localReportDate.format(new Date())).slice(0, 60);
+  return send(response, 200, renderWorkspace('সমিতির ক্যালেন্ডার', 'calendar', access.role, form +
+    '<h2>পরবর্তী বন্ধের দিন</h2>' + (upcoming.length ? '<ul class="items">' + upcoming.map(day => '<li><time datetime="' +
+      escapeHtml(day) + '">' + escapeHtml(day) + '</time></li>').join('') + '</ul>' : '<p>সামনে কোনো বন্ধের দিন যোগ করা নেই।</p>')));
+}
+
+async function loanCalendarDays(session, after = '1000-01-01') {
+  return JSON.parse(await query([
+    "SELECT coalesce(json_agg(to_char(c.day, 'YYYY-MM-DD') ORDER BY c.day), '[]'::json)",
+    'FROM vidyanidhi.calendar_days c JOIN vidyanidhi.staff_accounts a USING (society_id)',
+    'WHERE a.id = ' + session.accountId + ' AND a.society_id = ' + singleSociety,
+    "AND a.enabled AND NOT a.password_change_required AND a.role IN ('admin','manager')",
+    "AND c.closed AND c.day > '" + after + "'::date;",
+  ].join(' ')));
+}
+
 function loanPreview(response, item, id, plannedDay, closedDays) {
   const [whole, fraction = ''] = item.amount.split('.');
   const principal = BigInt(whole + fraction.padEnd(2, '0').slice(0, 2));
@@ -1385,15 +1432,12 @@ async function loanRoutes(request, response, url) {
   if (!result) return send(response, 404, render('<p>ঋণের আবেদন পাওয়া যায়নি।</p>'));
   const item = JSON.parse(result);
   const plannedDay = reportDate(url.searchParams.get('disbursement'));
-  const closedInput = url.searchParams.get('closed') ?? '';
-  const closedDays = closedInput.trim() ? closedInput.trim().split(/[\s,]+/) : [];
   if (request.method === 'GET' && url.searchParams.get('view') === 'preview') {
-    if ((url.searchParams.has('disbursement') && (!plannedDay || plannedDay > '9998-12-31')) ||
-        closedInput.length > 1600 || closedDays.some(day => !reportDate(day)) || (closedDays.length && !plannedDay)) {
-      return send(response, 400, render('<p>বিতরণের তারিখ ও বন্ধের দিন সঠিকভাবে লিখুন।</p>' +
+    if (url.searchParams.has('disbursement') && (!plannedDay || plannedDay > '9998-12-31')) {
+      return send(response, 400, render('<p>বিতরণের সঠিক তারিখ দিন।</p>' +
         '<a href="/loans/review?id=' + id + '">আবেদনে ফিরুন</a>'));
     }
-    return loanPreview(response, item, id, plannedDay, closedDays);
+    return loanPreview(response, item, id, plannedDay, plannedDay ? await loanCalendarDays(session, plannedDay) : []);
   }
   const page = (status, message = '') => send(response, status, renderWorkspace('ঋণ আবেদন পর্যালোচনা', 'loans', access.role,
     '<p><strong>' + escapeHtml(item.full_name) + '</strong> · ' + escapeHtml(item.member_number) + ' · ৳' + escapeHtml(item.amount) + '</p>' +
@@ -1408,8 +1452,7 @@ async function loanRoutes(request, response, url) {
     '<h2>কিস্তির প্রাক্‌হিসাব</h2><form action="/loans/review" method="get">' +
     '<input type="hidden" name="id" value="' + id + '"><input type="hidden" name="view" value="preview">' +
     '<label for="planned-day">প্রস্তাবিত বিতরণের তারিখ</label><input id="planned-day" name="disbursement" type="date" required max="9998-12-31">' +
-    '<label for="closed-days">সমিতির ক্যালেন্ডারে বন্ধের তারিখ (YYYY-MM-DD)</label>' +
-    '<textarea id="closed-days" name="closed" rows="2" maxlength="1600" placeholder="প্রতি লাইনে একটি তারিখ"></textarea>' +
+    '<p>বন্ধের দিন <a href="/office/calendar">সমিতির ক্যালেন্ডার</a> থেকে বাদ যাবে।</p>' +
     '<button type="submit">তারিখসহ ১১২ কিস্তি দেখুন</button></form>' +
     '<p><a href="/loans/review?id=' + id + '&amp;view=preview">শুধু অঙ্ক দেখুন</a></p>' +
     '<p><a href="/loans">আবেদনের তালিকায় ফিরুন</a></p>'));
@@ -1603,6 +1646,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await adminOfficers(request, response);
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/office/calendar' && ['GET','POST'].includes(request.method)) {
+      return await societyCalendar(request, response);
+    }
     if (url.pathname === '/loans' && request.method === 'GET' ||
         ['/loans/new', '/loans/review'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
       return await loanRoutes(request, response, url);
