@@ -1746,32 +1746,44 @@ async function monthlyPayables(request,response,url) {
     if (access.role!=='admin' || !isFormPost(request)) return send(response,403,render('<p>কিস্তি যোগ করতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
     const fields=await readForm(request);
     if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
-    const reference=(fields.get('reference')??'').trim().normalize('NFC');
-    const creditor=(fields.get('creditor')??'').trim().normalize('NFC');
-    const due=reportDate(fields.get('due'));
-    const principal=normalizedAmount(fields.get('principal'),true);
-    const expense=normalizedAmount(fields.get('expense'),true);
-    if (!reference || reference.length>60 || !creditor || creditor.length>100 || !due || principal===null || expense===null || (Number(principal)===0&&Number(expense)===0)) {
-      error='পাওনাদার, কিস্তির নম্বর, তারিখ ও টাকার অঙ্ক যাচাই করুন।';
+    if (fields.has('payable')) {
+      const id=fields.get('payable');
+      if (!validRecordId(id)) return send(response,400,render('<p>সঠিক কিস্তি বেছে নিন।</p>'));
+      try {
+        await query('SELECT vidyanidhi.post_monthly_payable('+[singleSociety,session.accountId,id].join(',')+');');
+        return redirect(response,route+'?month='+month+'&paid=1');
+      } catch (failure) {
+        if (!['23514','22023','42501','P0001'].includes(failure.databaseCode)) throw failure;
+        error=failure.databaseCode==='P0001'?'খাতায় পর্যাপ্ত নগদ বা সমিতির ঋণের স্থিতি নেই।':'পরিশোধ যোগ হয়নি। কিস্তি ও দিনের নগদ সমাপনী যাচাই করুন।';
+      }
     } else {
-      const saved=await query(
-        'WITH actor AS MATERIALIZED (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
-        " AND society_id="+singleSociety+" AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) "+
-        'INSERT INTO vidyanidhi.monthly_payables(society_id,recorded_by,reference,creditor,due_on,principal,expense) '+
-        'SELECT society_id,id,'+[reference,creditor,due,principal,expense].map(sqlText).join(',')+
-        ' FROM actor ON CONFLICT (society_id,reference) DO NOTHING RETURNING id;'
-      );
-      if (saved) return redirect(response,route+'?month='+due.slice(0,7)+'&saved=1');
-      error='কিস্তির নম্বর আগে ব্যবহৃত হয়েছে অথবা অনুমতি বদলেছে।';
-    }
+      const reference=(fields.get('reference')??'').trim().normalize('NFC');
+      const creditor=(fields.get('creditor')??'').trim().normalize('NFC');
+      const due=reportDate(fields.get('due'));
+      const principal=normalizedAmount(fields.get('principal'),true);
+      const expense=normalizedAmount(fields.get('expense'),true);
+      if (!reference || reference.length>60 || !creditor || creditor.length>100 || !due || principal===null || expense===null || (Number(principal)===0&&Number(expense)===0)) {
+        error='পাওনাদার, কিস্তির নম্বর, তারিখ ও টাকার অঙ্ক যাচাই করুন।';
+      } else {
+        const saved=await query(
+          'WITH actor AS MATERIALIZED (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+          " AND society_id="+singleSociety+" AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) "+
+          'INSERT INTO vidyanidhi.monthly_payables(society_id,recorded_by,reference,creditor,due_on,principal,expense) '+
+          'SELECT society_id,id,'+[reference,creditor,due,principal,expense].map(sqlText).join(',')+
+          ' FROM actor ON CONFLICT (society_id,reference) DO NOTHING RETURNING id;'
+        );
+        if (saved) return redirect(response,route+'?month='+due.slice(0,7)+'&saved=1');
+        error='কিস্তির নম্বর আগে ব্যবহৃত হয়েছে অথবা অনুমতি বদলেছে।';
+      }
+  }
   }
   const period=financialPeriod('month',month,month+'-01');
   const report=JSON.parse(await query(
-    'WITH due AS (SELECT * FROM vidyanidhi.monthly_payables WHERE society_id='+singleSociety+
+    'WITH due AS (SELECT m.*,p.journal_id FROM vidyanidhi.monthly_payables m LEFT JOIN vidyanidhi.monthly_payable_postings p ON (p.society_id,p.payable_id)=(m.society_id,m.id) WHERE m.society_id='+singleSociety+
     ' AND due_on >= '+sqlText(period.start)+'::date AND due_on < '+sqlText(period.end)+'::date) '+
     "SELECT json_build_object('principal',coalesce(sum(principal),0)::text,'expense',coalesce(sum(expense),0)::text,"+
-    "'total',coalesce(sum(principal+expense),0)::text,'rows',(SELECT coalesce(json_agg(r ORDER BY r.due_on,r.id),'[]'::json) "+
-    'FROM (SELECT id,reference,creditor,due_on,principal::text,expense::text FROM due ORDER BY due_on,id LIMIT 200) r),'+
+    "'total',coalesce(sum(principal+expense),0)::text,'paid',coalesce(sum(principal+expense) FILTER (WHERE journal_id IS NOT NULL),0)::text,'pending',coalesce(sum(principal+expense) FILTER (WHERE journal_id IS NULL),0)::text,'rows',(SELECT coalesce(json_agg(r ORDER BY r.due_on,r.id),'[]'::json) "+
+    'FROM (SELECT id::text,reference,creditor,due_on,principal::text,expense::text,journal_id::text FROM due ORDER BY due_on,id LIMIT 200) r),'+
     "'count',count(*)) FROM due;"
   ));
   const amount=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
@@ -1785,13 +1797,15 @@ async function monthlyPayables(request,response,url) {
     '<form class="closing-filter" method="get" action="'+route+'"><label for="payable-month">মাস বেছে নিন</label>'+
     '<input id="payable-month" type="month" name="month" value="'+month+'" required><button>দেখুন</button></form>'+
     '<dl class="ledger-summary"><div><dt>মোট নির্ধারিত কিস্তি</dt><dd>'+taka(report.total)+'</dd></div><div><dt>দায় পরিশোধের আসল</dt><dd>'+taka(report.principal)+
-    '</dd></div><div><dt>সুদ ও খরচ</dt><dd>'+taka(report.expense)+'</dd></div></dl>'+
-    (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">কিস্তি তালিকায় যোগ হয়েছে।</p>':'')+
-    (report.rows.length?'<div class="table-scroll"><table><thead><tr><th>পাওনাদার</th><th>কিস্তি নম্বর</th><th>তারিখ</th><th>আসল</th><th>সুদ বা খরচ</th></tr></thead><tbody>'+
+    '</dd></div><div><dt>সুদ ও খরচ</dt><dd>'+taka(report.expense)+'</dd></div><div><dt>পরিশোধিত</dt><dd>'+taka(report.paid)+'</dd></div><div><dt>পরিশোধ বাকি</dt><dd>'+taka(report.pending)+'</dd></div></dl>'+
+    (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">কিস্তি তালিকায় যোগ হয়েছে।</p>':url.searchParams.get('paid')==='1'?'<p role="status">নগদ পরিশোধ খাতায় যোগ হয়েছে।</p>':'')+
+    (report.rows.length?'<div class="table-scroll"><table><thead><tr><th>পাওনাদার</th><th>কিস্তি নম্বর</th><th>তারিখ</th><th>আসল</th><th>সুদ বা খরচ</th><th>পরিশোধ</th></tr></thead><tbody>'+
       report.rows.map(row=>'<tr><td>'+escapeHtml(row.creditor)+'</td><td>'+escapeHtml(row.reference)+'</td><td>'+dates.format(new Date(row.due_on+'T00:00:00Z'))+
-      '</td><td>'+taka(row.principal)+'</td><td>'+taka(row.expense)+'</td></tr>').join('')+'</tbody></table></div>':'<p>এই মাসের কোনো কিস্তি যোগ হয়নি।</p>')+
+      '</td><td>'+taka(row.principal)+'</td><td>'+taka(row.expense)+'</td><td>'+
+        (row.journal_id?'<a href="/print/voucher?id='+escapeHtml(row.journal_id)+'">ভাউচার দেখুন</a>':access.role==='admin'?
+          '<form method="post" action="'+route+'?month='+month+'"><button name="payable" value="'+escapeHtml(row.id)+'">নগদ পরিশোধ পোস্ট করুন</button></form>':'পরিশোধ বাকি')+'</td></tr>').join('')+'</tbody></table></div>':'<p>এই মাসের কোনো কিস্তি যোগ হয়নি।</p>')+
     (report.count>200?'<p>প্রথম ২০০টি কিস্তি দেখানো হয়েছে। সারাংশে মাসের সব কিস্তি ধরা আছে।</p>':'')+
-    form+'<p class="muted">এটি নির্ধারিত কিস্তির তালিকা। এখান থেকে পরিশোধ বা খরচ খাতায় পোস্ট হয় না।</p>'));
+    form+'<p class="muted">নগদে পরিশোধ হয়ে গেলে পোস্ট করুন। আসল অংশ দায় থেকে কমবে এবং সুদ বা খরচ আলাদা খাতে যাবে।</p>'));
 }
 
 function financialPeriod(mode, month, today) {
