@@ -161,6 +161,7 @@ const officeNavigation = [
   ['office', '/office', 'অফিস ডেস্ক'],
   ['members', '/members', 'সদস্য'],
   ['loans', '/loans', 'ঋণ আবেদন'],
+  ['loan-approval', '/loans/second', 'দ্বিতীয় ঋণ অনুমোদন'],
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
   ['audit', '/reports/audit', 'অডিট লগ'],
@@ -173,7 +174,7 @@ const officeRoles = { admin: 'অ্যাডমিন', manager: 'ম্যা�
 function officeLinks(role) {
   return officeNavigation.filter(([key]) => {
     if (key === 'calendar') return role === 'admin' || role === 'manager';
-    if (key === 'officers') return role === 'admin';
+    if (key === 'officers' || key === 'loan-approval') return role === 'admin';
     if (key === 'cashbook' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
     return true;
   });
@@ -1504,6 +1505,9 @@ async function loanPaymentPanel(session, id, today) {
     "SELECT json_build_object('paid', p.repayment::text, 'balance', (d.principal_bdt+d.profit_bdt-p.repayment)::text,",
     "'fund', (d.emergency_fund_bdt-p.fund)::text,",
     "'next_due', (SELECT json_build_object('day',due_on::text,'required',round(required,2)::text) FROM next_due),",
+    "'accounts',(SELECT coalesce(json_agg(json_build_object('id',s.id::text,'label',s.label) ORDER BY s.label,s.id), '[]'::json)",
+    "FROM vidyanidhi.savings_accounts s WHERE (s.society_id,s.member_id)=(d.society_id,d.member_id) AND s.closed_at IS NULL),",
+    "'pending',(SELECT coalesce(json_agg(json_build_object('id',id::text,'amount',round(amount_bdt,2)::text) ORDER BY id),'[]'::json) FROM pending),",
     "'splits',(SELECT coalesce(json_agg(json_build_object('id',id::text,'amount',round(amount_bdt,2)::text,",
     "'loan',round(loan,2)::text,'savings',round(amount_bdt-loan,2)::text) ORDER BY id),'[]'::json) FROM splits),",
     "'overdue', greatest(coalesce((SELECT sum(x.principal_bdt+x.profit_bdt) FROM vidyanidhi.loan_installments x",
@@ -1520,7 +1524,59 @@ async function loanPaymentPanel(session, id, today) {
     ' একটি রসিদ পোস্ট হলে পরেরটির ভাগ বদলাতে পারে।</p><div class="table-scroll"><table>' +
     '<thead><tr><th scope="col">রসিদ</th><th scope="col">আদায়</th><th scope="col">কিস্তিতে</th><th scope="col">সঞ্চয়ে</th></tr></thead>' +
     '<tbody>' + rows + '</tbody></table></div>' : '';
-  return '<h2>পরিশোধ ও বকেয়া</h2>' + totals + next + preview;
+  const receipts = data.pending.map(row => '<option value="' + escapeHtml(row.id) + '">রসিদ ' + escapeHtml(row.id) +
+    ' · ৳' + escapeHtml(row.amount) + '</option>').join('');
+  const accounts = data.accounts.map(row => '<option value="' + escapeHtml(row.id) + '">' + escapeHtml(row.label) + '</option>').join('');
+  const form = receipts ? '<form method="post" action="/loans/review?id=' + id + '">' +
+    '<input type="hidden" name="action" value="payment"><label for="loan-receipt">আদায়ের রসিদ</label>' +
+    '<select id="loan-receipt" name="receipt" required><option value="">রসিদ বাছুন</option>' + receipts + '</select>' +
+    '<label for="loan-purpose-post">জমার ধরন</label><select id="loan-purpose-post" name="purpose">' +
+    '<option value="repayment">কিস্তি ও সঞ্চয়</option><option value="fund">আপৎকালীন তহবিল</option></select>' +
+    '<label for="loan-savings">সঞ্চয়ে টাকা গেলে যে হিসাব ব্যবহার হবে</label>' +
+    '<select id="loan-savings" name="account"><option value="">হিসাব বাছুন</option>' + accounts + '</select>' +
+    '<button type="submit">রসিদ খাতায় পোস্ট করুন</button></form>' : '';
+  return '<h2>পরিশোধ ও বকেয়া</h2>' + totals + next + preview + form;
+}
+
+async function secondLoanApproval(request,response) {
+  const session = activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (access.role !== 'admin') return send(response,403,render('<p>শুধু অ্যাডমিন দ্বিতীয় অনুমোদন দিতে পারবেন।</p>'));
+  if (request.method === 'POST') {
+    if (!isFormPost(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    const fields = await readForm(request);
+    const id = fields?.get('id');
+    if (!validRecordId(id)) return send(response,400,render('<p>সঠিক ঋণ আবেদন বাছুন।</p>'));
+    try {
+      await query('SELECT vidyanidhi.approve_loan_second(' + singleSociety + ',' + session.accountId + ',' + id + ');');
+      return redirect(response,'/loans/second');
+    } catch (error) {
+      if (error.databaseCode === '22023') return send(response,409,render('<p>ম্যানেজারের অনুমোদন ও আলাদা অ্যাডমিন প্রয়োজন।</p>'));
+      if (error.databaseCode === '42501') return send(response,403,render('<p>দ্বিতীয় অনুমোদনের অনুমতি নেই।</p>'));
+      throw error;
+    }
+  }
+  const rows = JSON.parse(await query([
+    "SELECT coalesce(json_agg(r ORDER BY r.sort_id), '[]'::json) FROM (",
+    'SELECT l.id AS sort_id,l.id::text,m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,',
+    '(l.submitted_by<>actor.id AND l.decided_by<>actor.id) AS independent',
+    'FROM vidyanidhi.loan_applications l JOIN vidyanidhi.members m ON (m.society_id,m.id)=(l.society_id,l.member_id)',
+    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=l.society_id AND actor.id=' + session.accountId,
+    "WHERE actor.enabled AND NOT actor.password_change_required AND actor.role='admin' AND l.society_id=" + singleSociety,
+    "AND l.decision='approved' AND vidyanidhi.requires_second_loan_approval(l.requested_bdt)",
+    'AND NOT EXISTS(SELECT 1 FROM vidyanidhi.loan_second_approvals x WHERE (x.society_id,x.application_id)=(l.society_id,l.id))',
+    'ORDER BY l.id LIMIT 50) r;',
+  ].join(' ')));
+  const list = rows.map(row => '<li><strong>' + escapeHtml(row.full_name) + '</strong> · ' + escapeHtml(row.member_number) +
+    ' · ৳' + escapeHtml(row.amount) + '<p>' + escapeHtml(row.purpose) + '</p>' +
+    (row.independent ? '<form method="post" action="/loans/second"><input type="hidden" name="id" value="' +
+      escapeHtml(row.id) + '"><button type="submit">দ্বিতীয় অনুমোদন দিন</button></form>' :
+      '<p>এই আবেদন অন্য একজন অ্যাডমিন অনুমোদন করবেন।</p>') + '</li>').join('');
+  return send(response,200,renderWorkspace('দ্বিতীয় ঋণ অনুমোদন','loan-approval','admin',
+    list ? '<ul class="items">' + list + '</ul>' : '<p>দ্বিতীয় অনুমোদনের অপেক্ষায় কোনো আবেদন নেই।</p>'));
 }
 
 async function loanRoutes(request, response, url) {
@@ -1599,9 +1655,11 @@ async function loanRoutes(request, response, url) {
 
   if (access.role !== 'manager') return send(response, 403, render('<p>শুধু ম্যানেজার আবেদন পর্যালোচনা করবেন।</p>'));
   const result = await query(
-    'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,l.decision,l.decision_note,d.journal_id::text,d.disbursed_on::text ' +
+    'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,l.decision,l.decision_note,d.journal_id::text,d.disbursed_on::text,vidyanidhi.requires_second_loan_approval(l.requested_bdt) AS needs_second,' +
+    '(a2.application_id IS NOT NULL) AS second_approved ' +
     'FROM vidyanidhi.loan_applications l JOIN vidyanidhi.members m ON (m.society_id,m.id)=(l.society_id,l.member_id) ' +
     'LEFT JOIN vidyanidhi.disbursed_loans d ON (d.society_id,d.application_id)=(l.society_id,l.id) ' +
+    'LEFT JOIN vidyanidhi.loan_second_approvals a2 ON (a2.society_id,a2.application_id)=(l.society_id,l.id) ' +
     'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=l.society_id AND actor.id=' + session.accountId +
     " WHERE l.id=" + id + ' AND l.society_id=' + singleSociety +
     " AND actor.enabled AND NOT actor.password_change_required AND actor.role='manager') r;"
@@ -1629,7 +1687,12 @@ async function loanRoutes(request, response, url) {
   }
   const disbursement = item.journal_id ? '<p>বিতরণ হয়েছে · ' + escapeHtml(item.disbursed_on) +
     ' · <a href="/print/voucher?id=' + escapeHtml(item.journal_id) + '">ভাউচার</a> · <a href="/loans/review?id=' +
-    id + '&amp;view=schedule">সংরক্ষিত কিস্তি</a></p>' : '';
+    id + '&amp;view=schedule">সংরক্ষিত কিস্তি</a></p>' : item.decision === 'approved' ?
+    (item.needs_second && !item.second_approved ? '<p>অ্যাডমিনের দ্বিতীয় অনুমোদন বাকি।</p>' :
+    '<details><summary>নগদ বিতরণ</summary><form method="post" action="/loans/review?id=' + id + '">' +
+    '<input type="hidden" name="action" value="disburse"><input type="hidden" name="day" value="' + today + '">' +
+    '<p>৳' + escapeHtml(item.amount) + ' নগদ বিতরণ হলে আজকের ক্যাশবুকে পোস্ট করুন।</p>' +
+    '<button type="submit">বিতরণ খাতায় পোস্ট করুন</button></form></details>') : '';
   const plannedDay = reportDate(url.searchParams.get('disbursement'));
   if (request.method === 'GET' && url.searchParams.get('view') === 'preview') {
     if (url.searchParams.has('disbursement') && (!plannedDay || plannedDay > '9998-12-31')) {
@@ -1649,7 +1712,7 @@ async function loanRoutes(request, response, url) {
       '<label for="decision-note">মন্তব্য (নাকচ করলে কারণ লিখুন)</label>' +
       '<textarea name="note" id="decision-note" rows="3" maxlength="300"></textarea>' +
       '<button type="submit">সিদ্ধান্ত সংরক্ষণ করুন</button></form>') +
-    disbursement + payments + '<p>ঋণ বিতরণ ও কিস্তি খাতায় পোস্ট করার নিয়ম অনুমোদনের অপেক্ষায় আছে।</p><h2>কিস্তির প্রাক্‌হিসাব</h2><form action="/loans/review" method="get">' +
+    disbursement + payments + '<h2>কিস্তির প্রাক্‌হিসাব</h2><form action="/loans/review" method="get">' +
     '<input type="hidden" name="id" value="' + id + '"><input type="hidden" name="view" value="preview">' +
     '<label for="planned-day">প্রস্তাবিত বিতরণের তারিখ</label><input id="planned-day" name="disbursement" type="date" required max="9998-12-31">' +
     '<p>বন্ধের দিন <a href="/office/calendar">সমিতির ক্যালেন্ডার</a> থেকে বাদ যাবে।</p>' +
@@ -1660,8 +1723,30 @@ async function loanRoutes(request, response, url) {
   if (!isFormPost(request)) return page(403, 'অনুমোদন যাচাই করা যায়নি।');
   const form = await readForm(request);
   if (!form) return page(413, 'ফর্মের তথ্য অনেক বড়।');
-  if (['payment','disburse'].includes(form.get('action'))) {
-    return page(409, 'ঋণ খাতায় পোস্ট করার নিয়ম অনুমোদনের অপেক্ষায় আছে।');
+  const action = form.get('action');
+  if (action === 'payment' || action === 'disburse') {
+    const receipt = form.get('receipt');
+    const purpose = form.get('purpose');
+    const account = form.get('account') || null;
+    const day = reportDate(form.get('day'));
+    if (action === 'payment' && (!validRecordId(receipt) || !['repayment','fund'].includes(purpose) ||
+      (account !== null && !validRecordId(account)))) return page(400,'সঠিক রসিদ, খাত ও সঞ্চয় হিসাব দিন।');
+    if (action === 'disburse' && !day) return page(400,'বিতরণের সঠিক তারিখ দিন।');
+    const base = singleSociety + ',' + session.accountId + ',' + id;
+    try {
+      const journal = await query(action === 'payment' ?
+        'SELECT vidyanidhi.post_loan_receipt(' + base + ',' + receipt + ',' + sqlText(purpose) + ',' + (account ?? 'NULL') + ');' :
+        'SELECT vidyanidhi.disburse_loan(' + base + ", '" + day + "'::date);");
+      return redirect(response,action === 'payment' ? '/print/voucher?id=' + journal : '/loans/review?id=' + id);
+    } catch (error) {
+      if (error.databaseCode === 'P0001') return page(409,action === 'payment' ? 'এই খাতে রসিদ পোস্ট করার মতো বকেয়া নেই বা অঙ্ক বেশি।' : 'খাতায় পর্যাপ্ত নগদ নেই।');
+      if (error.databaseCode === '23505') return page(409,action === 'payment' ? 'রসিদটি আগেই পোস্ট হয়েছে।' : 'সদস্যের চলমান ঋণ আছে।');
+      if (error.databaseCode === '23514') return page(409,'দিনের হিসাব বন্ধ হয়েছে।');
+      if (error.databaseCode === '55000') return page(409,'অ্যাডমিনের দ্বিতীয় অনুমোদন প্রয়োজন।');
+      if (error.databaseCode === '22023') return page(400,action === 'payment' ? 'সদস্যের সঠিক রসিদ ও প্রয়োজনে চালু সঞ্চয় হিসাব দিন।' : 'অনুমোদন ও আজকের তারিখ যাচাই করুন।');
+      if (error.databaseCode === '42501') return page(403,'পোস্ট করার অনুমতি নেই।');
+      throw error;
+    }
   }
   const decision = form.get('decision');
   const note = form.get('note')?.trim().normalize('NFC') ?? '';
@@ -1684,7 +1769,7 @@ async function loanRoutes(request, response, url) {
 const auditLabels = {
   collection_recorded: 'আদায় নথিভুক্ত', savings_posted: 'সঞ্চয় পোস্ট',
   loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
-  loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
+  loan_second_approved: 'ঋণের দ্বিতীয় অনুমোদন', loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
 };
 
 async function auditLog(request, response, url) {
@@ -1934,6 +2019,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname === '/office/calendar' && ['GET','POST'].includes(request.method)) {
       return await societyCalendar(request, response);
     }
+    if (url.pathname === '/loans/second' && ['GET','POST'].includes(request.method)) return secondLoanApproval(request,response);
     if (url.pathname === '/loans' && request.method === 'GET' ||
         ['/loans/new', '/loans/review'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
       return await loanRoutes(request, response, url);
