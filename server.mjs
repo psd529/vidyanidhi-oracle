@@ -163,6 +163,7 @@ const officeNavigation = [
   ['loans', '/loans', 'ঋণ আবেদন'],
   ['loan-approval', '/loans/second', 'দ্বিতীয় ঋণ অনুমোদন'],
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
+  ['arrears', '/reports/loan-arrears', 'ঋণের বকেয়া'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
   ['audit', '/reports/audit', 'অডিট লগ'],
   ['annual', '/reports/annual', 'বার্ষিক অডিট'],
@@ -175,7 +176,7 @@ function officeLinks(role) {
   return officeNavigation.filter(([key]) => {
     if (key === 'calendar') return role === 'admin' || role === 'manager';
     if (key === 'officers' || key === 'loan-approval') return role === 'admin';
-    if (key === 'cashbook' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
+    if (key === 'arrears' || key === 'cashbook' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
     return true;
   });
 }
@@ -1821,6 +1822,57 @@ async function auditLog(request, response, url) {
 }
 
 
+async function loanArrearsReport(request,response,url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>ঋণের বকেয়া রিপোর্ট দেখার অনুমতি নেই।</p>'));
+
+  const today = localReportDate.format(new Date());
+  const day = "'" + today + "'::date";
+  const report = JSON.parse(await query([
+    'WITH scope AS (SELECT d.society_id,d.application_id,m.full_name,m.member_number',
+    'FROM vidyanidhi.disbursed_loans d JOIN vidyanidhi.members m ON (m.society_id,m.id)=(d.society_id,d.member_id)',
+    'JOIN vidyanidhi.staff_accounts a ON a.society_id=d.society_id AND a.id=' + session.accountId,
+    "WHERE d.settled_at IS NULL AND a.enabled AND NOT a.password_change_required AND a.role IN ('admin','manager') AND d.society_id=" + singleSociety + '),',
+    'paid AS (SELECT s.society_id,s.application_id,coalesce(sum(p.amount_bdt),0) AS amount FROM scope s',
+    'LEFT JOIN vidyanidhi.loan_receipt_postings p ON (p.society_id,p.application_id)=(s.society_id,s.application_id)',
+    "AND p.purpose='repayment' GROUP BY s.society_id,s.application_id),",
+    'periods AS (SELECT x.society_id,x.application_id,x.due_on,x.principal_bdt+x.profit_bdt AS amount,',
+    'sum(x.principal_bdt+x.profit_bdt) OVER(PARTITION BY x.society_id,x.application_id ORDER BY x.installment_no) AS running',
+    'FROM scope s JOIN vidyanidhi.loan_installments x USING (society_id,application_id) WHERE x.due_on<=' + day + '),',
+    'balances AS (SELECT s.application_id,s.full_name,s.member_number,',
+    'greatest(coalesce(max(x.running) FILTER (WHERE x.due_on<' + day + '),0)-p.amount,0) AS overdue,',
+    'greatest(coalesce(max(x.running),0)-p.amount,0) AS due_to_date,',
+    'min(x.due_on) FILTER (WHERE x.running>p.amount AND x.due_on<' + day + ') AS oldest',
+    'FROM scope s JOIN paid p USING (society_id,application_id)',
+    'LEFT JOIN periods x USING (society_id,application_id)',
+    'GROUP BY s.application_id,s.full_name,s.member_number,p.amount),',
+    'shown AS (SELECT * FROM balances WHERE due_to_date>0 ORDER BY oldest NULLS LAST,application_id LIMIT 100)',
+    "SELECT json_build_object('count',count(*) FILTER (WHERE overdue>0),'visible_count',count(*) FILTER (WHERE due_to_date>0),",
+    "'overdue',round(coalesce(sum(overdue),0),2)::text,'today',round(coalesce(sum(due_to_date-overdue),0),2)::text,",
+    "'rows',(SELECT coalesce(json_agg(json_build_object('id',application_id::text,'name',full_name,'number',member_number,",
+    "'overdue',round(overdue,2)::text,'today',round(due_to_date-overdue,2)::text,'oldest',oldest::text)",
+    "ORDER BY oldest NULLS LAST,application_id),'[]'::json) FROM shown)) FROM balances;",
+  ].join(' ')));
+  const rows = report.rows.map(row => '<tr><th scope="row">' +
+    (access.role === 'manager' ? '<a href="/loans/review?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.name) + '</a>' : escapeHtml(row.name)) +
+    '<br><small>' + escapeHtml(row.number) + '</small></th><td>' + escapeHtml(row.oldest ?? '—') +
+    '</td><td class="amount">৳' + escapeHtml(row.overdue) + '</td><td class="amount">৳' + escapeHtml(row.today) + '</td></tr>').join('');
+  const content = printFacts([['হিসাবের তারিখ',today],['বকেয়া আছে এমন ঋণ',String(report.count)],
+    ['মোট বকেয়া','৳'+report.overdue],['আজকের কিস্তি বাকি','৳'+report.today]]) +
+    (rows ? '<div class="table-scroll"><table><thead><tr><th scope="col">সদস্য</th><th scope="col">প্রথম বকেয়ার তারিখ</th>' +
+      '<th scope="col">আগের বকেয়া</th><th scope="col">আজ বাকি</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+    : '<p>আজ পর্যন্ত কোনো কিস্তি বাকি নেই।</p>') +
+    (report.visible_count > 100 ? '<p>প্রথম ১০০টি ঋণ দেখানো হচ্ছে। ওপরের মোটে সব ঋণ ধরা হয়েছে।</p>' : '');
+  const path = '/reports/loan-arrears';
+  if (url.searchParams.get('view') === 'print') return printPage(response,'ঋণের বকেয়া রিপোর্ট',content,path);
+  return send(response,200,renderWorkspace('ঋণের বকেয়া রিপোর্ট','arrears',access.role,
+    '<p><a href="' + path + '?view=print">প্রিন্ট / PDF পৃষ্ঠা খুলুন</a></p>' + content));
+}
+
 async function annualAudit(request, response, url) {
   const session = activeSession(request);
   if (!session) return redirect(response, '/login');
@@ -2048,6 +2100,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (['/print/receipt','/print/voucher'].includes(url.pathname) && request.method === 'GET') {
       return await printRecord(request, response, url);
     }
+    if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return loanArrearsReport(request,response,url);
     if (url.pathname === '/reports/annual' && request.method === 'GET') return annualAudit(request,response,url);
     if (url.pathname === '/reports/audit' && request.method === 'GET') {
       return await auditLog(request, response, url);
