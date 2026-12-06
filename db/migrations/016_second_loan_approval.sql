@@ -6,6 +6,7 @@ BEGIN
     CREATE FUNCTION vidyanidhi.requires_second_loan_approval(amount numeric) RETURNS boolean
         LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $limit$ SELECT amount >= 60000 $limit$;
 
+    ALTER TABLE vidyanidhi.loan_applications ADD UNIQUE (society_id,id);
     CREATE TABLE vidyanidhi.loan_second_approvals (
         society_id bigint NOT NULL,
         application_id bigint NOT NULL,
