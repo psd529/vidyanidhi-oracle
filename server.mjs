@@ -268,6 +268,9 @@ function renderWorkspace(title, active, role, content) {
     .amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .report-actions { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
     .screen-motto { display: block; margin-bottom: .15rem; font-size: .75em; font-weight: 500; }
+    .member-identity { display:flex; align-items:center; flex-wrap:wrap; gap:1rem; }
+    .member-identity h2,.member-identity p { margin:.2rem 0; }
+    .member-photo { display:grid; place-items:center; width:96px; height:96px; object-fit:cover; border-radius:1rem; background:var(--soft); font-size:2rem; }
     .desk-date { color: #4c5872; margin: 0 0 1rem; }
     .desk-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .75rem; }
     .desk-card { display: grid; gap: .3rem; padding: 1rem; border: 1px solid var(--line);
@@ -591,7 +594,7 @@ function sqlText(value) {
 
 function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false) {
   const list = rows.slice(0, 50).map(row => '<li><bdi class="member-meta">' + escapeHtml(row.member_number) + '</bdi> <strong>' +
-    escapeHtml(row.full_name) + '</strong>' +
+    '<a href="/members/profile?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.full_name) + '</a></strong>' +
     (canCreate ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') +
     (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + ' <a href="/members/savings?id=' + escapeHtml(row.id) + '">সঞ্চয়</a>' +
     (canCreate || canCollect ? ' <a href="/loans/new?id=' + escapeHtml(row.id) + '">ঋণ আবেদন</a>' : '') + '</li>').join('');
@@ -668,6 +671,101 @@ async function importMemberNames(request, response) {
   return page(200,'<p>' + names.length + 'টি নাম যাচাই করুন। একই নামের ব্যক্তি আলাদা সদস্য হতে পারেন।</p><ol>' + list +
     '</ol><form method="post" action="' + path + '"><input type="hidden" name="batch" value="' + key + '">' +
     '<button type="submit">যাচাই করা তালিকা যোগ করুন</button></form><p><a href="' + path + '">নতুন করে তালিকা দিন</a></p>');
+}
+
+async function memberProfile(request,response,url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  const id = url.searchParams.get('id');
+  if (!validRecordId(id)) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
+  const path = '/members/profile?id=' + id;
+  const photoPath = '/members/photo?id=' + id;
+  const scope = [
+    'FROM vidyanidhi.members m JOIN vidyanidhi.staff_accounts a ON a.society_id=m.society_id AND a.id=' + session.accountId,
+    'WHERE m.id=' + id + ' AND m.society_id=' + singleSociety,
+    "AND a.enabled AND NOT a.password_change_required AND (a.role IN ('admin','manager') OR (a.role='credit_officer' AND EXISTS",
+    '(SELECT 1 FROM vidyanidhi.member_assignments x WHERE (x.society_id,x.member_id)=(m.society_id,m.id)',
+    'AND x.officer_id=a.id AND x.released_at IS NULL)))',
+  ].join(' ');
+  if (url.pathname === '/members/photo') {
+    const photo = await query("SELECT m.photo_type,encode(m.photo_bytes,'base64') " + scope + ' AND m.photo_bytes IS NOT NULL;');
+    if (!photo) return send(response,404,'');
+    const [type,encoded] = photo.split('|');
+    return send(response,200,Buffer.from(encoded,'base64'),type);
+  }
+  if (request.method === 'POST') {
+    if (access.role !== 'admin' || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
+    const boundary = /^multipart\/form-data; boundary=([A-Za-z0-9'()+_,.\/:=?-]{1,70})$/.exec(request.headers['content-type'] ?? '')?.[1];
+    if (!boundary) return send(response,400,render('<p>ছবির ফাইল বাছুন।</p>'));
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size <= 502000) chunks.push(chunk);
+    }
+    if (size > 502000) return send(response,413,render('<p>ছবি সর্বোচ্চ ৫০০ কিলোবাইট হতে পারবে।</p>'));
+    const data = Buffer.concat(chunks);
+    const start = data.indexOf('\r\n\r\n');
+    const trailer = Buffer.from('\r\n--' + boundary + '--\r\n');
+    const header = data.subarray(0,start).toString('ascii');
+    const photo = data.subarray(start+4,data.length-trailer.length);
+    const jpeg = photo.length >= 4 && photo[0] === 255 && photo[1] === 216 && photo[2] === 255 &&
+      photo.at(-2) === 255 && photo.at(-1) === 217;
+    const png = photo.length >= 24 && photo.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')) &&
+      photo.subarray(12,16).toString('ascii') === 'IHDR';
+    const type = jpeg ? 'image/jpeg' : png ? 'image/png' : null;
+    if (start < 0 || !header.startsWith('--'+boundary+'\r\nContent-Disposition: form-data; name="photo";') ||
+        !data.subarray(-trailer.length).equals(trailer) || !type || photo.length > 500000) {
+      return send(response,400,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="' + path + '">প্রোফাইলে ফিরুন</a>'));
+    }
+    const result = await query("UPDATE vidyanidhi.members SET photo_type='" + type + "',photo_bytes=decode('" +
+      photo.toString('base64') + "','base64') WHERE (society_id,id) IN (SELECT m.society_id,m.id " +
+      scope + " AND a.role='admin') RETURNING id;");
+    return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
+  }
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.photo_bytes IS NOT NULL AS photo," +
+    "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
+    "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
+  if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
+  const member = JSON.parse(row);
+  const savings = await savingsDetails(session,id,'NULL');
+  if (!savings) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
+  const loan = await query([
+    'SELECT row_to_json(r) FROM (SELECT d.application_id::text AS id,',
+    'round(d.principal_bdt+d.profit_bdt-p.paid,2)::text AS balance,',
+    'round(greatest(due.past-p.paid,0),2)::text AS overdue,',
+    'round(greatest(due.through_today-greatest(due.past,p.paid),0),2)::text AS today',
+    'FROM vidyanidhi.disbursed_loans d CROSS JOIN LATERAL (SELECT coalesce(sum(amount_bdt),0) AS paid',
+    "FROM vidyanidhi.loan_receipt_postings WHERE (society_id,application_id)=(d.society_id,d.application_id) AND purpose='repayment') p",
+    'CROSS JOIN LATERAL (SELECT coalesce(sum(principal_bdt+profit_bdt) FILTER (WHERE due_on<current_day),0) AS past,',
+    'coalesce(sum(principal_bdt+profit_bdt) FILTER (WHERE due_on<=current_day),0) AS through_today',
+    'FROM vidyanidhi.loan_installments CROSS JOIN (SELECT (clock_timestamp() AT TIME ZONE \'Asia/Dhaka\')::date AS current_day) t',
+    'WHERE (society_id,application_id)=(d.society_id,d.application_id)) due',
+    'WHERE d.settled_at IS NULL AND (d.society_id,d.member_id) IN (SELECT m.society_id,m.id ' + scope + ')) r;',
+  ].join(' '));
+  const activeLoan = loan ? JSON.parse(loan) : null;
+  const loanSummary = activeLoan ? printFacts([
+    ['ঋণের অবশিষ্ট','৳'+activeLoan.balance],['আগের বকেয়া','৳'+activeLoan.overdue],['আজকের কিস্তি বাকি','৳'+activeLoan.today],
+  ]) + (access.role === 'manager' ? '<p><a href="/loans/review?id=' + escapeHtml(activeLoan.id) + '">ঋণের হিসাব খুলুন</a></p>' : '') :
+    '<p>চলমান ঋণ নেই।</p>';
+  const photo = member.photo ? '<img class="member-photo" src="' + photoPath + '" alt="সদস্যের ছবি" width="96" height="96">' :
+    '<span class="member-photo" aria-hidden="true">' + escapeHtml(new Intl.Segmenter('bn').segment(member.full_name)[Symbol.iterator]().next().value?.segment ?? '') + '</span>';
+  const form = access.role === 'admin' ? '<details><summary>' + (member.photo ? 'ছবি বদলান' : 'ছবি যোগ করুন') +
+    '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
+    '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
+    '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
+  const accounts = savings.accounts.map(item => '<li>' + escapeHtml(item.label) + ' · ৳' + escapeHtml(item.balance) + '</li>').join('');
+  const links = '<p><a href="/members/savings?id=' + id + '">সঞ্চয় হিসাব</a> · <a href="/members/savings?id=' + id +
+    '&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a>' + (access.role === 'credit_officer' ? ' · <a href="/members/collection?id=' + id +
+    '">আদায় নিন</a>' : '') + '</p>';
+  return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
+    '<div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর ' +
+    escapeHtml(member.member_number) + '</p><p>দায়িত্বপ্রাপ্ত অফিসার ' + escapeHtml(member.officer ?? 'বণ্টন হয়নি') +
+    '</p></div></div>' + form + links + '<h3>বর্তমান সঞ্চয়</h3>' +
+    (accounts ? '<ul class="items">' + accounts + '</ul>' : '<p>সঞ্চয় হিসাব নেই।</p>') + '<h3>চলমান ঋণ</h3>' + loanSummary + savingsReserveFacts(savings.reserve)));
 }
 
 async function createMember(request, response, session, access) {
@@ -2095,6 +2193,8 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await adminOfficers(request, response);
     }
     const url = new URL(request.url, 'http://localhost');
+    if ((url.pathname === '/members/profile' && ['GET','POST'].includes(request.method)) ||
+        (url.pathname === '/members/photo' && request.method === 'GET')) return memberProfile(request,response,url);
     if (url.pathname === '/members/import' && ['GET','POST'].includes(request.method)) {
       return await importMemberNames(request, response);
     }
