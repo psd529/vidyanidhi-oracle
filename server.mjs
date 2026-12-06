@@ -999,7 +999,7 @@ function memberSavingsPage(data, role, notice = '', failed = false) {
   const accounts = data.accounts;
   const openAccounts = accounts.filter(account => !account.closed);
   const entries = accounts.map(account => '<li><strong>' + escapeHtml(account.label) + '</strong> · ৳' +
-    escapeHtml(account.deposited) + ' জমা' + (account.closed ? ' · বন্ধ' : '') +
+    escapeHtml(account.balance) + ' বর্তমান ব্যালেন্স' + (account.closed ? ' · বন্ধ' : '') +
     '<span class="member-meta"> · দৈনিক লক্ষ্য ৳' + escapeHtml(account.target) + '</span></li>').join('');
   const url = '/members/savings?id=' + escapeHtml(member.id);
   const create = role === 'admin' ? '<details' + (failed ? ' open' : '') + '><summary>সঞ্চয় হিসাব খুলুন</summary>' +
@@ -1010,6 +1010,15 @@ function memberSavingsPage(data, role, notice = '', failed = false) {
     escapeHtml(receipt.id) + ' · ৳' + escapeHtml(receipt.amount) + ' · ' + escapeHtml(receipt.day) + '</option>').join('');
   const accountOptions = openAccounts.map(account => '<option value="' + escapeHtml(account.id) + '">' +
     escapeHtml(account.label) + '</option>').join('');
+  const withdrawal = role === 'admin' && accountOptions ? '<details><summary>সঞ্চয় উত্তোলন</summary>' +
+    '<form method="post" action="' + url + '"><input type="hidden" name="action" value="withdraw">' +
+    '<input type="hidden" name="request" value="' + randomUUID() + '">' +
+    '<input type="hidden" name="day" value="' + localReportDate.format(new Date()) + '">' +
+    '<label for="withdraw-account">সঞ্চয় হিসাব</label><select id="withdraw-account" name="account" required>' +
+    '<option value="">হিসাব বাছুন</option>' + accountOptions + '</select>' +
+    '<label for="withdraw-amount">টাকার পরিমাণ (৳)</label><input id="withdraw-amount" name="amount" inputmode="decimal" maxlength="15" required>' +
+    '<label for="withdraw-reason">উত্তোলনের কারণ</label><input id="withdraw-reason" name="reason" maxlength="200" required>' +
+    '<p>নগদ উত্তোলন হলে খাতায় পোস্ট করুন।</p><button type="submit">উত্তোলন খাতায় পোস্ট করুন</button></form></details>' : '';
   const post = role !== 'admin' ? '' : receiptOptions && accountOptions
     ? '<h2>রসিদ সঞ্চয়ে পোস্ট করুন</h2><form method="post" action="' + url + '">' +
       '<input type="hidden" name="action" value="post"><label for="receipt">আদায়ের রসিদ</label>' +
@@ -1023,7 +1032,7 @@ function memberSavingsPage(data, role, notice = '', failed = false) {
     (notice ? '<p role="' + (failed ? 'alert' : 'status') + '">' + escapeHtml(notice) + '</p>' : '') +
     (entries ? '<ul class="items">' + entries + '</ul>' : '<p>এই সদস্যের সঞ্চয় হিসাব নেই।</p>') +
     '<p><a href="' + url + '&amp;view=statement">সঞ্চয় ও আদায়ের বিবরণী</a></p>' +
-    savingsReserveFacts(data.reserve) + create + post + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
+    savingsReserveFacts(data.reserve) + withdrawal + create + post + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
 }
 
 async function savingsDetails(session, memberId, journalId, statement = false) {
@@ -1060,7 +1069,9 @@ async function savingsDetails(session, memberId, journalId, statement = false) {
     'AND a.officer_id = actor.id AND a.released_at IS NULL)))',
     '), accounts AS (',
     'SELECT s.id::text, s.label, s.daily_target_bdt::text AS target, s.closed_at IS NOT NULL AS closed,',
-    "coalesce(sum(l.amount_bdt)::text, '0.00') AS deposited",
+    "round(coalesce(sum(l.amount_bdt),0),2)::text AS deposited,",
+    "round(coalesce(sum(l.amount_bdt),0)-coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w",
+    "WHERE (w.society_id,w.account_id)=(s.society_id,s.id)),0),2)::text AS balance",
     'FROM member_scope m JOIN vidyanidhi.savings_accounts s ON (s.society_id, s.member_id) = (m.society_id, m.id)',
     'LEFT JOIN vidyanidhi.savings_receipt_postings p ON (p.society_id, p.savings_account_id) = (s.society_id, s.id)',
     'LEFT JOIN vidyanidhi.journal_entries j ON (j.society_id, j.id) = (p.society_id, p.journal_id) AND j.posted_at IS NOT NULL',
@@ -1073,7 +1084,7 @@ async function savingsDetails(session, memberId, journalId, statement = false) {
     "'required',round(r.minimum,2)::text,'savings',round(r.saved,2)::text,",
     "'excess',round(greatest(r.saved-r.minimum,0),2)::text,'shortfall',round(greatest(r.minimum-r.saved,0),2)::text)",
     'FROM vidyanidhi.disbursed_loans d CROSS JOIN LATERAL (SELECT ceil(d.principal_bdt*15)/100 AS minimum,',
-    'coalesce((SELECT sum(deposited::numeric) FROM accounts),0) AS saved) r',
+    'coalesce((SELECT sum(balance::numeric) FROM accounts),0) AS saved) r',
     "WHERE (d.society_id,d.member_id)=(m.society_id,m.id) AND d.settled_at IS NULL AND m.role IN ('admin','manager')),",
     "'receipts', (" + recentReceiptSql + "),",
     "'activity', (" + activitySql + "),",
@@ -1106,14 +1117,14 @@ function memberStatement(response, data) {
   const member = data.member;
   const facts = printFacts([['সদস্য', member.full_name], ['সদস্য নম্বর', member.member_number]]);
   const accounts = data.accounts.map(account => '<tr><th scope="row">' + escapeHtml(account.label) +
-    (account.closed ? ' · বন্ধ' : '') + '</th><td class="amount">৳' + escapeHtml(account.deposited) + '</td></tr>').join('');
+    (account.closed ? ' · বন্ধ' : '') + '</th><td class="amount">৳' + escapeHtml(account.deposited) + '</td><td class="amount">৳' + escapeHtml(account.balance) + '</td></tr>').join('');
   const statuses = { savings: 'সঞ্চয়ে পোস্ট হয়েছে', posted: 'খাতায় পোস্ট হয়েছে', pending: 'পোস্টের অপেক্ষায়' };
   const receipts = data.activity.slice(0, 50).map(receipt =>
     '<tr><td>' + escapeHtml(receipt.day) + '</td><th scope="row"><a href="/print/receipt?id=' +
     escapeHtml(receipt.receipt) + '">' + escapeHtml(receipt.receipt) + '</a></th><td class="amount">৳' +
     escapeHtml(receipt.amount) + '</td><td>' + escapeHtml(statuses[receipt.status]) + '</td></tr>').join('');
   const savings = '<h3>সঞ্চয় হিসাবে পোস্ট করা জমা</h3>' + (accounts
-    ? '<table><thead><tr><th scope="col">হিসাব</th><th scope="col">মোট জমা</th></tr></thead><tbody>' + accounts + '</tbody></table>'
+    ? '<table><thead><tr><th scope="col">হিসাব</th><th scope="col">মোট জমা</th><th scope="col">বর্তমান ব্যালেন্স</th></tr></thead><tbody>' + accounts + '</tbody></table>'
     : '<p>সঞ্চয় হিসাব নেই।</p>');
   const activity = '<h3>আদায়ের রসিদ</h3>' + (receipts
     ? '<table><thead><tr><th scope="col">তারিখ</th><th scope="col">রসিদ</th><th scope="col">আদায়</th>' +
@@ -1149,6 +1160,32 @@ async function memberSavings(request, response, url) {
   const action = fields.get('action');
   const base = '/members/savings?id=' + memberId;
   const error = (status, message) => send(response, status, memberSavingsPage(details, access.role, message, true));
+
+  if (action === 'withdraw') {
+    const account = fields.get('account');
+    const amount = normalizedAmount(fields.get('amount'));
+    const day = reportDate(fields.get('day'));
+    const key = fields.get('request');
+    const reason = fields.get('reason')?.trim().normalize('NFC') ?? '';
+    if (!validRecordId(account) || !amount || !day || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key ?? '') ||
+        !reason || reason.length > 200 || /[\u0000-\u001f\u007f-\u009f]/u.test(reason)) {
+      return error(400, 'সঠিক হিসাব, পরিমাণ ও কারণ দিন।');
+    }
+    try {
+      const journal = await query('SELECT vidyanidhi.post_savings_withdrawal(' + singleSociety + ', ' + session.accountId +
+        ', ' + memberId + ', ' + account + ", '" + key + "'::uuid, '" + day + "'::date, " + amount + ', ' + sqlText(reason) + ');');
+      return redirect(response, '/print/voucher?id=' + journal);
+    } catch (failure) {
+      if (failure.databaseCode === 'P0001') return error(409, 'এই হিসাবে পর্যাপ্ত সঞ্চয় নেই।');
+      if (failure.databaseCode === 'P0002') return error(409, 'উত্তোলনের পর মূল ঋণের অন্তত ১৫% সঞ্চয়ে রাখতে হবে।');
+      if (failure.databaseCode === 'P0003') return error(409, 'ক্যাশবুকে পর্যাপ্ত নগদ নেই।');
+      if (failure.databaseCode === '23514') return error(409, 'দিনের হিসাব বন্ধ হয়েছে।');
+      if (failure.databaseCode === '22023') return error(400, 'সচল সঞ্চয় হিসাব এবং আজকের তারিখ ব্যবহার করুন।');
+      if (failure.databaseCode === '23505') return error(409, 'এই উত্তোলন নম্বরটি আগেই ব্যবহার হয়েছে।');
+      if (failure.databaseCode === '42501') return error(403, 'উত্তোলন পোস্ট করার অনুমতি নেই।');
+      throw failure;
+    }
+  }
 
   if (action === 'open') {
     const label = fields.get('label')?.trim().normalize('NFC') ?? '';
