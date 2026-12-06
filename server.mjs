@@ -165,6 +165,7 @@ const officeNavigation = [
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
   ['arrears', '/reports/loan-arrears', 'ঋণের বকেয়া'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
+  ['closing', '/reports/closing', 'হিসাব সমাপনী'],
   ['audit', '/reports/audit', 'অডিট লগ'],
   ['annual', '/reports/annual', 'বার্ষিক অডিট'],
   ['calendar', '/office/calendar', 'সমিতির ক্যালেন্ডার'],
@@ -176,7 +177,7 @@ function officeLinks(role) {
   return officeNavigation.filter(([key]) => {
     if (key === 'calendar') return role === 'admin' || role === 'manager';
     if (key === 'officers' || key === 'loan-approval') return role === 'admin';
-    if (key === 'arrears' || key === 'cashbook' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
+    if (key === 'arrears' || key === 'cashbook' || key === 'closing' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
     return true;
   });
 }
@@ -320,6 +321,12 @@ function renderWorkspace(title, active, role, content) {
       .nav a,.desk-actions a,.desk-queue a,button { transition:background-color 150ms ease-out; }
       @keyframes desk-appear { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
     }
+    .closing-filter { display:grid; grid-template-columns:minmax(0,15rem) auto; gap:.4rem .6rem; align-items:end; }
+    .closing-filter label { grid-column:1/-1; margin:0; }.closing-filter button { margin:0; }
+    .closing-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.8rem; margin-bottom:1rem; }
+    .closing-step { display:flex; flex-direction:column; align-items:flex-start; border:1px solid var(--line); border-radius:.85rem; padding:1rem; background:#f7faf6; }
+    .closing-step:first-child { background:#e8f3ec; }.closing-step h2 { margin:0 0 .5rem; font-size:1rem; }
+    .closing-step strong { margin-bottom:.55rem; font-size:1.18rem; }.closing-step a { margin-top:auto; }
     .mobile-navigation { display: none; }
     @media print {
       @page { margin: 14mm; }
@@ -368,7 +375,7 @@ function officeDashboard(role, date, summary) {
   const tasks = [['খাতায় যোগের অপেক্ষায় রসিদ', summary.pending, '/reports/daily']];
   if (role === 'manager') tasks.push(['পর্যালোচনার অপেক্ষায় ঋণ', summary.loans, '/loans']);
   const actions = [['সদস্য খুঁজুন', '/members'], ['দৈনিক রিপোর্ট', '/reports/daily']];
-  if (!officer) actions.push(['ক্যাশবুক দেখুন', '/reports/cashbook']);
+  if (!officer) actions.push(['হিসাব সমাপনী', '/reports/closing']);
   return renderWorkspace('অফিস ডেস্ক', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time></p>' +
     '<div class="desk-overview"><section class="desk-balance"><h2>' + (officer ? 'আজকের আমার আদায়' : 'আজকের মোট আদায়') +
@@ -1512,6 +1519,49 @@ function renderCashClosing(date, report, role) {
       : '<p>দিনের সমাপনী এখনো হয়নি।</p>');
 }
 
+
+function financialPeriod(mode, month, today) {
+  if (mode === 'year') {
+    const year = Number(today.slice(0,4)) + (Number(today.slice(5,7)) >= 7 ? 1 : 0);
+    return {start:(year-1)+'-07-01',end:year+'-07-01',year};
+  }
+  const [y,m]=month.split('-').map(Number);
+  return {start:month+'-01',end:new Date(Date.UTC(y,m,1)).toISOString().slice(0,10)};
+}
+
+async function closingOverview(request,response,url) {
+  const session=activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>হিসাব সমাপনী অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+  const today=localReportDate.format(new Date());
+  const currentMonth=today.slice(0,7);
+  const requested=url.searchParams.get('month') ?? currentMonth;
+  if (!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(requested) || requested>currentMonth) return redirect(response,'/reports/closing');
+  const month=financialPeriod('month',requested,today),year=financialPeriod('year',requested,today);
+  const data=JSON.parse(await query(
+    "SELECT json_build_object('today',count(*) FILTER (WHERE business_day=" + sqlText(today) + "::date)," +
+    "'month',count(*) FILTER (WHERE business_day >= " + sqlText(month.start) + "::date AND business_day < " + sqlText(month.end) + "::date)," +
+    "'year',count(*) FILTER (WHERE business_day >= " + sqlText(year.start) + "::date AND business_day < " + sqlText(year.end) + "::date)," +
+    "'latest',max(business_day)) FROM vidyanidhi.cash_closings WHERE society_id=" + singleSociety + ';'
+  ));
+  const number=new Intl.NumberFormat('bn-BD');
+  const date=new Intl.DateTimeFormat('bn-BD',{dateStyle:'long',timeZone:'Asia/Dhaka'});
+  const showDay=value=>date.format(new Date(value+'T00:00:00Z'));
+  const panel=(title,metric,note,href,action)=>'<section class="closing-step"><h2>'+title+'</h2><strong>'+metric+
+    '</strong><p>'+note+'</p><a href="'+href+'">'+action+' <span aria-hidden="true">→</span></a></section>';
+  return send(response,200,renderWorkspace('হিসাব সমাপনী','closing',access.role,
+    '<form class="closing-filter" method="get" action="/reports/closing"><label for="closing-month">পর্যালোচনার মাস</label>'+
+    '<input type="month" id="closing-month" name="month" value="'+requested+'" max="'+currentMonth+'" required><button>দেখুন</button></form>'+
+    '<div class="closing-grid">'+
+    panel('দৈনিক',data.today?'আজকের হিসাব বন্ধ':'আজকের হিসাব খোলা',data.latest?'সর্বশেষ সমাপনী '+showDay(data.latest):'হাতে গোনা নগদ ক্যাশবুকের সঙ্গে মেলান।','/reports/cashbook?day='+today,'ক্যাশবুক খুলুন')+
+    panel('মাসিক',number.format(data.month)+' দিন সমাপনী হয়েছে','নির্বাচিত মাসের দৈনিক সমাপনী পর্যালোচনা।','/reports/cashbook?day='+month.start,'মাসের ক্যাশবুক খুলুন')+
+    panel('বার্ষিক',number.format(data.year)+' দিন সমাপনী হয়েছে','অর্থবছর '+number.format(year.year-1).replace(/,/g,'')+'–'+number.format(year.year).replace(/,/g,''),'/reports/annual?year='+year.year,'বার্ষিক অডিট খুলুন')+
+    '</div><p class="desk-date">মাসিক ও বার্ষিক অংশে পর্যালোচনা দেখা যায়। হিসাব চূড়ান্তভাবে বন্ধ করার সুবিধা দৈনিক ক্যাশবুকে আছে।</p>'));
+}
+
 function cashbookPage(date, report, role, notice = '') {
   const money = value => '৳' + escapeHtml(value);
   const summary = '<dl class="ledger-summary">' +
@@ -2361,6 +2411,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await printRecord(request, response, url);
     }
     if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return loanArrearsReport(request,response,url);
+    if (url.pathname === '/reports/closing' && request.method === 'GET') return closingOverview(request,response,url);
     if (url.pathname === '/reports/annual' && request.method === 'GET') return annualAudit(request,response,url);
     if (url.pathname === '/reports/audit' && request.method === 'GET') {
       return await auditLog(request, response, url);
