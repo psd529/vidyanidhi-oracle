@@ -299,12 +299,27 @@ function renderWorkspace(title, active, role, content) {
     .profile-activity { margin-top:1rem; }
     @media (max-width:850px) { .profile-grid { grid-template-columns:1fr; } }
     .desk-date { color: #4c5872; margin: 0 0 1rem; }
-    .desk-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .75rem; }
-    .desk-card { display: grid; gap: .3rem; padding: 1rem; border: 1px solid var(--line);
-      background: var(--soft); border-radius: .7rem; color: var(--ink); text-decoration: none; }
-    .desk-card:hover { border-color: var(--primary); }
-    .desk-card strong { font-size: clamp(1.3rem,3vw,1.8rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .desk-card span:last-child { color: var(--link); font-size: .88rem; }
+
+    .desk-overview { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); gap:1rem; }
+    .desk-balance,.desk-queue { border-radius:1rem; padding:clamp(1rem,3vw,1.6rem); }
+    .desk-balance { background:radial-gradient(ellipse at top right,#28675a,transparent 70%),#142f35; color:#fff; }
+    .desk-balance h2,.desk-queue h2,.desk-actions h2 { margin:0 0 .65rem; font-size:1.1rem; }
+    .desk-balance strong { display:block; font-size:clamp(2rem,5vw,3rem); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    .desk-balance a { display:inline-block; margin-top:.6rem; color:#d3f3e4; }
+    .desk-queue { background:#f6f8f4; border:1px solid var(--line); }
+    .desk-queue a { display:flex; align-items:center; justify-content:space-between; gap:.8rem; padding:.7rem 0; border-bottom:1px solid var(--line); text-decoration:none; }
+    .desk-queue a strong { border-radius:1rem; background:var(--soft); padding:.15rem .6rem; }
+    .desk-actions { margin-top:1.25rem; }
+    .desk-actions ul { display:flex; flex-wrap:wrap; gap:.55rem; list-style:none; padding:0; margin:0; }
+    .desk-actions li + li { margin:0; }
+    .desk-actions a { display:block; border:1px solid var(--line); border-radius:.6rem; padding:.55rem .8rem; text-decoration:none; }
+    .desk-actions a:hover,.desk-queue a:hover { background:var(--soft); }
+    @media (max-width:780px) { .desk-overview { grid-template-columns:minmax(0,1fr); } }
+    @media screen and (prefers-reduced-motion:no-preference) {
+      .desk-overview,.desk-actions { animation:desk-appear 220ms ease-out both; }
+      .nav a,.desk-actions a,.desk-queue a,button { transition:background-color 150ms ease-out; }
+      @keyframes desk-appear { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
+    }
     .mobile-navigation { display: none; }
     @media print {
       @page { margin: 14mm; }
@@ -347,18 +362,21 @@ function renderWorkspace(title, active, role, content) {
 }
 
 function officeDashboard(role, date, summary) {
-  const currency = new Intl.NumberFormat('en-BD', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  const cards = [
-    [role === 'credit_officer' ? 'আজকের আমার আদায়' : 'আজকের মোট আদায়',
-      '৳' + currency.format(summary.total), '/reports/daily', 'আদায় দেখুন'],
-    ['পোস্টের অপেক্ষায় রসিদ', summary.pending, '/reports/daily', 'দৈনিক রিপোর্ট দেখুন'],
-  ];
-  if (role === 'manager') cards.push(['পর্যালোচনার অপেক্ষায় ঋণ', summary.loans, '/loans', 'আবেদন দেখুন']);
+  const money = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
+  const day = new Intl.DateTimeFormat('bn-BD', {dateStyle: 'long', timeZone: 'Asia/Dhaka'});
+  const officer = role === 'credit_officer';
+  const tasks = [['খাতায় যোগের অপেক্ষায় রসিদ', summary.pending, '/reports/daily']];
+  if (role === 'manager') tasks.push(['পর্যালোচনার অপেক্ষায় ঋণ', summary.loans, '/loans']);
+  const actions = [['সদস্য খুঁজুন', '/members'], ['দৈনিক রিপোর্ট', '/reports/daily']];
+  if (!officer) actions.push(['ক্যাশবুক দেখুন', '/reports/cashbook']);
   return renderWorkspace('অফিস ডেস্ক', 'office', role,
-    '<p class="desk-date">হিসাবের তারিখ <time datetime="' + date + '">' + date + '</time></p>' +
-    '<div class="desk-cards">' + cards.map(([label, value, href, action]) =>
-      '<a class="desk-card" href="' + href + '"><span>' + label + '</span><strong>' + escapeHtml(value) +
-      '</strong><span>' + action + '</span></a>').join('') + '</div>');
+    '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time></p>' +
+    '<div class="desk-overview"><section class="desk-balance"><h2>' + (officer ? 'আজকের আমার আদায়' : 'আজকের মোট আদায়') +
+    '</h2><strong>৳' + money.format(summary.total) + '</strong><a href="/reports/daily">আদায়ের হিসাব দেখুন <span aria-hidden="true">→</span></a></section>' +
+    '<section class="desk-queue"><h2>অপেক্ষায় থাকা কাজ</h2>' + tasks.map(([label,count,href]) =>
+      '<a href="' + href + '"><span>' + label + '</span><strong>' + money.format(count) + '</strong></a>').join('') + '</section></div>' +
+    '<section class="desk-actions"><h2>দ্রুত কাজ</h2><ul>' + actions.map(([label,href]) =>
+      '<li><a href="' + href + '">' + label + ' <span aria-hidden="true">→</span></a></li>').join('') + '</ul></section>');
 }
 
 async function officeSummary(session, date) {
