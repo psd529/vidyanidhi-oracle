@@ -731,7 +731,7 @@ async function memberProfile(request,response,url) {
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const member = JSON.parse(row);
-  const savings = await savingsDetails(session,id,'NULL');
+  const savings = await savingsDetails(session,id,'NULL',true);
   if (!savings) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const loan = await query([
     'SELECT row_to_json(r) FROM (SELECT d.application_id::text AS id,',
@@ -761,11 +761,19 @@ async function memberProfile(request,response,url) {
   const links = '<p><a href="/members/savings?id=' + id + '">সঞ্চয় হিসাব</a> · <a href="/members/savings?id=' + id +
     '&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a>' + (access.role === 'credit_officer' ? ' · <a href="/members/collection?id=' + id +
     '">আদায় নিন</a>' : '') + '</p>';
+  const receipts = savings.activity.slice(0,5).map(row =>
+    '<li><a href="/print/receipt?id=' + escapeHtml(row.receipt) + '">রসিদ ' + escapeHtml(row.receipt) + '</a> · ' +
+    escapeHtml(row.day) + ' · ৳' + escapeHtml(row.amount) + (row.status === 'pending' ? ' · পোস্ট অপেক্ষমাণ' : ' · পোস্ট হয়েছে') + '</li>').join('');
+  const withdrawals = savings.withdrawals.slice(0,5).map(row =>
+    '<li><a href="/print/voucher?id=' + escapeHtml(row.journal) + '">ভাউচার ' + escapeHtml(row.journal) + '</a> · ' +
+    escapeHtml(row.day) + ' · ' + escapeHtml(row.label) + ' · ৳' + escapeHtml(row.amount) + '</li>').join('');
+  const activity = '<h3>সাম্প্রতিক আদায়ের রসিদ</h3>' + (receipts ? '<ul class="items">' + receipts + '</ul>' :
+    '<p>দেখানোর মতো রসিদ নেই।</p>') + (withdrawals ? '<h3>সাম্প্রতিক সঞ্চয় উত্তোলন</h3><ul class="items">' + withdrawals + '</ul>' : '');
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
     '<div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর ' +
     escapeHtml(member.member_number) + '</p><p>দায়িত্বপ্রাপ্ত অফিসার ' + escapeHtml(member.officer ?? 'বণ্টন হয়নি') +
     '</p></div></div>' + form + links + '<h3>বর্তমান সঞ্চয়</h3>' +
-    (accounts ? '<ul class="items">' + accounts + '</ul>' : '<p>সঞ্চয় হিসাব নেই।</p>') + '<h3>চলমান ঋণ</h3>' + loanSummary + savingsReserveFacts(savings.reserve)));
+    (accounts ? '<ul class="items">' + accounts + '</ul>' : '<p>সঞ্চয় হিসাব নেই।</p>') + '<h3>চলমান ঋণ</h3>' + loanSummary + savingsReserveFacts(savings.reserve) + activity));
 }
 
 async function createMember(request, response, session, access) {
