@@ -1830,6 +1830,10 @@ async function loanArrearsReport(request,response,url) {
   if (session.temporary || access.temporary) return redirect(response,'/password/change');
   if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>ঋণের বকেয়া রিপোর্ট দেখার অনুমতি নেই।</p>'));
 
+  const rawPage = url.searchParams.get('page') ?? '1';
+  if (!/^[1-9][0-9]{0,5}$/.test(rawPage)) return send(response,400,render('<p>সঠিক পৃষ্ঠা বেছে নিন।</p>'));
+  const page = Number(rawPage);
+  const offset = (page-1)*100;
   const today = localReportDate.format(new Date());
   const day = "'" + today + "'::date";
   const report = JSON.parse(await query([
@@ -1850,13 +1854,16 @@ async function loanArrearsReport(request,response,url) {
     'FROM scope s JOIN paid p USING (society_id,application_id)',
     'LEFT JOIN periods x USING (society_id,application_id)',
     'GROUP BY s.application_id,s.full_name,s.member_number,p.amount),',
-    'shown AS (SELECT * FROM balances WHERE due_to_date>0 ORDER BY oldest NULLS LAST,application_id LIMIT 100)',
+    'shown AS (SELECT * FROM balances WHERE due_to_date>0 ORDER BY oldest NULLS LAST,application_id LIMIT 100 OFFSET ' + offset + ')',
     "SELECT json_build_object('count',count(*) FILTER (WHERE overdue>0),'visible_count',count(*) FILTER (WHERE due_to_date>0),",
     "'overdue',round(coalesce(sum(overdue),0),2)::text,'today',round(coalesce(sum(due_to_date-overdue),0),2)::text,",
     "'rows',(SELECT coalesce(json_agg(json_build_object('id',application_id::text,'name',full_name,'number',member_number,",
     "'overdue',round(overdue,2)::text,'today',round(due_to_date-overdue,2)::text,'oldest',oldest::text)",
     "ORDER BY oldest NULLS LAST,application_id),'[]'::json) FROM shown)) FROM balances;",
   ].join(' ')));
+  const lastPage = Math.max(1,Math.ceil(report.visible_count/100));
+  if (page > lastPage) return redirect(response,'/reports/loan-arrears?page='+lastPage +
+    (url.searchParams.get('view') === 'print' ? '&view=print' : ''));
   const rows = report.rows.map(row => '<tr><th scope="row">' +
     (access.role === 'manager' ? '<a href="/loans/review?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.name) + '</a>' : escapeHtml(row.name)) +
     '<br><small>' + escapeHtml(row.number) + '</small></th><td>' + escapeHtml(row.oldest ?? '—') +
@@ -1866,11 +1873,13 @@ async function loanArrearsReport(request,response,url) {
     (rows ? '<div class="table-scroll"><table><thead><tr><th scope="col">সদস্য</th><th scope="col">প্রথম বকেয়ার তারিখ</th>' +
       '<th scope="col">আগের বকেয়া</th><th scope="col">আজ বাকি</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
     : '<p>আজ পর্যন্ত কোনো কিস্তি বাকি নেই।</p>') +
-    (report.visible_count > 100 ? '<p>প্রথম ১০০টি ঋণ দেখানো হচ্ছে। ওপরের মোটে সব ঋণ ধরা হয়েছে।</p>' : '');
-  const path = '/reports/loan-arrears';
-  if (url.searchParams.get('view') === 'print') return printPage(response,'ঋণের বকেয়া রিপোর্ট',content,path);
+    (lastPage > 1 ? '<p>পৃষ্ঠা ' + page + ' / ' + lastPage + '। ওপরের মোটে সব ঋণ ধরা হয়েছে।</p>' : '');
+  const path = '/reports/loan-arrears?page=';
+  const paging = (page > 1 ? '<p><a href="' + path + (page-1) + '">আগের পৃষ্ঠা</a></p>' : '') +
+    (page < lastPage ? '<p><a href="' + path + (page+1) + '">পরের পৃষ্ঠা</a></p>' : '');
+  if (url.searchParams.get('view') === 'print') return printPage(response,'ঋণের বকেয়া রিপোর্ট',content,path+page);
   return send(response,200,renderWorkspace('ঋণের বকেয়া রিপোর্ট','arrears',access.role,
-    '<p><a href="' + path + '?view=print">প্রিন্ট / PDF পৃষ্ঠা খুলুন</a></p>' + content));
+    '<p><a href="' + path + page + '&amp;view=print">প্রিন্ট / PDF পৃষ্ঠা খুলুন</a></p>' + content + paging));
 }
 
 async function annualAudit(request, response, url) {
