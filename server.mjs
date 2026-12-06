@@ -1934,22 +1934,31 @@ async function printRecord(request, response, url) {
     const row = await query([
       'SELECT row_to_json(r) FROM (SELECT c.id::text,c.amount_bdt::text AS amount,m.full_name,m.member_number,',
       "to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI') AS received,",
-      'o.username AS collector,j.id::text AS journal_id FROM vidyanidhi.member_collections c',
+      'o.username AS collector,j.id::text AS journal_id,allocation.breakdown FROM vidyanidhi.member_collections c',
       'JOIN vidyanidhi.member_assignments a ON (a.society_id,a.id)=(c.society_id,c.assignment_id)',
       'JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id)',
       'JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(a.society_id,a.officer_id)',
       'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=c.society_id AND actor.id=' + session.accountId,
       'LEFT JOIN vidyanidhi.journal_entries j ON j.society_id=c.society_id AND j.collection_id=c.id AND j.posted_at IS NOT NULL',
+      'LEFT JOIN LATERAL (SELECT json_object_agg(line.account_code,line.amount) AS breakdown FROM (',
+      'SELECT l.account_code,round(sum(l.amount_bdt),2)::text AS amount FROM vidyanidhi.journal_lines l',
+      "WHERE (l.society_id,l.journal_id)=(j.society_id,j.id) AND l.side='credit'",
+      'GROUP BY l.account_code) line) allocation ON true',
       'WHERE c.id=' + id + ' AND actor.society_id=' + singleSociety + ' AND actor.enabled AND NOT actor.password_change_required',
       "AND (actor.role IN ('admin','manager') OR (actor.role='credit_officer' AND a.officer_id=actor.id))) r;",
     ].join('\n'));
     if (!row) return send(response, 404, render('<p>আদায়ের রসিদ পাওয়া যায়নি।</p>'));
     const data = JSON.parse(row);
+    const allocation = Object.entries({
+      loan_principal_receivable: 'ঋণের আসল', loan_profit_income: 'ঋণের মুনাফা',
+      member_savings_payable: 'সঞ্চয়ে জমা', emergency_fund_payable: 'আপৎকালীন তহবিল',
+    }).flatMap(([code,label]) => data.breakdown?.[code] ? [[label,'৳' + data.breakdown[code]]] : []);
+    const details = allocation.length ? '<h3>খাতায় জমার ভাগ</h3>' + printFacts(allocation) : '';
     return printPage(response, 'আদায়ের রসিদ', printFacts([
       ['রসিদ নম্বর', data.id], ['সদস্য', data.full_name], ['সদস্য নম্বর', data.member_number],
       ['আদায়ের সময়', data.received], ['আদায়কারী', data.collector],
       ['খাতায় অবস্থা', data.journal_id ? 'পোস্ট হয়েছে · জার্নাল ' + data.journal_id : 'পোস্ট অপেক্ষমাণ'],
-    ]) + '<p class="sum">আদায় ৳' + escapeHtml(data.amount) + '</p>', '/reports/daily');
+    ]) + '<p class="sum">আদায় ৳' + escapeHtml(data.amount) + '</p>' + details, '/reports/daily');
   }
 
   if (!['admin', 'manager'].includes(access.role)) return send(response, 403, render('<p>ভাউচার দেখার অনুমতি নেই।</p>'));
