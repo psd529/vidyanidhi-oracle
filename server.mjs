@@ -112,8 +112,8 @@ function renderAuth(content) {
                   linear-gradient(152deg, #202944, #131d33 74%);
     }
     .mark {
-      display: block; width: clamp(4.7rem, 11vw, 6rem); height: auto;
-      aspect-ratio: 1; object-fit: contain; background: #fff; padding: .2rem;
+      display: block; width: clamp(6rem, 15vw, 8rem); height: auto;
+      aspect-ratio: 1; object-fit: contain; background: #fff; padding: .55rem;
       margin-bottom: 1.15rem; border-radius: 1.15rem; box-shadow: 0 .6rem 2rem #060e2a82;
     }
     .invocation { margin: 0 0 .55rem; color: #f0beae; font-size: .95rem; }
@@ -136,7 +136,7 @@ function renderAuth(content) {
     @media (max-width: 650px) {
       main { grid-template-columns: minmax(0, 1fr); max-width: 31rem; }
       header { padding: 1.5rem 1.75rem; }
-      .mark { width: 4.4rem; margin-bottom: .8rem; }
+      .mark { width: 5.5rem; margin-bottom: .8rem; }
       h1 { max-width: none; }
     }
   </style>
@@ -208,7 +208,7 @@ function renderWorkspace(title, active, role, content) {
     .brand { color: inherit; font-weight: 700; text-decoration: none; display: flex; gap: .75rem; align-items: center; }
     .brand-mark {
       display: block; flex: 0 0 2.75rem; inline-size: 2.75rem; block-size: 2.75rem;
-      border-radius: .55rem; background: #fff; object-fit: contain;
+      border-radius: .55rem; background: #fff; object-fit: contain; padding: .22rem;
     }
     .session { display: flex; align-items: center; gap: .9rem; font-size: .9rem; }
     .session form { margin: 0; }
@@ -259,11 +259,13 @@ function renderWorkspace(title, active, role, content) {
     .amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .report-actions { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
     .screen-motto { display: block; margin-bottom: .15rem; font-size: .75em; font-weight: 500; }
-    .office-hero { background: linear-gradient(110deg,#202944,#303561); border-radius: .85rem; color: #fff;
-      display: flex; flex-wrap: wrap; align-items: center; gap: .9rem 1.2rem; padding: clamp(1rem,4vw,2rem); margin-bottom: 1rem; }
-    .office-hero img { border-radius: .75rem; background: #fff; object-fit: contain; }
-    .office-hero h2,.office-hero p { margin: 0; }
-    .office-hero p { color: #e2e7f5; }
+    .desk-date { color: #4c5872; margin: 0 0 1rem; }
+    .desk-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .75rem; }
+    .desk-card { display: grid; gap: .3rem; padding: 1rem; border: 1px solid var(--line);
+      background: var(--soft); border-radius: .7rem; color: var(--ink); text-decoration: none; }
+    .desk-card:hover { border-color: #6256a0; }
+    .desk-card strong { font-size: clamp(1.3rem,3vw,1.8rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .desk-card span:last-child { color: #413583; font-size: .88rem; }
     @media print {
       @page { margin: 14mm; }
       body,.topbar { color: #000; background: #fff; }
@@ -300,12 +302,36 @@ function renderWorkspace(title, active, role, content) {
 </html>`;
 }
 
-function officeDashboard(role) {
-  const actions = officeLinks(role).filter(([key]) => key !== 'office').map(([key, href, label]) =>
-    '<li><a href="' + href + '">' + (key === 'members' && role === 'credit_officer' ? 'আমার সদস্য ও আদায়' : label) + '</a></li>').join('');
-  const hero = '<section class="office-hero"><img src="' + logoPath + '" alt="" width="72" height="72"><div>' +
-    '<h2>' + escapeHtml(societyName) + '</h2></div></section>';
-  return renderWorkspace('অফিস ডেস্ক', 'office', role, hero + '<ul class="quick">' + actions + '</ul>');
+function officeDashboard(role, date, summary) {
+  const currency = new Intl.NumberFormat('en-BD', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const cards = [
+    [role === 'credit_officer' ? 'আজকের আমার আদায়' : 'আজকের মোট আদায়',
+      '৳' + currency.format(summary.total), '/reports/daily', 'আদায় দেখুন'],
+    ['পোস্টের অপেক্ষায় রসিদ', summary.pending, '/reports/daily', 'দৈনিক রিপোর্ট দেখুন'],
+  ];
+  if (role === 'manager') cards.push(['পর্যালোচনার অপেক্ষায় ঋণ', summary.loans, '/loans', 'আবেদন দেখুন']);
+  return renderWorkspace('অফিস ডেস্ক', 'office', role,
+    '<p class="desk-date">হিসাবের তারিখ <time datetime="' + date + '">' + date + '</time></p>' +
+    '<div class="desk-cards">' + cards.map(([label, value, href, action]) =>
+      '<a class="desk-card" href="' + href + '"><span>' + label + '</span><strong>' + escapeHtml(value) +
+      '</strong><span>' + action + '</span></a>').join('') + '</div>');
+}
+
+async function officeSummary(session, date) {
+  return JSON.parse(await query([
+    'WITH actor AS (SELECT id, society_id, role FROM vidyanidhi.staff_accounts',
+    'WHERE id = ' + session.accountId + ' AND enabled AND NOT password_change_required AND society_id = ' + singleSociety + ')',
+    "SELECT json_build_object('total', coalesce(sum(c.amount_bdt)::text, '0.00'),",
+    "'pending', count(c.id) FILTER (WHERE NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j",
+    'WHERE j.society_id = c.society_id AND j.collection_id = c.id AND j.posted_at IS NOT NULL)),',
+    "'loans', (SELECT count(*) FROM actor JOIN vidyanidhi.loan_applications l USING (society_id)",
+    "WHERE actor.role = 'manager' AND l.decision IS NULL))",
+    'FROM actor JOIN vidyanidhi.member_assignments a USING (society_id)',
+    'JOIN vidyanidhi.member_collections c ON c.society_id = a.society_id AND c.assignment_id = a.id',
+    "WHERE (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND a.officer_id = actor.id))",
+    "AND c.recorded_at >= ('" + date + "'::timestamp AT TIME ZONE 'Asia/Dhaka')",
+    "AND c.recorded_at < (('" + date + "'::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka');",
+  ].join(' ')));
 }
 
 function loginPage(error = '') {
@@ -1431,7 +1457,7 @@ function printPage(response, title, body, back) {
     '<title>' + escapeHtml(title) + ' | বিদ্যানিধি</title>' + favicon + '<style>' +
     'body{font:100%/1.55 "Noto Sans Bengali","Nirmala UI",system-ui,sans-serif;background:#f3f5fa;color:#1b263e;margin:0;padding:clamp(.8rem,4vw,3rem)}' +
     'main{max-width:46rem;margin:auto;background:#fff;padding:clamp(1rem,5vw,2.5rem);border:1px solid #d8deeb;border-radius:.7rem;overflow-wrap:anywhere}' +
-    'header{display:flex;align-items:center;gap:1rem;border-bottom:2px solid #283b63;padding-bottom:.8rem;margin-bottom:1rem}header img{display:block;width:clamp(3.5rem,13vw,5rem);height:auto;flex:none;object-fit:contain}header p{margin:0;color:#535c70}h1{font-size:1.45rem;margin:.2rem 0}h2{margin:.8rem 0}' +
+    'header{display:flex;align-items:center;gap:1rem;border-bottom:2px solid #283b63;padding-bottom:.8rem;margin-bottom:1rem}header img{display:block;width:clamp(3.5rem,13vw,5rem);height:auto;flex:none;object-fit:contain;padding:3px}header p{margin:0;color:#535c70}h1{font-size:1.45rem;margin:.2rem 0}h2{margin:.8rem 0}' +
     'nav{display:flex;align-items:center;justify-content:space-between;gap:.6rem;max-width:46rem;margin:0 auto .75rem}' +
     'button{font:inherit;padding:.45rem .85rem;border:0;border-radius:.4rem;color:white;background:#283b63;cursor:pointer}a{color:#392d79}' +
     ':focus-visible{outline:3px solid #6848cf;outline-offset:3px}' +
@@ -1576,7 +1602,8 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       const access = await officerAccess(session);
       if (!access) return redirect(response, '/login');
       if (session.temporary || access.temporary) return redirect(response, '/password/change');
-      return send(response, 200, officeDashboard(access.role));
+      const date = localReportDate.format(new Date());
+      return send(response, 200, officeDashboard(access.role, date, await officeSummary(session, date)));
     }
     return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
   } catch {
