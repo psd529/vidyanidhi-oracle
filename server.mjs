@@ -387,11 +387,11 @@ function isFormPost(request) {
   return sameOrigin(request) && request.headers['content-type']?.split(';')[0] === 'application/x-www-form-urlencoded';
 }
 
-async function readForm(request) {
+async function readForm(request, limit = 4096) {
   let body = '';
   let tooLarge = false;
   for await (const chunk of request.setEncoding('utf8')) {
-    if (!tooLarge && body.length + chunk.length <= 4096) body += chunk;
+    if (!tooLarge && body.length + chunk.length <= limit) body += chunk;
     else tooLarge = true;
   }
   return tooLarge ? null : new URLSearchParams(body);
@@ -605,7 +605,66 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     (list ? '<ul class="items">' + list + '</ul>' : '<p>কোনো সদস্য পাওয়া যায়নি।</p>') +
     (page > 1 ? '<p><a href="/members?' + escapeHtml(new URLSearchParams({ q: term, page: String(page - 1) })) + '">আগের পৃষ্ঠা</a></p>' : '') +
     (rows.length > 50 ? '<p><a href="/members?' + escapeHtml(new URLSearchParams({ q: term, page: String(page + 1) })) + '">পরের পৃষ্ঠা</a></p>' : '') +
-    createForm);
+    createForm + (canCreate ? '<p><a href="/members/import">পুরোনো সদস্যের নাম যোগ করুন</a></p>' : ''));
+}
+
+async function importMemberNames(request, response) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (access.role !== 'admin') return send(response, 403, render('<p>শুধু অ্যাডমিন তালিকা যোগ করতে পারবেন।</p>'));
+  const path = '/members/import';
+  const page = (status, content) => send(response,status,renderWorkspace('পুরোনো সদস্যের নাম যোগ করুন','members',access.role,
+    content + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>'));
+  const input = '<form method="post" action="' + path + '"><label for="legacy-names">প্রতি লাইনে একজনের পূর্ণ নাম</label>' +
+    '<textarea id="legacy-names" name="names" rows="8" maxlength="10200" required></textarea>' +
+    '<p>একবারে সর্বোচ্চ ১০০ জন। যোগ করার সময় নতুন সদস্য নম্বর তৈরি হবে।</p>' +
+    '<button type="submit">তালিকা যাচাই করুন</button></form>';
+  if (request.method === 'GET') return page(200,input);
+  if (!isFormPost(request)) return page(403,'<p>অনুমোদন যাচাই করা যায়নি।</p>');
+  const form = await readForm(request,100000);
+  if (!form) return page(413,'<p>তালিকাটি অনেক বড়।</p>' + input);
+  if (form.has('batch')) {
+    const batch = session.memberImport;
+    if (!batch || batch.key !== form.get('batch')) return page(409,'<p>তালিকাটি আবার যাচাই করুন।</p>' + input);
+    const rows = batch.names.map((name,index) => ({name,number:'OLD-' + batch.key + '-' + (index+1)}));
+    const result = JSON.parse(await query([
+      'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id=' +
+      session.accountId + " AND role='admin' AND society_id=" + singleSociety + ' FOR SHARE),',
+      'inserted AS (INSERT INTO vidyanidhi.members(society_id,member_number,full_name)',
+      'SELECT a.society_id, r.number, r.name FROM actor a CROSS JOIN jsonb_to_recordset(' +
+      sqlText(JSON.stringify(rows)) + '::jsonb) AS r(name text, number text)',
+      'ON CONFLICT (society_id,member_number) DO NOTHING RETURNING id)',
+      "SELECT json_build_object('allowed',EXISTS(SELECT 1 FROM actor),'count',(SELECT count(*) FROM inserted));",
+    ].join(' ')));
+    if (!result.allowed) return page(403,'<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>');
+    return page(200, result.count ? '<p role="status">' + result.count + ' জন সদস্য যোগ হয়েছে।</p>' :
+      '<p role="status">এই তালিকাটি আগেই যোগ হয়েছে।</p>');
+  }
+  const names = (form.get('names') ?? '').split(/\r?\n/).map(line => line.trim().normalize('NFC')).filter(Boolean);
+  if (!names.length || names.length > 100 || names.some(name => name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name))) {
+    return page(400,'<p role="alert">১ থেকে ১০০ জনের নাম দিন। প্রতিটি নাম সর্বোচ্চ ১০০ অক্ষর হতে পারবে।</p>' + input);
+  }
+  const key = randomBytes(10).toString('hex');
+  session.memberImport = {key,names};
+  const matches = JSON.parse(await query([
+    "SELECT coalesce(json_agg(DISTINCT m.full_name), '[]'::json) FROM vidyanidhi.members m",
+    'JOIN vidyanidhi.staff_accounts a USING (society_id) WHERE a.id=' + session.accountId,
+    "AND a.enabled AND NOT a.password_change_required AND a.role='admin' AND m.society_id=" + singleSociety,
+    'AND m.full_name IN (SELECT jsonb_array_elements_text(' + sqlText(JSON.stringify(names)) + '::jsonb));',
+  ].join(' ')));
+  const seen = new Set();
+  const existing = new Set(matches);
+  const list = names.map(name => {
+    const note = seen.has(name) ? ' · এই তালিকায় একই নাম আছে' : existing.has(name) ? ' · সদস্য তালিকায় একই নাম আছে' : '';
+    seen.add(name);
+    return '<li>' + escapeHtml(name) + '<small>' + note + '</small></li>';
+  }).join('');
+  return page(200,'<p>' + names.length + 'টি নাম যাচাই করুন। একই নামের ব্যক্তি আলাদা সদস্য হতে পারেন।</p><ol>' + list +
+    '</ol><form method="post" action="' + path + '"><input type="hidden" name="batch" value="' + key + '">' +
+    '<button type="submit">যাচাই করা তালিকা যোগ করুন</button></form><p><a href="' + path + '">নতুন করে তালিকা দিন</a></p>');
 }
 
 async function createMember(request, response, session, access) {
@@ -1692,6 +1751,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await adminOfficers(request, response);
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/members/import' && ['GET','POST'].includes(request.method)) {
+      return await importMemberNames(request, response);
+    }
     if (url.pathname === '/office/calendar' && ['GET','POST'].includes(request.method)) {
       return await societyCalendar(request, response);
     }
