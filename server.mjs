@@ -1649,19 +1649,28 @@ async function annualAudit(request, response, url) {
   const report = JSON.parse(await query([
     'WITH actor AS (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId,
     "AND enabled AND NOT password_change_required AND role IN ('admin','manager') AND society_id=" + singleSociety + '),',
-    'lines AS (SELECT j.id,j.entry_day,l.account_code,l.side,l.amount_bdt,a.label FROM actor',
+    'lines AS (SELECT j.id,j.entry_day,l.account_code,l.side,l.amount_bdt,a.label,a.account_kind FROM actor',
     'JOIN vidyanidhi.journal_entries j USING (society_id)',
     'JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id)',
     'JOIN vidyanidhi.ledger_accounts a ON (a.society_id,a.code)=(l.society_id,l.account_code)',
     "WHERE j.posted_at IS NOT NULL AND j.entry_day<='" + through + "'::date),",
-    'stats AS (SELECT account_code,label,',
+    'stats AS (SELECT account_code,label,account_kind,',
     "coalesce(sum(CASE WHEN side='debit' THEN amount_bdt ELSE -amount_bdt END) FILTER (WHERE entry_day<'" + from + "'::date),0) AS opening,",
     "coalesce(sum(amount_bdt) FILTER (WHERE side='debit' AND entry_day>='" + from + "'::date),0) AS debit,",
     "coalesce(sum(amount_bdt) FILTER (WHERE side='credit' AND entry_day>='" + from + "'::date),0) AS credit",
-    'FROM lines GROUP BY account_code,label), balances AS (SELECT *,opening+debit-credit AS balance FROM stats)',
+    'FROM lines GROUP BY account_code,label,account_kind), balances AS (SELECT *,opening+debit-credit AS balance FROM stats)',
     "SELECT json_build_object('entries',(SELECT count(DISTINCT id) FROM lines WHERE entry_day>='" + from + "'::date),",
     "'totals',json_build_array(round(coalesce(sum(debit),0),2)::text,round(coalesce(sum(credit),0),2)::text,",
     'round(coalesce(sum(greatest(balance,0)),0),2)::text,round(coalesce(sum(greatest(-balance,0)),0),2)::text),',
+    "'position',json_build_object(",
+    "'assets',round(coalesce(sum(balance) FILTER (WHERE account_kind='asset'),0),2)::text,",
+    "'liabilities',round(coalesce(sum(-balance) FILTER (WHERE account_kind='liability'),0),2)::text,",
+    "'equity',round(coalesce(sum(-balance) FILTER (WHERE account_kind='equity'),0),2)::text,",
+    "'unclosed',round(coalesce(sum(-balance) FILTER (WHERE account_kind IN ('revenue','expense')),0),2)::text,",
+    "'funding',round(coalesce(sum(-balance) FILTER (WHERE account_kind<>'asset'),0),2)::text,",
+    "'income',round(coalesce(sum(credit-debit) FILTER (WHERE account_kind='revenue'),0),2)::text,",
+    "'expense',round(coalesce(sum(debit-credit) FILTER (WHERE account_kind='expense'),0),2)::text,",
+    "'net',round(coalesce(sum(credit-debit) FILTER (WHERE account_kind IN ('revenue','expense')),0),2)::text),",
     "'rows',coalesce(json_agg(json_build_object('label',label,'opening',round(opening,2)::text,",
     "'debit',round(debit,2)::text,'credit',round(credit,2)::text,'balance',round(balance,2)::text)",
     "ORDER BY label,account_code),'[]'::json)) FROM balances;",
@@ -1678,7 +1687,16 @@ async function annualAudit(request, response, url) {
   const table = rows ? '<div class="table-scroll"><table><thead><tr><th scope="col">খাত</th><th scope="col">শুরুর ব্যালেন্স</th>' +
     '<th scope="col">বছরের ডেবিট</th><th scope="col">বছরের ক্রেডিট</th><th scope="col">শেষের ব্যালেন্স</th>' +
     '</tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p>এই সময় পর্যন্ত খাতায় পোস্ট করা হিসাব নেই।</p>';
-  const content = (through < end ? '<p>চলতি অর্থবছরের হিসাব</p>' : '') + totals + table;
+  const signed = value => (value.startsWith('-') ? '−' : '') + amount(value);
+  const p = report.position;
+  const statements = '<h3>আয় ও ব্যয়</h3>' + printFacts([
+    ['মোট আয়',signed(p.income)],['মোট ব্যয়',signed(p.expense)],['উদ্বৃত্ত / ঘাটতি',signed(p.net)],
+  ]) + '<h3>আর্থিক অবস্থান</h3>' + printFacts([
+    ['মোট সম্পদ',signed(p.assets)],['মোট দায়',signed(p.liabilities)],['মূলধন',signed(p.equity)],
+    ['সমাপনী খাতে স্থানান্তর বাকি নিট আয়-ব্যয়',signed(p.unclosed)],['দায়, মূলধন ও নিট আয়-ব্যয়',signed(p.funding)],
+  ]);
+  const content = (through < end ? '<p>চলতি অর্থবছরের হিসাব</p>' : '') + statements +
+    '<h3>খাতভিত্তিক ট্রায়াল ব্যালেন্স</h3>' + totals + table;
   const path = '/reports/annual?year=' + year;
   if (url.searchParams.get('view') === 'print') return printPage(response,'বার্ষিক অডিট রিপোর্ট',content,path);
   return send(response,200,renderWorkspace('বার্ষিক অডিট রিপোর্ট','annual',access.role,
