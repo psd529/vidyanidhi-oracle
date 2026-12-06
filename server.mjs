@@ -781,6 +781,7 @@ async function memberProfile(request,response,url) {
     '<div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর ' +
     escapeHtml(member.member_number) + '</p><p>দায়িত্বপ্রাপ্ত অফিসার ' + escapeHtml(member.officer ?? 'বণ্টন হয়নি') +
     '</p></div></div>' + form + links + '<h3>বর্তমান সঞ্চয়</h3>' +
+    '<div class="metric">সব সঞ্চয় হিসাবের মোট ব্যালেন্স<strong>৳' + escapeHtml(savings.savings_total) + '</strong></div>' +
     (accounts ? '<ul class="items">' + accounts + '</ul>' : '<p>সঞ্চয় হিসাব নেই।</p>') + '<h3>চলমান ঋণ</h3>' + loanSummary + savingsReserveFacts(savings.reserve) + activity));
 }
 
@@ -1207,6 +1208,7 @@ async function savingsDetails(session, memberId, journalId, statement = false) {
     ') SELECT json_build_object(',
     "'member', json_build_object('id', m.id::text, 'full_name', m.full_name, 'member_number', m.member_number),",
     "'accounts', (SELECT coalesce(json_agg(accounts ORDER BY accounts.label, accounts.id), '[]'::json) FROM accounts),",
+    "'savings_total', (SELECT round(coalesce(sum(balance::numeric),0),2)::text FROM accounts),",
     "'reserve', (SELECT json_build_object('principal',round(d.principal_bdt,2)::text,",
     "'required',round(r.minimum,2)::text,'savings',round(r.saved,2)::text,",
     "'excess',round(greatest(r.saved-r.minimum,0),2)::text,'shortfall',round(greatest(r.minimum-r.saved,0),2)::text)",
