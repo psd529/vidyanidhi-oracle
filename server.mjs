@@ -166,6 +166,7 @@ const officeNavigation = [
   ['arrears', '/reports/loan-arrears', 'ঋণের বকেয়া'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
   ['deposits', '/reports/term-deposits', 'ডিপিএস ও এফডিআর'],
+  ['payables', '/reports/monthly-payables', 'সমিতির মাসিক দায়'],
   ['closing', '/reports/closing', 'হিসাব সমাপনী'],
   ['audit', '/reports/audit', 'অডিট লগ'],
   ['annual', '/reports/annual', 'বার্ষিক অডিট'],
@@ -178,7 +179,7 @@ function officeLinks(role) {
   return officeNavigation.filter(([key]) => {
     if (key === 'calendar') return role === 'admin' || role === 'manager';
     if (key === 'officers' || key === 'loan-approval') return role === 'admin';
-    if (key === 'arrears' || key === 'cashbook' || key === 'closing' || key === 'deposits' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
+    if (key === 'arrears' || key === 'cashbook' || key === 'closing' || key === 'payables' || key === 'deposits' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
     return true;
   });
 }
@@ -1729,6 +1730,70 @@ async function dpsSchedule(request,response,url) {
       '</tbody></table></div>':'<p>পুরোনো চুক্তিটির কিস্তির সময়সূচি তুলতে মূল চুক্তির কিস্তির তালিকা প্রয়োজন।</p>')));
 }
 
+
+async function monthlyPayables(request,response,url) {
+  const session=activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>মাসিক দায় অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+  const route='/reports/monthly-payables';
+  const month=url.searchParams.get('month')??localReportDate.format(new Date()).slice(0,7);
+  if (!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(month)) return redirect(response,route);
+  let error='';
+  if (request.method==='POST') {
+    if (access.role!=='admin' || !isFormPost(request)) return send(response,403,render('<p>কিস্তি যোগ করতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
+    const fields=await readForm(request);
+    if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    const reference=(fields.get('reference')??'').trim().normalize('NFC');
+    const creditor=(fields.get('creditor')??'').trim().normalize('NFC');
+    const due=reportDate(fields.get('due'));
+    const principal=normalizedAmount(fields.get('principal'),true);
+    const expense=normalizedAmount(fields.get('expense'),true);
+    if (!reference || reference.length>60 || !creditor || creditor.length>100 || !due || principal===null || expense===null || (Number(principal)===0&&Number(expense)===0)) {
+      error='পাওনাদার, কিস্তির নম্বর, তারিখ ও টাকার অঙ্ক যাচাই করুন।';
+    } else {
+      const saved=await query(
+        'WITH actor AS MATERIALIZED (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+        " AND society_id="+singleSociety+" AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) "+
+        'INSERT INTO vidyanidhi.monthly_payables(society_id,recorded_by,reference,creditor,due_on,principal,expense) '+
+        'SELECT society_id,id,'+[reference,creditor,due,principal,expense].map(sqlText).join(',')+
+        ' FROM actor ON CONFLICT (society_id,reference) DO NOTHING RETURNING id;'
+      );
+      if (saved) return redirect(response,route+'?month='+due.slice(0,7)+'&saved=1');
+      error='কিস্তির নম্বর আগে ব্যবহৃত হয়েছে অথবা অনুমতি বদলেছে।';
+    }
+  }
+  const period=financialPeriod('month',month,month+'-01');
+  const report=JSON.parse(await query(
+    'WITH due AS (SELECT * FROM vidyanidhi.monthly_payables WHERE society_id='+singleSociety+
+    ' AND due_on >= '+sqlText(period.start)+'::date AND due_on < '+sqlText(period.end)+'::date) '+
+    "SELECT json_build_object('principal',coalesce(sum(principal),0)::text,'expense',coalesce(sum(expense),0)::text,"+
+    "'total',coalesce(sum(principal+expense),0)::text,'rows',(SELECT coalesce(json_agg(r ORDER BY r.due_on,r.id),'[]'::json) "+
+    'FROM (SELECT id,reference,creditor,due_on,principal::text,expense::text FROM due ORDER BY due_on,id LIMIT 200) r),'+
+    "'count',count(*)) FROM due;"
+  ));
+  const amount=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const taka=value=>'৳'+amount.format(value);
+  const dates=new Intl.DateTimeFormat('bn-BD',{dateStyle:'medium',timeZone:'Asia/Dhaka'});
+  const form=access.role==='admin'?'<details'+(error?' open':'')+'><summary>মাসিক কিস্তি যোগ করুন</summary><form method="post" action="'+route+'?month='+month+'">'+
+    '<label>পাওনাদার<input name="creditor" maxlength="100" required></label><label>কিস্তির স্বতন্ত্র নম্বর<input name="reference" maxlength="60" required></label>'+
+    '<label>পরিশোধের নির্ধারিত তারিখ<input name="due" type="date" required></label><label>আসল (৳)<input name="principal" inputmode="decimal" value="0" required></label>'+
+    '<label>সুদ বা খরচ (৳)<input name="expense" inputmode="decimal" value="0" required></label><button>কিস্তি তালিকায় যোগ করুন</button></form></details>':'';
+  return send(response,error?400:200,renderWorkspace('সমিতির মাসিক দায়','payables',access.role,
+    '<form class="closing-filter" method="get" action="'+route+'"><label for="payable-month">মাস বেছে নিন</label>'+
+    '<input id="payable-month" type="month" name="month" value="'+month+'" required><button>দেখুন</button></form>'+
+    '<dl class="ledger-summary"><div><dt>মোট নির্ধারিত কিস্তি</dt><dd>'+taka(report.total)+'</dd></div><div><dt>দায় পরিশোধের আসল</dt><dd>'+taka(report.principal)+
+    '</dd></div><div><dt>সুদ ও খরচ</dt><dd>'+taka(report.expense)+'</dd></div></dl>'+
+    (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">কিস্তি তালিকায় যোগ হয়েছে।</p>':'')+
+    (report.rows.length?'<div class="table-scroll"><table><thead><tr><th>পাওনাদার</th><th>কিস্তি নম্বর</th><th>তারিখ</th><th>আসল</th><th>সুদ বা খরচ</th></tr></thead><tbody>'+
+      report.rows.map(row=>'<tr><td>'+escapeHtml(row.creditor)+'</td><td>'+escapeHtml(row.reference)+'</td><td>'+dates.format(new Date(row.due_on+'T00:00:00Z'))+
+      '</td><td>'+taka(row.principal)+'</td><td>'+taka(row.expense)+'</td></tr>').join('')+'</tbody></table></div>':'<p>এই মাসের কোনো কিস্তি যোগ হয়নি।</p>')+
+    (report.count>200?'<p>প্রথম ২০০টি কিস্তি দেখানো হয়েছে। সারাংশে মাসের সব কিস্তি ধরা আছে।</p>':'')+
+    form+'<p class="muted">এটি নির্ধারিত কিস্তির তালিকা। এখান থেকে পরিশোধ বা খরচ খাতায় পোস্ট হয় না।</p>'));
+}
+
 function financialPeriod(mode, month, today) {
   if (mode === 'year') {
     const year = Number(today.slice(0,4)) + (Number(today.slice(5,7)) >= 7 ? 1 : 0);
@@ -1768,7 +1833,7 @@ async function closingOverview(request,response,url) {
     panel('দৈনিক',data.today?'আজকের হিসাব বন্ধ':'আজকের হিসাব খোলা',data.latest?'সর্বশেষ সমাপনী '+showDay(data.latest):'হাতে গোনা নগদ ক্যাশবুকের সঙ্গে মেলান।','/reports/cashbook?day='+today,'ক্যাশবুক খুলুন')+
     panel('মাসিক',number.format(data.month)+' দিন সমাপনী হয়েছে','নির্বাচিত মাসের দৈনিক সমাপনী পর্যালোচনা।','/reports/cashbook?day='+month.start,'মাসের ক্যাশবুক খুলুন')+
     panel('বার্ষিক',number.format(data.year)+' দিন সমাপনী হয়েছে','অর্থবছর '+number.format(year.year-1).replace(/,/g,'')+'–'+number.format(year.year).replace(/,/g,''),'/reports/annual?year='+year.year,'বার্ষিক অডিট খুলুন')+
-    '</div><p class="desk-date">মাসিক ও বার্ষিক অংশে পর্যালোচনা দেখা যায়। হিসাব চূড়ান্তভাবে বন্ধ করার সুবিধা দৈনিক ক্যাশবুকে আছে।</p>'));
+    '</div><p><a href="/reports/monthly-payables?month='+requested+'">নির্বাচিত মাসের সমিতির দায় দেখুন</a></p><p class="desk-date">মাসিক ও বার্ষিক অংশে পর্যালোচনা দেখা যায়। হিসাব চূড়ান্তভাবে বন্ধ করার সুবিধা দৈনিক ক্যাশবুকে আছে।</p>'));
 }
 
 function cashbookPage(date, report, role, notice = '') {
@@ -2682,6 +2747,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname === '/reports/term-deposits/schedule' && ['GET','POST'].includes(request.method)) return dpsSchedule(request,response,url);
     if (url.pathname === '/reports/term-deposits/policy' && ['GET','POST'].includes(request.method)) return termDepositPolicy(request,response,url);
     if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return termDepositRegister(request,response,url);
+    if (url.pathname === '/reports/monthly-payables' && ['GET','POST'].includes(request.method)) return monthlyPayables(request,response,url);
     if (url.pathname === '/reports/closing' && request.method === 'GET') return closingOverview(request,response,url);
     if (url.pathname === '/reports/annual' && request.method === 'GET') return annualAudit(request,response,url);
     if (url.pathname === '/reports/audit' && request.method === 'GET') {
