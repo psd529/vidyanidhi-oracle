@@ -730,6 +730,8 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
     '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" inputmode="tel" maxlength="20" required>' +
+    '<label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" required>' +
+    '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" required>' +
     '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" inputmode="tel" maxlength="20" required>' +
     '<button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
   const filters = role === 'manager' ? '<p><a class="profile-link" href="'+(mine?'/members':'/members?mine=1')+'">'+
@@ -858,8 +860,11 @@ async function memberProfile(request,response,url) {
     if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     const mobile=normalizeMemberMobile(fields.get('mobile'));
     const nominee=normalizeMemberMobile(fields.get('nominee_mobile'));
+    const nomineeName=memberContactText(fields.get('nominee_name'),100);
+    const relationship=memberContactText(fields.get('nominee_relationship'),60);
+    if (!nomineeName || !relationship) return send(response,400,render('<p>নমিনির পূর্ণ নাম ও সম্পর্ক দিন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
     if (!mobile || !nominee) return send(response,400,render('<p>সদস্য ও নমিনির সঠিক মোবাইল নম্বর দিন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
-    const changed=await query('UPDATE vidyanidhi.members SET mobile='+sqlText(mobile)+',nominee_mobile='+sqlText(nominee)+
+    const changed=await query('UPDATE vidyanidhi.members SET mobile='+sqlText(mobile)+',nominee_mobile='+sqlText(nominee)+',nominee_name='+sqlText(nomineeName)+',nominee_relationship='+sqlText(relationship)+
       ' WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+" AND a.role='admin' FOR SHARE OF a) RETURNING id;");
     if (!changed) return send(response,404,render('<p>সদস্য পাওয়া যায়নি অথবা অনুমতি বদলেছে।</p>'));
     return redirect(response,path+'&contact_saved=1');
@@ -894,7 +899,7 @@ async function memberProfile(request,response,url) {
       scope + " AND a.role='admin') RETURNING id;");
     return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.photo_bytes IS NOT NULL AS photo," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.photo_bytes IS NOT NULL AS photo," +
     "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
@@ -928,13 +933,17 @@ async function memberProfile(request,response,url) {
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
   const contact = access.role === 'credit_officer' ? '' :
     '<section class="profile-panel"><h3>যোগাযোগ</h3>'+
-    (url.searchParams.get('contact_saved')==='1' ? '<p role="status">মোবাইল নম্বর সংরক্ষিত হয়েছে।</p>' : '')+
+    (url.searchParams.get('contact_saved')==='1' ? '<p role="status">যোগাযোগ ও নমিনির তথ্য সংরক্ষিত হয়েছে।</p>' : '')+
     '<dl><dt>সদস্যের নিজের মোবাইল</dt><dd>'+escapeHtml(member.mobile??'তথ্য বাকি')+'</dd>'+
+    '<dt>নমিনির নাম</dt><dd>'+escapeHtml(member.nominee_name??'তথ্য বাকি')+'</dd>'+
+    '<dt>নমিনির সম্পর্ক</dt><dd>'+escapeHtml(member.nominee_relationship??'তথ্য বাকি')+'</dd>'+
     '<dt>নমিনির মোবাইল</dt><dd>'+escapeHtml(member.nominee_mobile??'তথ্য বাকি')+'</dd></dl>'+
-    (access.role==='admin'?'<details><summary>মোবাইল নম্বর পূরণ বা বদলান</summary><form method="post" action="/members/contact?id='+id+'">'+
+    (access.role==='admin'?'<details><summary>যোগাযোগ ও নমিনির তথ্য বদলান</summary><form method="post" action="/members/contact?id='+id+'">'+
       '<label>সদস্যের নিজের সচল মোবাইল<input type="tel" inputmode="tel" name="mobile" maxlength="20" value="'+escapeHtml(member.mobile??'')+'" required></label>'+
+      '<label>নমিনির পূর্ণ নাম<input name="nominee_name" maxlength="100" value="'+escapeHtml(member.nominee_name??'')+'" required></label>'+
+      '<label>সদস্যের সঙ্গে নমিনির সম্পর্ক<input name="nominee_relationship" maxlength="60" value="'+escapeHtml(member.nominee_relationship??'')+'" required></label>'+
       '<label>নমিনির মোবাইল<input type="tel" inputmode="tel" name="nominee_mobile" maxlength="20" value="'+escapeHtml(member.nominee_mobile??'')+'" required></label>'+
-      '<button>মোবাইল নম্বর সংরক্ষণ করুন</button></form></details>':'')+'</section>';
+      '<button>তথ্য সংরক্ষণ করুন</button></form></details>':'')+'</section>';
   const accounts = savings.accounts.map(item => '<li>' + escapeHtml(item.label) + ' · ' +
     escapeHtml(moneyLabel(item.balance)) + '</li>').join('');
   const metrics = [['মোট সঞ্চয়',moneyLabel(savings.savings_total)]];
@@ -976,6 +985,11 @@ function normalizeMemberMobile(value) {
   return /^01[3-9][0-9]{8}$/.test(mobile) ? mobile : null;
 }
 
+function memberContactText(value,max) {
+  const text=(value??'').trim().normalize('NFC');
+  return text && text.length<=max && !/[\u0000-\u001f\u007f-\u009f]/u.test(text) ? text : null;
+}
+
 async function createMember(request, response, session, access) {
   if (!access.canRegister) return send(response, 403, render('<p>সদস্য যোগ করতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
   if (!isFormPost(request)) return send(response, 403, memberPage([], '', true, 'অনুমোদন যাচাই করা যায়নি।', 1, false, access.role));
@@ -989,14 +1003,17 @@ async function createMember(request, response, session, access) {
   }
   const mobile = normalizeMemberMobile(fields.get('mobile'));
   const nomineeMobile = normalizeMemberMobile(fields.get('nominee_mobile'));
+  const nomineeName=memberContactText(fields.get('nominee_name'),100);
+  const relationship=memberContactText(fields.get('nominee_relationship'),60);
+  if (!nomineeName || !relationship) return send(response,400,memberPage([], '', true, 'নমিনির পূর্ণ নাম ও সম্পর্ক দিন।', 1, false, access.role));
   if (!mobile || !nomineeMobile) {
     return send(response, 400, memberPage([], '', true, 'সদস্যের নিজের সচল মোবাইল ও নমিনির সঠিক মোবাইল নম্বর দিন।', 1, false, access.role));
   }
   const result = await query(
     'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id = ' +
     session.accountId + " AND (role = 'admin' OR (role = 'manager' AND can_register_members)) AND society_id = " + singleSociety + ' FOR SHARE), ' +
-    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile) ' +
-    'SELECT society_id, ' + [number,name,mobile,nomineeMobile].map(sqlText).join(', ') + ' FROM actor ' +
+    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship) ' +
+    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).join(', ') + ' FROM actor ' +
     'ON CONFLICT (society_id, member_number) DO NOTHING RETURNING id) ' +
     "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN 'created' " +
     "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
