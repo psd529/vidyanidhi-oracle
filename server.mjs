@@ -576,10 +576,10 @@ function activeSession(request) {
 }
 
 async function officerAccess(session) {
-  const record = await query('SELECT role, password_change_required, can_register_members, can_manage_assignments FROM vidyanidhi.staff_accounts WHERE enabled AND id = ' +
+  const record = await query('SELECT role, password_change_required, can_register_members, can_manage_assignments, can_collect_members FROM vidyanidhi.staff_accounts WHERE enabled AND id = ' +
     session.accountId + ' AND society_id = ' + singleSociety + ';');
-  const [role, changeRequired, registration, assignment] = record.split('|');
-  return role ? { role, temporary: changeRequired === 't', canRegister: role === 'admin' || (role === 'manager' && registration === 't'), canAssign: role === 'admin' || (role === 'manager' && assignment === 't') } : null;
+  const [role, changeRequired, registration, assignment, collection] = record.split('|');
+  return role ? { role, temporary: changeRequired === 't', canRegister: role === 'admin' || (role === 'manager' && registration === 't'), canAssign: role === 'admin' || (role === 'manager' && assignment === 't'), canCollect: role === 'credit_officer' || (role === 'manager' && collection === 't') } : null;
 }
 
 function officerPanel({ error = '', created = '', password = '', accounts = [] } = {}) {
@@ -602,7 +602,10 @@ function officerPanel({ error = '', created = '', password = '', accounts = [] }
       (manager.id === account.supervising_manager_id ? ' selected' : '') + '>' + escapeHtml(manager.email) + '</option>').join('') +
     '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>';
   const roster = accounts.length ? '<h3>সাম্প্রতিক অ্যাকাউন্ট</h3><ul>' + accounts.map(account => '<li>' +
-    escapeHtml(account.email) + ' · ' + escapeHtml(assignableRoles[account.role]) + (account.role === 'manager' ? '<form method="post" action="/admin/officers"><input type="hidden" name="registration_manager" value="' + escapeHtml(account.id) + '"><button name="registration_allowed" value="' + (account.can_register_members ? '0' : '1') + '">' + (account.can_register_members ? 'সদস্য নিবন্ধনের অনুমতি বন্ধ করুন' : 'সদস্য নিবন্ধনের অনুমতি দিন') + '</button></form>' : '') + assignmentControl(account) + '</li>').join('') + '</ul>' : '';
+    escapeHtml(account.email) + ' · ' + escapeHtml(assignableRoles[account.role]) + (account.role === 'manager' ? '<form method="post" action="/admin/officers"><input type="hidden" name="registration_manager" value="' + escapeHtml(account.id) + '"><button name="registration_allowed" value="' + (account.can_register_members ? '0' : '1') + '">' + (account.can_register_members ? 'সদস্য নিবন্ধনের অনুমতি বন্ধ করুন' : 'সদস্য নিবন্ধনের অনুমতি দিন') + '</button></form>' : '') + assignmentControl(account) + (account.role==='manager'?
+    '<form method="post" action="/admin/officers"><input type="hidden" name="collection_manager" value="'+escapeHtml(account.id)+'">'+
+    '<button name="collection_allowed" value="'+(account.can_collect_members?'0':'1')+'">'+
+    (account.can_collect_members?'নিজের সদস্যের আদায় বন্ধ করুন':'নিজের সদস্যের আদায় অনুমতি দিন')+'</button></form>':'') + '</li>').join('') + '</ul>' : '';
   return renderWorkspace('অফিসার অ্যাকাউন্ট', 'officers', 'admin',
     (error ? '<p role="alert">' + error + '</p>' : '') + confirmation +
     (created ? '<p><a href="/admin/officers">আরেকটি অ্যাকাউন্ট তৈরি করুন</a></p>' : form + roster));
@@ -619,7 +622,7 @@ async function adminOfficers(request, response) {
   if (request.method === 'GET') {
     const accounts = JSON.parse(await query(
       "SELECT coalesce(json_agg(recent), '[]'::json) FROM (" +
-      "SELECT id::text, username AS email, role, can_register_members, can_manage_assignments, supervising_manager_id::text FROM vidyanidhi.staff_accounts WHERE society_id = " + singleSociety +
+      "SELECT id::text, username AS email, role, can_register_members, can_manage_assignments, can_collect_members, supervising_manager_id::text FROM vidyanidhi.staff_accounts WHERE society_id = " + singleSociety +
       " AND role IN ('manager','credit_officer') ORDER BY id DESC) AS recent;"
     ));
     return send(response, 200, officerPanel({ accounts }));
@@ -649,14 +652,15 @@ async function adminOfficers(request, response) {
       if (!saved) return send(response, 403, officerPanel({error:'বরাদ্দের সেটিংস সংরক্ষণ করা যায়নি।'}));
       return redirect(response, '/admin/officers');
     }
-    if (fields.has('registration_manager')) {
-      const manager = fields.get('registration_manager');
-      const allowed = fields.get('registration_allowed');
+    if (fields.has('registration_manager') || fields.has('collection_manager')) {
+      const collection = fields.has('collection_manager');
+      const manager = fields.get(collection?'collection_manager':'registration_manager');
+      const allowed = fields.get(collection?'collection_allowed':'registration_allowed');
       if (!validRecordId(manager) || !['0','1'].includes(allowed)) return send(response, 400, officerPanel());
       const saved = await query(
         'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
         " AND role='admin' AND enabled AND NOT password_change_required AND society_id=" + singleSociety + ' FOR SHARE) ' +
-        'UPDATE vidyanidhi.staff_accounts AS manager SET can_register_members=' + (allowed === '1') +
+        'UPDATE vidyanidhi.staff_accounts AS manager SET ' + (collection?'can_collect_members':'can_register_members') + '=' + (allowed === '1') +
         " FROM actor WHERE manager.society_id=actor.society_id AND manager.role='manager' AND manager.id=" + manager + ' RETURNING manager.id;'
       );
       if (!saved) return send(response, 403, officerPanel({error:'অনুমতি পরিবর্তন করা যায়নি।'}));
@@ -698,7 +702,7 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     '<a href="/members/profile?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.full_name) + '</a></strong>' +
     (canAssign ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') +
     (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + ' <a href="/members/savings?id=' + escapeHtml(row.id) + '">সঞ্চয়</a>' +
-    (role === 'admin' || canCollect ? ' <a href="/loans/new?id=' + escapeHtml(row.id) + '">ঋণ আবেদন</a>' : '') + '</li>').join('');
+    (role === 'admin' || role === 'credit_officer' ? ' <a href="/loans/new?id=' + escapeHtml(row.id) + '">ঋণ আবেদন</a>' : '') + '</li>').join('');
   const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form action="/members" method="post">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
@@ -1005,7 +1009,7 @@ async function members(request, response, url) {
     'AND (strpos(lower(m.full_name), lower(' + termSql + ')) > 0 OR strpos(lower(m.member_number), lower(' + termSql + ')) > 0) ' +
     'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
   ));
-  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.role === 'credit_officer', access.role, access.canAssign && !mine, mine));
+  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.canCollect && (access.role==='credit_officer'||mine), access.role, access.canAssign && !mine, mine));
 }
 
 
@@ -1139,11 +1143,11 @@ function normalizedAmount(value, allowZero = false) {
   return amount;
 }
 
-function collectionPage(member, records = [], requestId = randomUUID(), message = '', failed = false) {
+function collectionPage(member, records = [], requestId = randomUUID(), message = '', failed = false, role = 'credit_officer') {
   const history = records.length ? '<h3>সাম্প্রতিক আদায়</h3><ul>' + records.map(item =>
     '<li><a href="/print/receipt?id=' + escapeHtml(item.id) + '">রসিদ ' + escapeHtml(item.id) + '</a> · ৳' + escapeHtml(item.amount) + ' · ' + escapeHtml(item.day) + '</li>').join('') +
     '</ul>' : '<p>এখনো কোনো আদায় দেখা যাচ্ছে না।</p>';
-  return renderWorkspace('সদস্যের টাকা আদায়', 'members', 'credit_officer',
+  return renderWorkspace('সদস্যের টাকা আদায়', 'members', role,
     '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
     (message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
     '<form action="/members/collection?id=' + escapeHtml(member.id) + '" method="post">' +
@@ -1159,7 +1163,7 @@ async function memberCollection(request, response, url) {
   const access = await officerAccess(session);
   if (!access) return redirect(response, '/login');
   if (session.temporary || access.temporary) return redirect(response, '/password/change');
-  if (access.role !== 'credit_officer') return send(response, 403, render('<p>এই পেজটি দায়িত্বপ্রাপ্ত ক্রেডিট অফিসারের জন্য।</p>'));
+  if (!access.canCollect) return send(response, 403, render('<p>নিজের বরাদ্দকৃত সদস্যের আদায় নিতে অনুমতি প্রয়োজন।</p>'));
 
   const memberId = url.searchParams.get('id');
   if (!validRecordId(memberId)) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
@@ -1187,7 +1191,7 @@ async function memberCollection(request, response, url) {
           'SELECT vidyanidhi.record_member_collection(actor.society_id, actor.id, ' +
           memberId + ", '" + requestId + "'::uuid, " + amount + ') FROM (' +
           'SELECT society_id, id FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId +
-          " AND enabled AND NOT password_change_required AND role = 'credit_officer' AND society_id = " + singleSociety + ' FOR SHARE) actor;'
+          " AND enabled AND NOT password_change_required AND (role = 'credit_officer' OR (role='manager' AND can_collect_members)) AND society_id = " + singleSociety + ' FOR SHARE) actor;'
         );
       } catch (error) {
         if (error.databaseCode === '42501') return send(response, 403, render('<p>এই সদস্য এখন আপনার দায়িত্বে নেই।</p>'));
@@ -1223,7 +1227,7 @@ async function memberCollection(request, response, url) {
     if (saved) message = 'আদায় সংরক্ষণ হয়েছে। রসিদ নম্বর ' + escapeHtml(saved.id) + '।';
   }
   return send(response, status, collectionPage(JSON.parse(member), records,
-    status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400));
+    status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400, access.role));
 }
 
 
