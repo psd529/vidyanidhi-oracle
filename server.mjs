@@ -1731,6 +1731,56 @@ async function dpsSchedule(request,response,url) {
 }
 
 
+
+async function openingBalanceReview(request,response) {
+  const session=activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (access.role!=='admin') return send(response,403,render('<p>প্রারম্ভিক স্থিতি যাচাই অ্যাডমিনের জন্য।</p>'));
+  const path='/reports/opening-balances';
+  const today=localReportDate.format(new Date());
+  const accounts=[
+    ['cash','হাতে গোনা নগদ','debit'],['bank','ব্যাংকে জমা','debit'],
+    ['receivables','সদস্যদের ঋণের বাকি আসল','debit'],['other_assets','অন্যান্য সম্পদ','debit'],
+    ['borrowings','সমিতির নিজের ঋণের বাকি আসল','credit'],['savings','সদস্যদের সঞ্চয়ের দায়','credit'],
+    ['other_liabilities','অন্যান্য দায়','credit'],['equity','মূলধন ও সঞ্চিত তহবিল','credit']
+  ];
+  let values=new URLSearchParams({day:today}),error='',review='';
+  if (request.method==='POST') {
+    if (!isFormPost(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    values=await readForm(request);
+    if (!values) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    const day=reportDate(values.get('day'));
+    const amounts=accounts.map(([key])=>normalizedAmount(values.get(key),true));
+    if (!day || day>today || amounts.includes(null)) error='স্থিতির তারিখ ও প্রতিটি ঘরের অঙ্ক যাচাই করুন।';
+    else {
+      const totals={debit:0n,credit:0n};
+      accounts.forEach(([, ,side],i)=>{
+        const [whole,paisa='']=amounts[i].split('.');
+        totals[side]+=BigInt(whole)*100n+BigInt(paisa.padEnd(2,'0'));
+      });
+      const diff=totals.debit-totals.credit;
+      const number=new Intl.NumberFormat('bn-BD',{minimumFractionDigits:2,maximumFractionDigits:2});
+      const money=paisa=>'৳'+number.format(Number(paisa)/100);
+      review='<section class="closing-step"><h2>মিল যাচাই</h2><dl class="ledger-summary"><div><dt>মোট ডেবিট</dt><dd>'+money(totals.debit)+
+        '</dd></div><div><dt>মোট ক্রেডিট</dt><dd>'+money(totals.credit)+'</dd></div><div><dt>পার্থক্য</dt><dd>'+money(diff<0n?-diff:diff)+
+        '</dd></div></dl><p role="status">'+(!totals.debit&&!totals.credit?'সব অঙ্ক শূন্য। পুরোনো খাতার স্থিতি বসান।':
+        diff===0n?'ডেবিট ও ক্রেডিট মিলেছে। এবার সদস্যভিত্তিক খাতা ও ব্যাংকের বিবরণীর সঙ্গে মিলিয়ে দেখুন।':
+        (diff>0n?'ডেবিট বেশি।':'ক্রেডিট বেশি।')+' মূল খাতা থেকে পার্থক্যটি যাচাই করুন।')+'</p></section>';
+    }
+  }
+  return send(response,error?400:200,renderWorkspace('প্রারম্ভিক স্থিতি যাচাই','payables',access.role,
+    '<p>বিদ্যানিধিতে কাজ শুরুর আগের দিনের যাচাই করা স্থিতি লিখুন।</p>'+
+    (error?'<p role="alert">'+error+'</p>':'')+review+
+    '<form method="post" action="'+path+'"><label>স্থিতির তারিখ<input name="day" type="date" required max="'+today+'" value="'+escapeHtml(values.get('day')??'')+'"></label>'+
+    '<div class="closing-grid">'+['debit','credit'].map(side=>'<fieldset><legend>'+(side==='debit'?'সম্পদ · ডেবিট':'দায় ও মূলধন · ক্রেডিট')+'</legend>'+
+      accounts.filter(account=>account[2]===side).map(([key,label])=>'<label>'+label+' (৳)<input name="'+key+'" inputmode="decimal" required value="'+
+      escapeHtml(values.get(key)??'0')+'"></label>').join('')+'</fieldset>').join('')+'</div>'+
+    '<button>স্থিতি মিলিয়ে দেখুন</button></form><p>এই পর্দায় অঙ্ক মিলিয়ে দেখা যায়। খাতায় স্থিতি পোস্ট করার ধাপ এখনও চালু হয়নি।</p>'));
+}
+
 async function monthlyPayables(request,response,url) {
   const session=activeSession(request);
   if (!session) return redirect(response,'/login');
@@ -1805,7 +1855,7 @@ async function monthlyPayables(request,response,url) {
         (row.journal_id?'<a href="/print/voucher?id='+escapeHtml(row.journal_id)+'">ভাউচার দেখুন</a>':access.role==='admin'?
           '<form method="post" action="'+route+'?month='+month+'"><button name="payable" value="'+escapeHtml(row.id)+'">নগদ পরিশোধ পোস্ট করুন</button></form>':'পরিশোধ বাকি')+'</td></tr>').join('')+'</tbody></table></div>':'<p>এই মাসের কোনো কিস্তি যোগ হয়নি।</p>')+
     (report.count>200?'<p>প্রথম ২০০টি কিস্তি দেখানো হয়েছে। সারাংশে মাসের সব কিস্তি ধরা আছে।</p>':'')+
-    form+'<p class="muted">নগদে পরিশোধ হয়ে গেলে পোস্ট করুন। আসল অংশ দায় থেকে কমবে এবং সুদ বা খরচ আলাদা খাতে যাবে।</p>'));
+    form+(access.role==='admin'?'<p><a href="/reports/opening-balances">পুরোনো ঋণ ও নগদের প্রারম্ভিক স্থিতি যাচাই করুন</a></p>':'')+'<p class="muted">নগদে পরিশোধ হয়ে গেলে পোস্ট করুন। আসল অংশ দায় থেকে কমবে এবং সুদ বা খরচ আলাদা খাতে যাবে।</p>'));
 }
 
 function financialPeriod(mode, month, today) {
@@ -2761,6 +2811,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname === '/reports/term-deposits/schedule' && ['GET','POST'].includes(request.method)) return dpsSchedule(request,response,url);
     if (url.pathname === '/reports/term-deposits/policy' && ['GET','POST'].includes(request.method)) return termDepositPolicy(request,response,url);
     if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return termDepositRegister(request,response,url);
+    if (url.pathname === '/reports/opening-balances' && ['GET','POST'].includes(request.method)) return openingBalanceReview(request,response);
     if (url.pathname === '/reports/monthly-payables' && ['GET','POST'].includes(request.method)) return monthlyPayables(request,response,url);
     if (url.pathname === '/reports/closing' && request.method === 'GET') return closingOverview(request,response,url);
     if (url.pathname === '/reports/annual' && request.method === 'GET') return annualAudit(request,response,url);
