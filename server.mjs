@@ -1307,7 +1307,7 @@ async function memberCollection(request, response, url) {
   if (!member) return send(response, 404, render('<p>আপনার দায়িত্বে এই সদস্য পাওয়া যায়নি।</p>'));
   const records = JSON.parse(await query(
     "SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC), '[]'::json) FROM (" +
-    "SELECT c.id::text, c.amount_bdt::text AS amount, to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day, c.recorded_at " +
+    "SELECT c.id::text, c.amount_bdt::text AS amount, EXISTS (SELECT 1 FROM vidyanidhi.savings_receipt_postings p WHERE (p.society_id,p.collection_id)=(c.society_id,c.id)) AS savings_posted, to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day, c.recorded_at " +
     'FROM vidyanidhi.member_collections c JOIN vidyanidhi.member_assignments a ON a.society_id = c.society_id AND a.id = c.assignment_id ' +
     'WHERE a.member_id = ' + memberId + ' AND a.officer_id = ' + session.accountId + ' AND a.society_id = ' + singleSociety +
     ' ORDER BY c.recorded_at DESC LIMIT 12) r;'
@@ -1315,7 +1315,7 @@ async function memberCollection(request, response, url) {
   const receipt = url.searchParams.get('receipt');
   if (status === 200 && validRecordId(receipt)) {
     const saved = records.find(record => record.id === receipt);
-    if (saved) message = 'আদায় সংরক্ষণ হয়েছে। রসিদ নম্বর ' + escapeHtml(saved.id) + '।';
+    if (saved) message = (saved.savings_posted ? 'সঞ্চয়ে জমা হয়েছে।' : 'আদায় সংরক্ষণ হয়েছে।') + ' রসিদ নম্বর ' + escapeHtml(saved.id) + '।';
   }
   return send(response, status, collectionPage(JSON.parse(member), records,
     status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400, access.role));
