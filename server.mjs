@@ -1732,6 +1732,29 @@ async function dpsSchedule(request,response,url) {
 
 
 
+function openingPaisa(amount) {
+  const [whole,fraction='']=amount.split('.');
+  return BigInt(whole)*100n+BigInt(fraction.padEnd(2,'0'));
+}
+
+function openingMemberRows(input) {
+  const rows=[];
+  const seen=new Set();
+  for (const [index,line] of input.split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const [raw,loan,savings,...extra]=line.split('\t');
+    const member=raw.trim().normalize('NFC');
+    const principal=normalizedAmount(loan,true);
+    const deposits=normalizedAmount(savings,true);
+    if (!/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(member) || principal===null || deposits===null || extra.length || seen.has(member)) {
+      return {error:index+1};
+    }
+    seen.add(member);
+    rows.push({member,principal,deposits});
+  }
+  return {rows};
+}
+
 async function openingBalanceReview(request,response) {
   const session=activeSession(request);
   if (!session) return redirect(response,'/login');
@@ -1750,7 +1773,7 @@ async function openingBalanceReview(request,response) {
   let values=new URLSearchParams({day:today}),error='',review='';
   if (request.method==='POST') {
     if (!isFormPost(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
-    values=await readForm(request);
+    values=await readForm(request, 400000);
     if (!values) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     const day=reportDate(values.get('day'));
     const amounts=accounts.map(([key])=>normalizedAmount(values.get(key),true));
@@ -1758,17 +1781,37 @@ async function openingBalanceReview(request,response) {
     else {
       const totals={debit:0n,credit:0n};
       accounts.forEach(([, ,side],i)=>{
-        const [whole,paisa='']=amounts[i].split('.');
-        totals[side]+=BigInt(whole)*100n+BigInt(paisa.padEnd(2,'0'));
+        totals[side]+=openingPaisa(amounts[i]);
       });
       const diff=totals.debit-totals.credit;
       const number=new Intl.NumberFormat('bn-BD',{minimumFractionDigits:2,maximumFractionDigits:2});
       const money=paisa=>'৳'+number.format(Number(paisa)/100);
+      const parsed=openingMemberRows(values.get('member_rows')??'');
+      let memberReview='';
+      if (parsed.error) error='সদস্য তালিকার '+number.format(parsed.error)+' নম্বর সারিতে ভুল বা পুনরাবৃত্তি আছে।';
+      else if (parsed.rows.length>2000) error='একবারে সর্বোচ্চ ২,০০০ সদস্যের হিসাব মিলিয়ে দেখুন।';
+      else if (parsed.rows.length) {
+        const ids=parsed.rows.map(row=>row.member);
+        const unknown=JSON.parse(await query(
+          "SELECT coalesce(json_agg(x.member),'[]'::json) FROM json_array_elements_text("+sqlText(JSON.stringify(ids))+
+          '::json) x(member) WHERE NOT EXISTS (SELECT 1 FROM vidyanidhi.members m WHERE m.society_id='+singleSociety+' AND m.member_number=x.member);'
+        ));
+        const loan=parsed.rows.reduce((sum,row)=>sum+openingPaisa(row.principal),0n),savings=parsed.rows.reduce((sum,row)=>sum+openingPaisa(row.deposits),0n);
+        const compare=(name,key,total)=>{
+          const difference=total-openingPaisa(amounts[accounts.findIndex(row=>row[0]===key)]);
+          return '<div><dt>'+name+'</dt><dd>'+money(total)+'</dd><p>'+(difference===0n?'খাতার সঙ্গে মিলেছে':
+            'খাতার চেয়ে '+money(difference<0n?-difference:difference)+(difference<0n?' কম':' বেশি'))+'</p></div>';
+        };
+        memberReview='<h2>সদস্যভিত্তিক মিল · '+number.format(parsed.rows.length)+' জন</h2><dl class="ledger-summary">'+
+          compare('ঋণের বাকি আসল','receivables',loan)+compare('সদস্য সঞ্চয়','savings',savings)+'</dl>'+
+          (unknown.length?'<p role="alert">সদস্য নম্বর পাওয়া যায়নি · '+unknown.slice(0,20).map(escapeHtml).join(', ')+
+            (unknown.length>20?' · মোট '+number.format(unknown.length)+'টি':'')+'</p>':'<p>সব সদস্য নম্বর মিলেছে।</p>');
+      } else memberReview='<p>সদস্যভিত্তিক ঋণ ও সঞ্চয় মিলাতে নিচে সদস্য তালিকা দিন।</p>';
       review='<section class="closing-step"><h2>মিল যাচাই</h2><dl class="ledger-summary"><div><dt>মোট ডেবিট</dt><dd>'+money(totals.debit)+
         '</dd></div><div><dt>মোট ক্রেডিট</dt><dd>'+money(totals.credit)+'</dd></div><div><dt>পার্থক্য</dt><dd>'+money(diff<0n?-diff:diff)+
         '</dd></div></dl><p role="status">'+(!totals.debit&&!totals.credit?'সব অঙ্ক শূন্য। পুরোনো খাতার স্থিতি বসান।':
-        diff===0n?'ডেবিট ও ক্রেডিট মিলেছে। এবার সদস্যভিত্তিক খাতা ও ব্যাংকের বিবরণীর সঙ্গে মিলিয়ে দেখুন।':
-        (diff>0n?'ডেবিট বেশি।':'ক্রেডিট বেশি।')+' মূল খাতা থেকে পার্থক্যটি যাচাই করুন।')+'</p></section>';
+        diff===0n?'ডেবিট ও ক্রেডিট মিলেছে। ব্যাংকের স্থিতি ব্যাংক বিবরণীর সঙ্গে মিলিয়ে নিন।':
+        (diff>0n?'ডেবিট বেশি।':'ক্রেডিট বেশি।')+' মূল খাতা থেকে পার্থক্যটি যাচাই করুন।')+'</p>'+memberReview+'</section>';
     }
   }
   return send(response,error?400:200,renderWorkspace('প্রারম্ভিক স্থিতি যাচাই','payables',access.role,
@@ -1778,6 +1821,8 @@ async function openingBalanceReview(request,response) {
     '<div class="closing-grid">'+['debit','credit'].map(side=>'<fieldset><legend>'+(side==='debit'?'সম্পদ · ডেবিট':'দায় ও মূলধন · ক্রেডিট')+'</legend>'+
       accounts.filter(account=>account[2]===side).map(([key,label])=>'<label>'+label+' (৳)<input name="'+key+'" inputmode="decimal" required value="'+
       escapeHtml(values.get(key)??'0')+'"></label>').join('')+'</fieldset>').join('')+'</div>'+
+    '<label for="opening-member-rows">সদস্যভিত্তিক হিসাব (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে তিনটি কলাম দিন। সদস্য নম্বর, ঋণের বাকি আসল, মোট সঞ্চয়।</p>'+
+    '<textarea id="opening-member-rows" name="member_rows" rows="6">'+escapeHtml(values.get('member_rows')??'')+'</textarea>'+
     '<button>স্থিতি মিলিয়ে দেখুন</button></form><p>এই পর্দায় অঙ্ক মিলিয়ে দেখা যায়। খাতায় স্থিতি পোস্ট করার ধাপ এখনও চালু হয়নি।</p>'));
 }
 
