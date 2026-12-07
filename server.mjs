@@ -441,8 +441,8 @@ function passwordPage(error = '') {
     (error ? '<p role="alert">' + error + '</p>' : '') +
     '<form method="post" action="/password/change">' +
     '<label for="current">অস্থায়ী পাসওয়ার্ড</label><input id="current" name="current" type="password" autocomplete="current-password" maxlength="256" required>' +
-    '<label for="new">নতুন পাসওয়ার্ড</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="14" maxlength="256" required aria-describedby="password-rule">' +
-    '<p id="password-rule">অন্তত ১৪ অক্ষর দিন।</p>' +
+    '<label for="new">নতুন পাসওয়ার্ড</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="8" maxlength="256" required aria-describedby="password-rule">' +
+    '<p id="password-rule">অন্তত ৮ অক্ষর দিন।</p>' +
     '<label for="confirm">নতুন পাসওয়ার্ড আবার লিখুন</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" maxlength="256" required>' +
     '<button type="submit">পাসওয়ার্ড বদলান</button></form>');
 }
@@ -485,7 +485,7 @@ async function changeTemporaryPassword(request, response) {
     if (!fields) return send(response, 413, passwordPage('পাসওয়ার্ডটি অনেক বড়।'));
     const current = fields.get('current');
     const next = fields.get('new');
-    if (!current || Buffer.byteLength(current) > 256 || !next || [...next].length < 14 ||
+    if (!current || Buffer.byteLength(current) > 256 || !next || [...next].length < 8 ||
         Buffer.byteLength(next) > 256 || next !== fields.get('confirm') || next === current) {
       return send(response, 400, passwordPage('নতুন, আলাদা পাসওয়ার্ড দিন এবং একইভাবে আবার লিখুন।'));
     }
