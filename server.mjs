@@ -2070,7 +2070,22 @@ async function closingOverview(request,response,url) {
   const currentMonth=today.slice(0,7);
   const requested=url.searchParams.get('month') ?? currentMonth;
   if (!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(requested) || requested>currentMonth) return redirect(response,'/reports/closing');
-  const month=financialPeriod('month',requested,today),year=financialPeriod('year',requested,today);
+  const month=financialPeriod('month',requested,today),year=financialPeriod('year',requested,month.start);
+  const path='/reports/closing?month='+requested;
+  let error='';
+  if (request.method==='POST') {
+    if (access.role!=='admin' || !isFormPost(request)) return send(response,403,render('<p>শুধু অ্যাডমিন মাস বা অর্থবছর বন্ধ করতে পারবেন।</p>'));
+    const form=await readForm(request);
+    const period=form?.get('period');
+    if (!['month','year'].includes(period) || form?.get('reviewed')!=='yes') return send(response,400,render('<p>সমাপনীর হিসাব যাচাই করে নিশ্চিত করুন।</p>'));
+    try {
+      await query('SELECT vidyanidhi.close_account_period('+[singleSociety,session.accountId,sqlText(period),sqlText((period==='month'?month:year).start)].join(',')+');');
+      return redirect(response,path+'&closed='+period);
+    } catch (failure) {
+      if (!['23514','22023','42501'].includes(failure.databaseCode)) throw failure;
+      error='সমাপনী হয়নি। সময়কাল শেষ হয়েছে কি না, অপেক্ষমাণ রসিদ ও শেষ নগদ মিল যাচাই করুন। বছর বন্ধের আগে ১২ মাসের সমাপনী লাগবে।';
+    }
+  }
   const data=JSON.parse(await query(
     "SELECT json_build_object('today',count(*) FILTER (WHERE business_day=" + sqlText(today) + "::date)," +
     "'month',count(*) FILTER (WHERE business_day >= " + sqlText(month.start) + "::date AND business_day < " + sqlText(month.end) + "::date)," +
@@ -2082,14 +2097,25 @@ async function closingOverview(request,response,url) {
   const showDay=value=>date.format(new Date(value+'T00:00:00Z'));
   const panel=(title,metric,note,href,action)=>'<section class="closing-step"><h2>'+title+'</h2><strong>'+metric+
     '</strong><p>'+note+'</p><a href="'+href+'">'+action+' <span aria-hidden="true">→</span></a></section>';
-  return send(response,200,renderWorkspace('হিসাব সমাপনী','closing',access.role,
+  const periods=JSON.parse(await query(
+    "SELECT json_build_object('month',EXISTS(SELECT 1 FROM vidyanidhi.account_period_closings WHERE society_id="+singleSociety+
+    " AND period_kind='month' AND starts_on="+sqlText(month.start)+"::date),'year',EXISTS(SELECT 1 FROM vidyanidhi.account_period_closings WHERE society_id="+singleSociety+
+    " AND period_kind='year' AND starts_on="+sqlText(year.start)+"::date),'closed_months',(SELECT count(*) FROM vidyanidhi.account_period_closings WHERE society_id="+singleSociety+
+    " AND period_kind='month' AND starts_on >= "+sqlText(year.start)+"::date AND starts_on < "+sqlText(year.end)+"::date));"
+  ));
+  const finalize=(period,label,available)=>available && access.role==='admin' && !periods[period]?
+    '<details><summary>'+label+' চূড়ান্ত করুন</summary><form method="post" action="'+path+'"><label><input name="reviewed" value="yes" type="checkbox" required> হিসাব যাচাই করেছি</label>'+
+    '<button name="period" value="'+period+'">'+label+' বন্ধ করুন</button></form></details>':'';
+  return send(response,error?409:200,renderWorkspace('হিসাব সমাপনী','closing',access.role,
+    (error?'<p role="alert">'+error+'</p>':url.searchParams.has('closed')?'<p role="status">সমাপনী সংরক্ষিত হয়েছে।</p>':'')+
     '<form class="closing-filter" method="get" action="/reports/closing"><label for="closing-month">পর্যালোচনার মাস</label>'+
     '<input type="month" id="closing-month" name="month" value="'+requested+'" max="'+currentMonth+'" required><button>দেখুন</button></form>'+
     '<div class="closing-grid">'+
     panel('দৈনিক',data.today?'আজকের হিসাব বন্ধ':'আজকের হিসাব খোলা',data.latest?'সর্বশেষ সমাপনী '+showDay(data.latest):'হাতে গোনা নগদ ক্যাশবুকের সঙ্গে মেলান।','/reports/cashbook?day='+today,'ক্যাশবুক খুলুন')+
-    panel('মাসিক',number.format(data.month)+' দিন সমাপনী হয়েছে','নির্বাচিত মাসের দৈনিক সমাপনী পর্যালোচনা।','/reports/cashbook?day='+month.start,'মাসের ক্যাশবুক খুলুন')+
-    panel('বার্ষিক',number.format(data.year)+' দিন সমাপনী হয়েছে','অর্থবছর '+number.format(year.year-1).replace(/,/g,'')+'–'+number.format(year.year).replace(/,/g,''),'/reports/annual?year='+year.year,'বার্ষিক অডিট খুলুন')+
-    '</div><p><a href="/reports/monthly-payables?month='+requested+'">নির্বাচিত মাসের সমিতির দায় দেখুন</a></p><p class="desk-date">মাসিক ও বার্ষিক অংশে পর্যালোচনা দেখা যায়। হিসাব চূড়ান্তভাবে বন্ধ করার সুবিধা দৈনিক ক্যাশবুকে আছে।</p>'));
+    panel('মাসিক',periods.month?'মাস বন্ধ হয়েছে':number.format(data.month)+' দিন সমাপনী হয়েছে','নির্বাচিত মাসের দৈনিক সমাপনী পর্যালোচনা।','/reports/cashbook?day='+month.start,'মাসের ক্যাশবুক খুলুন')+
+    panel('বার্ষিক',periods.year?'অর্থবছর বন্ধ হয়েছে':number.format(periods.closed_months)+' / ১২ মাস বন্ধ','অর্থবছর '+number.format(year.year-1).replace(/,/g,'')+'–'+number.format(year.year).replace(/,/g,''),'/reports/annual?year='+year.year,'বার্ষিক অডিট খুলুন')+
+    '</div>'+finalize('month','মাস',month.end<=today)+finalize('year','অর্থবছর',year.end<=today&&periods.closed_months===12)+
+    '<p><a href="/reports/monthly-payables?month='+requested+'">নির্বাচিত মাসের সমিতির দায় দেখুন</a></p>'));
 }
 
 function cashbookPage(date, report, role, notice = '') {
@@ -3005,7 +3031,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return termDepositRegister(request,response,url);
     if (url.pathname === '/reports/opening-balances' && ['GET','POST'].includes(request.method)) return openingBalanceReview(request,response);
     if (url.pathname === '/reports/monthly-payables' && ['GET','POST'].includes(request.method)) return monthlyPayables(request,response,url);
-    if (url.pathname === '/reports/closing' && request.method === 'GET') return closingOverview(request,response,url);
+    if (url.pathname === '/reports/closing' && ['GET','POST'].includes(request.method)) return closingOverview(request,response,url);
     if (url.pathname === '/reports/annual' && request.method === 'GET') return annualAudit(request,response,url);
     if (url.pathname === '/reports/audit' && request.method === 'GET') {
       return await auditLog(request, response, url);
