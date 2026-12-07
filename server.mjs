@@ -184,11 +184,29 @@ function officeLinks(role) {
   });
 }
 
+const officeMenu = [
+  ['office'], ['members'], ['ঋণ', 'loans', 'loan-approval', 'arrears'],
+  ['reports'], ['deposits'], ['হিসাব ও রিপোর্ট', 'cashbook', 'annual'],
+  ['payables'], ['closing'], ['প্রশাসন', 'officers', 'calendar', 'audit'],
+];
+
+function workspaceMenu(role, active) {
+  const available = new Map(officeLinks(role).map(item => [item[0],item]));
+  const link = ([key,href,label]) => '<a href="' + href + '"' + (key === active ? ' aria-current="page"' : '') + '>' + label + '</a>';
+  return officeMenu.map(([label,...keys]) => {
+    if (!keys.length) return available.has(label) ? link(available.get(label)) : '';
+    const items = keys.map(key => available.get(key)).filter(Boolean);
+    if (!items.length) return '';
+    if (items.length === 1) return link(items[0]);
+    return '<details class="nav-group"' + (items.some(([key]) => key === active) ? ' open' : '') + '><summary>' + label +
+      '</summary><div>' + items.map(link).join('') + '</div></details>';
+  }).join('');
+}
+
 function renderWorkspace(title, active, role, content) {
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
-  const links = officeLinks(role).map(([key, href, label]) =>
-    '<a href="' + href + '"' + (active === key ? ' aria-current="page"' : '') + '>' + label + '</a>').join('');
+  const links = workspaceMenu(role, active);
   return `<!doctype html>
 <html lang="bn">
 <head>
@@ -228,6 +246,11 @@ function renderWorkspace(title, active, role, content) {
     .workspace { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 64rem); gap: clamp(1rem, 3vw, 2.5rem); width: min(100%, 85rem); margin: auto; padding: clamp(1rem, 3vw, 2.5rem); align-items: start; }
     .nav { display: grid; gap: .35rem; padding: .65rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--paper); }
     .nav a { display: block; padding: .65rem .75rem; border-radius: .45rem; color: var(--ink); text-decoration: none; }
+    .nav .nav-group { margin:0; padding:0; border:0; }
+    .nav-group summary { padding:.65rem .75rem; border-radius:.45rem; color:var(--ink); font-weight:650; }
+    .nav-group summary:hover,.nav-group[open] summary { background:var(--soft); }
+    .nav-group > div { margin:.25rem 0 .2rem .8rem; border-inline-start:1px solid var(--line); padding-inline-start:.3rem; }
+    .nav-group a { font-size:.93rem; }
     .nav a:hover, .nav a[aria-current="page"] { background: var(--soft); }
     .nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 3px 0 var(--primary); }
     main { min-inline-size: 0; }
