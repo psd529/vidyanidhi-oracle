@@ -2142,7 +2142,7 @@ async function openingBalanceReview(request,response) {
           'WITH actor AS MATERIALIZED (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
           " AND society_id="+singleSociety+" AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) "+
           'INSERT INTO vidyanidhi.opening_balance_drafts(society_id,saved_by,revision,payload) SELECT society_id,id,'+
-          sqlText(nextRevision)+','+sqlText(JSON.stringify(payload))+'::jsonb FROM actor WHERE '+(revision?
+          sqlText(nextRevision)+'::uuid,'+sqlText(JSON.stringify(payload))+'::jsonb FROM actor WHERE '+(revision?
             'EXISTS (SELECT 1 FROM vidyanidhi.opening_balance_drafts WHERE society_id=actor.society_id AND revision::text='+sqlText(revision)+')':'true')+
           ' ON CONFLICT (society_id) DO UPDATE SET saved_by=excluded.saved_by,revision=excluded.revision,payload=excluded.payload,saved_at=clock_timestamp() '+
           'WHERE vidyanidhi.opening_balance_drafts.revision::text='+sqlText(revision)+' RETURNING revision::text;'
