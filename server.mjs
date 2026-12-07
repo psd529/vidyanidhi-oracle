@@ -1785,6 +1785,8 @@ async function openingBalanceReview(request,response) {
     values=await readForm(request, 400000);
     if (!values) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     revision=values.get('revision')??'';
+  }
+  if (request.method==='POST' || revision) {
     const day=reportDate(values.get('day'));
     const amounts=accounts.map(([key])=>normalizedAmount(values.get(key),true));
     if (!day || day>today || amounts.includes(null)) error='স্থিতির তারিখ ও প্রতিটি ঘরের অঙ্ক যাচাই করুন।';
@@ -1798,6 +1800,7 @@ async function openingBalanceReview(request,response) {
       const money=paisa=>'৳'+number.format(Number(paisa)/100);
       const parsed=openingMemberRows(values.get('member_rows')??'');
       let memberReview='';
+      let memberMatches=openingPaisa(amounts[2])===0n && openingPaisa(amounts[5])===0n;
       if (parsed.error) error='সদস্য তালিকার '+number.format(parsed.error)+' নম্বর সারিতে ভুল বা পুনরাবৃত্তি আছে।';
       else if (parsed.rows.length>2000) error='একবারে সর্বোচ্চ ২,০০০ সদস্যের হিসাব মিলিয়ে দেখুন।';
       else if (parsed.rows.length) {
@@ -1807,6 +1810,7 @@ async function openingBalanceReview(request,response) {
           '::json) x(member) WHERE NOT EXISTS (SELECT 1 FROM vidyanidhi.members m WHERE m.society_id='+singleSociety+' AND m.member_number=x.member);'
         ));
         const loan=parsed.rows.reduce((sum,row)=>sum+openingPaisa(row.principal),0n),savings=parsed.rows.reduce((sum,row)=>sum+openingPaisa(row.deposits),0n);
+        memberMatches=!unknown.length && loan===openingPaisa(amounts[2]) && savings===openingPaisa(amounts[5]);
         const compare=(name,key,total)=>{
           const difference=total-openingPaisa(amounts[accounts.findIndex(row=>row[0]===key)]);
           return '<div><dt>'+name+'</dt><dd>'+money(total)+'</dd><p>'+(difference===0n?'খাতার সঙ্গে মিলেছে':
@@ -1817,7 +1821,7 @@ async function openingBalanceReview(request,response) {
           (unknown.length?'<p role="alert">সদস্য নম্বর পাওয়া যায়নি · '+unknown.slice(0,20).map(escapeHtml).join(', ')+
             (unknown.length>20?' · মোট '+number.format(unknown.length)+'টি':'')+'</p>':'<p>সব সদস্য নম্বর মিলেছে।</p>');
       } else memberReview='<p>সদস্যভিত্তিক ঋণ ও সঞ্চয় মিলাতে নিচে সদস্য তালিকা দিন।</p>';
-      if (values.get('action')==='save' && !error) {
+      if (request.method==='POST' && values.get('action')==='save' && !error) {
         if (revision && !/^[a-f0-9-]{36}$/.test(revision)) return send(response,400,render('<p>খসড়াটি আবার খুলুন।</p>'));
         const payload={day,member_rows:values.get('member_rows')??''};
         accounts.forEach(([key],index)=>{payload[key]=amounts[index]});
@@ -1834,7 +1838,8 @@ async function openingBalanceReview(request,response) {
         if (result) { revision=result; notice='খসড়া সংরক্ষিত হয়েছে।'; }
         else error='খসড়াটি ইতিমধ্যে বদলেছে অথবা অনুমতি বদলেছে। নতুন করে পর্দাটি খুলুন।';
       }
-      review='<section class="closing-step"><h2>মিল যাচাই</h2><dl class="ledger-summary"><div><dt>মোট ডেবিট</dt><dd>'+money(totals.debit)+
+      const consistent=!error && totals.debit>0n && diff===0n && memberMatches;
+      review='<section class="closing-step"><h2>মিল যাচাই</h2><p><strong>'+(consistent?'দেওয়া অঙ্ক ও সদস্যতালিকা মিলেছে':'যাচাইয়ের কাজ বাকি')+'</strong></p><dl class="ledger-summary"><div><dt>মোট ডেবিট</dt><dd>'+money(totals.debit)+
         '</dd></div><div><dt>মোট ক্রেডিট</dt><dd>'+money(totals.credit)+'</dd></div><div><dt>পার্থক্য</dt><dd>'+money(diff<0n?-diff:diff)+
         '</dd></div></dl><p role="status">'+(!totals.debit&&!totals.credit?'সব অঙ্ক শূন্য। পুরোনো খাতার স্থিতি বসান।':
         diff===0n?'ডেবিট ও ক্রেডিট মিলেছে। ব্যাংকের স্থিতি ব্যাংক বিবরণীর সঙ্গে মিলিয়ে নিন।':
