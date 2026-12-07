@@ -715,6 +715,21 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     createForm + (role === 'admin' ? '<p><a href="/members/import">পুরোনো সদস্যের নাম যোগ করুন</a></p>' : ''));
 }
 
+function legacyMemberImportRows(input) {
+  const rows=[];
+  const numbers=new Set();
+  for (const [index,line] of input.split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const cells=line.split('\t').map(value=>value.trim().normalize('NFC'));
+    const [number,name]=cells.length===1?['',cells[0]]:cells;
+    if (cells.length>2 || !name || name.length>100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) ||
+      (cells.length===2 && (!/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(number) || numbers.has(number)))) return {error:index+1};
+    if (number) numbers.add(number);
+    rows.push({number,name});
+  }
+  return {rows};
+}
+
 async function importMemberNames(request, response) {
   const session = activeSession(request);
   if (!session) return redirect(response, '/login');
@@ -725,9 +740,9 @@ async function importMemberNames(request, response) {
   const path = '/members/import';
   const page = (status, content) => send(response,status,renderWorkspace('পুরোনো সদস্যের নাম যোগ করুন','members',access.role,
     content + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>'));
-  const input = '<form method="post" action="' + path + '"><label for="legacy-names">প্রতি লাইনে একজনের পূর্ণ নাম</label>' +
-    '<textarea id="legacy-names" name="names" rows="8" maxlength="10200" required></textarea>' +
-    '<p>একবারে সর্বোচ্চ ১০০ জন। যোগ করার সময় নতুন সদস্য নম্বর তৈরি হবে।</p>' +
+  const input = '<form method="post" action="' + path + '"><label for="legacy-names">পুরোনো সদস্যের তালিকা</label>' +
+    '<textarea id="legacy-names" name="names" rows="8" maxlength="14000" required></textarea>' +
+    '<p>Excel থেকে সদস্য নম্বর ও পূর্ণ নামের দুটি কলাম পেস্ট করুন। শুধু নাম দিলে নতুন নম্বর তৈরি হবে। একবারে সর্বোচ্চ ১০০ জন।</p>' +
     '<button type="submit">তালিকা যাচাই করুন</button></form>';
   if (request.method === 'GET') return page(200,input);
   if (!isFormPost(request)) return page(403,'<p>অনুমোদন যাচাই করা যায়নি।</p>');
@@ -736,7 +751,7 @@ async function importMemberNames(request, response) {
   if (form.has('batch')) {
     const batch = session.memberImport;
     if (!batch || batch.key !== form.get('batch')) return page(409,'<p>তালিকাটি আবার যাচাই করুন।</p>' + input);
-    const rows = batch.names.map((name,index) => ({name,number:'OLD-' + batch.key + '-' + (index+1)}));
+    const rows = batch.rows.map((row,index) => ({name:row.name,number:row.number || 'OLD-' + batch.key + '-' + (index+1)}));
     const result = JSON.parse(await query([
       'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id=' +
       session.accountId + " AND role='admin' AND society_id=" + singleSociety + ' FOR SHARE),',
@@ -747,27 +762,34 @@ async function importMemberNames(request, response) {
       "SELECT json_build_object('allowed',EXISTS(SELECT 1 FROM actor),'count',(SELECT count(*) FROM inserted));",
     ].join(' ')));
     if (!result.allowed) return page(403,'<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>');
-    return page(200, result.count ? '<p role="status">' + result.count + ' জন সদস্য যোগ হয়েছে।</p>' :
-      '<p role="status">এই তালিকাটি আগেই যোগ হয়েছে।</p>');
+    const skipped=rows.length-result.count;
+    return page(200,'<p role="status">'+result.count+' জন সদস্য যোগ হয়েছে।'+
+      (skipped?' '+skipped+'টি সদস্য নম্বর আগে থেকেই ছিল।':'')+'</p>');
   }
-  const names = (form.get('names') ?? '').split(/\r?\n/).map(line => line.trim().normalize('NFC')).filter(Boolean);
-  if (!names.length || names.length > 100 || names.some(name => name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name))) {
-    return page(400,'<p role="alert">১ থেকে ১০০ জনের নাম দিন। প্রতিটি নাম সর্বোচ্চ ১০০ অক্ষর হতে পারবে।</p>' + input);
-  }
+  const parsed=legacyMemberImportRows(form.get('names')??'');
+  if (parsed.error) return page(400,'<p role="alert">'+parsed.error+' নম্বর সারিতে ভুল বা একই সদস্য নম্বর দ্বিতীয়বার আছে।</p>'+input);
+  const rows=parsed.rows;
+  if (!rows.length || rows.length>100) return page(400,'<p role="alert">একবারে ১ থেকে ১০০ জনের তথ্য দিন।</p>'+input);
+  const names=rows.map(row=>row.name);
   const key = randomBytes(10).toString('hex');
-  session.memberImport = {key,names};
+  session.memberImport = {key,rows};
   const matches = JSON.parse(await query([
     "SELECT coalesce(json_agg(DISTINCT m.full_name), '[]'::json) FROM vidyanidhi.members m",
     'JOIN vidyanidhi.staff_accounts a USING (society_id) WHERE a.id=' + session.accountId,
     "AND a.enabled AND NOT a.password_change_required AND a.role='admin' AND m.society_id=" + singleSociety,
     'AND m.full_name IN (SELECT jsonb_array_elements_text(' + sqlText(JSON.stringify(names)) + '::jsonb));',
   ].join(' ')));
+  const numbers=rows.filter(row=>row.number).map(row=>row.number);
+  const existingNumbers=new Set(numbers.length?JSON.parse(await query(
+    "SELECT coalesce(json_agg(m.member_number),'[]'::json) FROM vidyanidhi.members m WHERE m.society_id="+singleSociety+
+    ' AND m.member_number IN (SELECT jsonb_array_elements_text('+sqlText(JSON.stringify(numbers))+'::jsonb));'
+  )):[]);
   const seen = new Set();
   const existing = new Set(matches);
-  const list = names.map(name => {
-    const note = seen.has(name) ? ' · এই তালিকায় একই নাম আছে' : existing.has(name) ? ' · সদস্য তালিকায় একই নাম আছে' : '';
+  const list = rows.map(({name,number}) => {
+    const note = existingNumbers.has(number) ? ' · নম্বরটি আগে থেকেই আছে, এই সারি বাদ যাবে' : seen.has(name) ? ' · এই তালিকায় একই নাম আছে' : existing.has(name) ? ' · সদস্য তালিকায় একই নাম আছে' : '';
     seen.add(name);
-    return '<li>' + escapeHtml(name) + '<small>' + note + '</small></li>';
+    return '<li>' + (number ? '<bdi>'+escapeHtml(number)+'</bdi> · ' : '') + escapeHtml(name) + '<small>' + note + '</small></li>';
   }).join('');
   return page(200,'<p>' + names.length + 'টি নাম যাচাই করুন। একই নামের ব্যক্তি আলাদা সদস্য হতে পারেন।</p><ol>' + list +
     '</ol><form method="post" action="' + path + '"><input type="hidden" name="batch" value="' + key + '">' +
