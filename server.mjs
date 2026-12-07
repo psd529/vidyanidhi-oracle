@@ -838,7 +838,7 @@ async function memberProfile(request,response,url) {
   if (!savings) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const loan = await query([
     'SELECT row_to_json(r) FROM (SELECT d.application_id::text AS id,',
-    'round(d.principal_bdt+d.profit_bdt-p.paid,2)::text AS balance,',
+    'round(coalesce(d.legacy_principal_due,d.principal_bdt)+d.profit_bdt-p.paid,2)::text AS balance,',
     'round(greatest(due.past-p.paid,0),2)::text AS overdue,',
     'round(greatest(due.through_today-greatest(due.past,p.paid),0),2)::text AS today',
     'FROM vidyanidhi.disbursed_loans d CROSS JOIN LATERAL (SELECT coalesce(sum(amount_bdt),0) AS paid',
@@ -1964,11 +1964,10 @@ async function openingBalanceReview(request,response) {
     '<textarea id="opening-savings-rows" name="savings_rows" rows="6">'+escapeHtml(values.get('savings_rows')??'')+'</textarea>'+
     '<label for="opening-contract-rows">পুরোনো ঋণের মূল চুক্তি (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে চারটি কলাম দিন। সদস্য নম্বর, ঋণচুক্তি নম্বর, বিতরণের তারিখ (YYYY-MM-DD) ও মূল ঋণের অঙ্ক।</p>'+
     '<textarea id="opening-contract-rows" name="contract_rows" rows="6">'+escapeHtml(values.get('contract_rows')??'')+'</textarea>'+
-    '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>সঞ্চয় থাকলে প্রতিটি সদস্যের হিসাব আলাদা করে মিলিয়ে দিন। চলমান ঋণের স্থিতির জন্য আলাদা আমদানি প্রয়োজন।</p>'+
-    (request.method==='GET' && revision && !error && Number(values.get('receivables'))===0 &&
-      !values.get('loan_rows')?.trim() && !values.get('contract_rows')?.trim() ?
+    '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>ঋণ ও সঞ্চয়ের স্থিতি থাকলে সদস্যভিত্তিক তালিকা ও মূল খাতার সঙ্গে মিলিয়ে দিন।</p>'+
+    (request.method==='GET' && revision && !error ?
       '<form method="post" action="'+path+'"><input type="hidden" name="revision" value="'+escapeHtml(revision)+'">'+
-      '<p>সংরক্ষিত অফিস স্থিতি একবারই মূল খাতায় পোস্ট করা যাবে।</p><label><input type="checkbox" required> মূল খাতার সঙ্গে স্থিতি মিলিয়েছি</label>'+
+      '<p>সংরক্ষিত স্থিতি একবারই মূল খাতায় পোস্ট করা যাবে।</p><label><input type="checkbox" required> মূল খাতার সঙ্গে স্থিতি মিলিয়েছি</label>'+
       '<button name="action" value="post">প্রারম্ভিক স্থিতি পোস্ট করুন</button></form>':'')+
     (request.method==='POST'&&notice?'<p><a href="'+path+'">সংরক্ষিত খসড়া খুলুন</a></p>':'')));
 }
@@ -2358,7 +2357,7 @@ async function loanPaymentPanel(session, id, today) {
     'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id))',
     'ORDER BY c.id LIMIT 20), splits AS (SELECT p.id,p.amount_bdt,CASE WHEN p.amount_bdt>=n.required THEN n.required ELSE 0 END AS loan',
     'FROM pending p CROSS JOIN next_due n)',
-    "SELECT json_build_object('paid', p.repayment::text, 'balance', (d.principal_bdt+d.profit_bdt-p.repayment)::text,",
+    "SELECT json_build_object('paid', p.repayment::text, 'balance', (coalesce(d.legacy_principal_due,d.principal_bdt)+d.profit_bdt-p.repayment)::text,",
     "'fund', (d.emergency_fund_bdt-p.fund)::text,",
     "'next_due', (SELECT json_build_object('day',due_on::text,'required',round(required,2)::text) FROM next_due),",
     "'accounts',(SELECT coalesce(json_agg(json_build_object('id',s.id::text,'label',s.label) ORDER BY s.label,s.id), '[]'::json)",
@@ -2511,7 +2510,7 @@ async function loanRoutes(request, response, url) {
 
   if (access.role !== 'manager') return send(response, 403, render('<p>শুধু ম্যানেজার আবেদন পর্যালোচনা করবেন।</p>'));
   const result = await query(
-    'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,l.decision,l.decision_note,d.journal_id::text,d.disbursed_on::text,vidyanidhi.requires_second_loan_approval(l.requested_bdt) AS needs_second,' +
+    'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,l.decision,l.decision_note,d.journal_id::text,d.disbursed_on::text,d.legacy_opening_on::text,vidyanidhi.requires_second_loan_approval(l.requested_bdt) AS needs_second,' +
     '(a2.application_id IS NOT NULL) AS second_approved ' +
     'FROM vidyanidhi.loan_applications l JOIN vidyanidhi.members m ON (m.society_id,m.id)=(l.society_id,l.member_id) ' +
     'LEFT JOIN vidyanidhi.disbursed_loans d ON (d.society_id,d.application_id)=(l.society_id,l.id) ' +
@@ -2553,7 +2552,7 @@ async function loanRoutes(request, response, url) {
       '<th scope="col">জমা</th><th scope="col">বাকি</th><th scope="col">অবস্থা</th></tr></thead><tbody>' +
       schedule + '</tbody></table></div>', '/loans/review?id=' + id);
   }
-  const disbursement = item.journal_id ? '<p>বিতরণ হয়েছে · ' + escapeHtml(item.disbursed_on) +
+  const disbursement = item.journal_id ? '<p>' + (item.legacy_opening_on ? 'পুরোনো ঋণের বিতরণের তারিখ · ' : 'বিতরণ হয়েছে · ') + escapeHtml(item.disbursed_on) +
     ' · <a href="/print/voucher?id=' + escapeHtml(item.journal_id) + '">ভাউচার</a> · <a href="/loans/review?id=' +
     id + '&amp;view=schedule">সংরক্ষিত কিস্তি</a></p>' : item.decision === 'approved' ?
     (item.needs_second && !item.second_approved ? '<p>অ্যাডমিনের দ্বিতীয় অনুমোদন বাকি।</p>' :
