@@ -1337,8 +1337,8 @@ async function savingsDetails(session, memberId, journalId, statement = false) {
     'AND a.officer_id = actor.id AND a.released_at IS NULL)))',
     '), accounts AS (',
     'SELECT s.id::text, s.label, s.daily_target_bdt::text AS target, s.closed_at IS NOT NULL AS closed,',
-    "round(coalesce(sum(l.amount_bdt),0),2)::text AS deposited,",
-    "round(coalesce(sum(l.amount_bdt),0)-coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w",
+    "round(s.opening_bdt+coalesce(sum(l.amount_bdt),0),2)::text AS deposited,",
+    "round(s.opening_bdt+coalesce(sum(l.amount_bdt),0)-coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w",
     "WHERE (w.society_id,w.account_id)=(s.society_id,s.id)),0),2)::text AS balance,",
     "round(coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w",
     "WHERE (w.society_id,w.account_id)=(s.society_id,s.id)),0),2)::text AS withdrawn",
@@ -1931,12 +1931,11 @@ async function openingBalanceReview(request,response) {
     '<textarea id="opening-loan-rows" name="loan_rows" rows="6">'+escapeHtml(values.get('loan_rows')??'')+'</textarea>'+
     '<label for="opening-savings-rows">পুরোনো সঞ্চয় হিসাব (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে চারটি কলাম দিন। সদস্য নম্বর, হিসাব নম্বর, হিসাবের নাম ও স্থিতি।</p>'+
     '<textarea id="opening-savings-rows" name="savings_rows" rows="6">'+escapeHtml(values.get('savings_rows')??'')+'</textarea>'+
-    '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>সদস্যের ঋণ ও সঞ্চয়ের স্থিতি থাকলে সদস্যভিত্তিক আমদানি প্রয়োজন।</p>'+
-    (request.method==='GET' && revision && !error && !values.get('member_rows')?.trim() &&
-      Number(values.get('receivables'))===0 && Number(values.get('savings'))===0 ?
+    '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>সঞ্চয় থাকলে প্রতিটি সদস্যের হিসাব আলাদা করে মিলিয়ে দিন। চলমান ঋণের স্থিতির জন্য আলাদা আমদানি প্রয়োজন।</p>'+
+    (request.method==='GET' && revision && !error && Number(values.get('receivables'))===0 ?
       '<form method="post" action="'+path+'"><input type="hidden" name="revision" value="'+escapeHtml(revision)+'">'+
       '<p>সংরক্ষিত অফিস স্থিতি একবারই মূল খাতায় পোস্ট করা যাবে।</p><label><input type="checkbox" required> মূল খাতার সঙ্গে স্থিতি মিলিয়েছি</label>'+
-      '<button name="action" value="post">অফিস স্থিতি পোস্ট করুন</button></form>':'')+
+      '<button name="action" value="post">প্রারম্ভিক স্থিতি পোস্ট করুন</button></form>':'')+
     (request.method==='POST'&&notice?'<p><a href="'+path+'">সংরক্ষিত খসড়া খুলুন</a></p>':'')));
 }
 
