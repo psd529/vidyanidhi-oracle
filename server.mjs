@@ -821,6 +821,18 @@ async function memberProfile(request,response,url) {
     const [type,encoded] = photo.split('|');
     return send(response,200,Buffer.from(encoded,'base64'),type);
   }
+  if (url.pathname === '/members/contact') {
+    if (access.role !== 'admin' || !isFormPost(request)) return send(response,403,render('<p>যোগাযোগের তথ্য বদলাতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
+    const fields=await readForm(request);
+    if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    const mobile=normalizeMemberMobile(fields.get('mobile'));
+    const nominee=normalizeMemberMobile(fields.get('nominee_mobile'));
+    if (!mobile || !nominee) return send(response,400,render('<p>সদস্য ও নমিনির সঠিক মোবাইল নম্বর দিন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
+    const changed=await query('UPDATE vidyanidhi.members SET mobile='+sqlText(mobile)+',nominee_mobile='+sqlText(nominee)+
+      ' WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+" AND a.role='admin' FOR SHARE OF a) RETURNING id;");
+    if (!changed) return send(response,404,render('<p>সদস্য পাওয়া যায়নি অথবা অনুমতি বদলেছে।</p>'));
+    return redirect(response,path+'&contact_saved=1');
+  }
   if (request.method === 'POST') {
     if (access.role !== 'admin' || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
     const boundary = /^multipart\/form-data; boundary=([A-Za-z0-9'()+_,.\/:=?-]{1,70})$/.exec(request.headers['content-type'] ?? '')?.[1];
@@ -851,7 +863,7 @@ async function memberProfile(request,response,url) {
       scope + " AND a.role='admin') RETURNING id;");
     return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.photo_bytes IS NOT NULL AS photo," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.photo_bytes IS NOT NULL AS photo," +
     "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
@@ -883,6 +895,15 @@ async function memberProfile(request,response,url) {
     '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
+  const contact = access.role === 'credit_officer' ? '' :
+    '<section class="profile-panel"><h3>যোগাযোগ</h3>'+
+    (url.searchParams.get('contact_saved')==='1' ? '<p role="status">মোবাইল নম্বর সংরক্ষিত হয়েছে।</p>' : '')+
+    '<dl><dt>সদস্যের নিজের মোবাইল</dt><dd>'+escapeHtml(member.mobile??'তথ্য বাকি')+'</dd>'+
+    '<dt>নমিনির মোবাইল</dt><dd>'+escapeHtml(member.nominee_mobile??'তথ্য বাকি')+'</dd></dl>'+
+    (access.role==='admin'?'<details><summary>মোবাইল নম্বর পূরণ বা বদলান</summary><form method="post" action="/members/contact?id='+id+'">'+
+      '<label>সদস্যের নিজের সচল মোবাইল<input type="tel" inputmode="tel" name="mobile" maxlength="20" value="'+escapeHtml(member.mobile??'')+'" required></label>'+
+      '<label>নমিনির মোবাইল<input type="tel" inputmode="tel" name="nominee_mobile" maxlength="20" value="'+escapeHtml(member.nominee_mobile??'')+'" required></label>'+
+      '<button>মোবাইল নম্বর সংরক্ষণ করুন</button></form></details>':'')+'</section>';
   const accounts = savings.accounts.map(item => '<li>' + escapeHtml(item.label) + ' · ' +
     escapeHtml(moneyLabel(item.balance)) + '</li>').join('');
   const metrics = [['মোট সঞ্চয়',moneyLabel(savings.savings_total)]];
@@ -915,7 +936,7 @@ async function memberProfile(request,response,url) {
     '<div class="profile-grid"><section class="profile-panel"><h3>সঞ্চয় হিসাব</h3>' +
     (accounts ? '<ul>' + accounts + '</ul>' : '<p>সঞ্চয় হিসাব নেই।</p>') +
     '</section><section class="profile-panel"><h3>চলমান ঋণ</h3>' + loanSummary + '</section></div>' +
-    activity + '</div>'));
+    activity + contact + '</div>'));
 }
 
 function normalizeMemberMobile(value) {
@@ -3094,7 +3115,8 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     }
     const url = new URL(request.url, 'http://localhost');
     if ((url.pathname === '/members/profile' && ['GET','POST'].includes(request.method)) ||
-        (url.pathname === '/members/photo' && request.method === 'GET')) return memberProfile(request,response,url);
+        (url.pathname === '/members/photo' && request.method === 'GET') ||
+        (url.pathname === '/members/contact' && request.method === 'POST')) return memberProfile(request,response,url);
     if (url.pathname === '/members/import' && ['GET','POST'].includes(request.method)) {
       return await importMemberNames(request, response);
     }
