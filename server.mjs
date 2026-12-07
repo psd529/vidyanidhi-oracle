@@ -1770,11 +1770,21 @@ async function openingBalanceReview(request,response) {
     ['borrowings','সমিতির নিজের ঋণের বাকি আসল','credit'],['savings','সদস্যদের সঞ্চয়ের দায়','credit'],
     ['other_liabilities','অন্যান্য দায়','credit'],['equity','মূলধন ও সঞ্চিত তহবিল','credit']
   ];
-  let values=new URLSearchParams({day:today}),error='',review='';
+  let values=new URLSearchParams({day:today}),error='',review='',notice='',revision='';
+  if (request.method==='GET') {
+    const draft=await query('SELECT row_to_json(d)::text FROM (SELECT revision::text,payload FROM vidyanidhi.opening_balance_drafts WHERE society_id='+singleSociety+') d;');
+    if (draft) {
+      const saved=JSON.parse(draft);
+      values=new URLSearchParams(saved.payload);
+      revision=saved.revision;
+      notice='সংরক্ষিত খসড়া খোলা হয়েছে।';
+    }
+  }
   if (request.method==='POST') {
     if (!isFormPost(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
     values=await readForm(request, 400000);
     if (!values) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    revision=values.get('revision')??'';
     const day=reportDate(values.get('day'));
     const amounts=accounts.map(([key])=>normalizedAmount(values.get(key),true));
     if (!day || day>today || amounts.includes(null)) error='স্থিতির তারিখ ও প্রতিটি ঘরের অঙ্ক যাচাই করুন।';
@@ -1807,6 +1817,23 @@ async function openingBalanceReview(request,response) {
           (unknown.length?'<p role="alert">সদস্য নম্বর পাওয়া যায়নি · '+unknown.slice(0,20).map(escapeHtml).join(', ')+
             (unknown.length>20?' · মোট '+number.format(unknown.length)+'টি':'')+'</p>':'<p>সব সদস্য নম্বর মিলেছে।</p>');
       } else memberReview='<p>সদস্যভিত্তিক ঋণ ও সঞ্চয় মিলাতে নিচে সদস্য তালিকা দিন।</p>';
+      if (values.get('action')==='save' && !error) {
+        if (revision && !/^[a-f0-9-]{36}$/.test(revision)) return send(response,400,render('<p>খসড়াটি আবার খুলুন।</p>'));
+        const payload={day,member_rows:values.get('member_rows')??''};
+        accounts.forEach(([key],index)=>{payload[key]=amounts[index]});
+        const nextRevision=randomUUID();
+        const result=await query(
+          'WITH actor AS MATERIALIZED (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+          " AND society_id="+singleSociety+" AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) "+
+          'INSERT INTO vidyanidhi.opening_balance_drafts(society_id,saved_by,revision,payload) SELECT society_id,id,'+
+          sqlText(nextRevision)+','+sqlText(JSON.stringify(payload))+'::jsonb FROM actor WHERE '+(revision?
+            'EXISTS (SELECT 1 FROM vidyanidhi.opening_balance_drafts WHERE society_id=actor.society_id AND revision::text='+sqlText(revision)+')':'true')+
+          ' ON CONFLICT (society_id) DO UPDATE SET saved_by=excluded.saved_by,revision=excluded.revision,payload=excluded.payload,saved_at=clock_timestamp() '+
+          'WHERE vidyanidhi.opening_balance_drafts.revision::text='+sqlText(revision)+' RETURNING revision::text;'
+        );
+        if (result) { revision=result; notice='খসড়া সংরক্ষিত হয়েছে।'; }
+        else error='খসড়াটি ইতিমধ্যে বদলেছে অথবা অনুমতি বদলেছে। নতুন করে পর্দাটি খুলুন।';
+      }
       review='<section class="closing-step"><h2>মিল যাচাই</h2><dl class="ledger-summary"><div><dt>মোট ডেবিট</dt><dd>'+money(totals.debit)+
         '</dd></div><div><dt>মোট ক্রেডিট</dt><dd>'+money(totals.credit)+'</dd></div><div><dt>পার্থক্য</dt><dd>'+money(diff<0n?-diff:diff)+
         '</dd></div></dl><p role="status">'+(!totals.debit&&!totals.credit?'সব অঙ্ক শূন্য। পুরোনো খাতার স্থিতি বসান।':
@@ -1816,14 +1843,14 @@ async function openingBalanceReview(request,response) {
   }
   return send(response,error?400:200,renderWorkspace('প্রারম্ভিক স্থিতি যাচাই','payables',access.role,
     '<p>বিদ্যানিধিতে কাজ শুরুর আগের দিনের যাচাই করা স্থিতি লিখুন।</p>'+
-    (error?'<p role="alert">'+error+'</p>':'')+review+
-    '<form method="post" action="'+path+'"><label>স্থিতির তারিখ<input name="day" type="date" required max="'+today+'" value="'+escapeHtml(values.get('day')??'')+'"></label>'+
+    (error?'<p role="alert">'+error+'</p>':'')+(notice?'<p role="status">'+notice+'</p>':'')+review+
+    '<form method="post" action="'+path+'"><input type="hidden" name="revision" value="'+escapeHtml(revision)+'"><label>স্থিতির তারিখ<input name="day" type="date" required max="'+today+'" value="'+escapeHtml(values.get('day')??'')+'"></label>'+
     '<div class="closing-grid">'+['debit','credit'].map(side=>'<fieldset><legend>'+(side==='debit'?'সম্পদ · ডেবিট':'দায় ও মূলধন · ক্রেডিট')+'</legend>'+
       accounts.filter(account=>account[2]===side).map(([key,label])=>'<label>'+label+' (৳)<input name="'+key+'" inputmode="decimal" required value="'+
       escapeHtml(values.get(key)??'0')+'"></label>').join('')+'</fieldset>').join('')+'</div>'+
     '<label for="opening-member-rows">সদস্যভিত্তিক হিসাব (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে তিনটি কলাম দিন। সদস্য নম্বর, ঋণের বাকি আসল, মোট সঞ্চয়।</p>'+
     '<textarea id="opening-member-rows" name="member_rows" rows="6">'+escapeHtml(values.get('member_rows')??'')+'</textarea>'+
-    '<button>স্থিতি মিলিয়ে দেখুন</button></form><p>এই পর্দায় অঙ্ক মিলিয়ে দেখা যায়। খাতায় স্থিতি পোস্ট করার ধাপ এখনও চালু হয়নি।</p>'));
+    '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>এই পর্দায় অঙ্ক মিলিয়ে দেখা যায়। খাতায় স্থিতি পোস্ট করার ধাপ এখনও চালু হয়নি।</p>'));
 }
 
 async function monthlyPayables(request,response,url) {
