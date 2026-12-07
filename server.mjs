@@ -1860,7 +1860,7 @@ async function termDepositSettlement(request,response,url) {
     " ELSE t.contract_amount*(SELECT count(*) FROM vidyanidhi.dps_installment_postings q WHERE (q.society_id,q.contract_id)=(t.society_id,t.id)) END AS principal,"+
     " CASE WHEN t.kind='fdr' THEN f.journal_id IS NOT NULL ELSE "+
     "(SELECT count(*) FROM vidyanidhi.dps_installment_postings q WHERE (q.society_id,q.contract_id)=(t.society_id,t.id))=p.term_months END AS funded,"+
-    " p.id IS NOT NULL AS current_contract, s.journal_id::text,s.profit::text,s.reference AS verified_reference "+
+    " p.id IS NOT NULL AS current_contract,p.early_mode,p.early_note,s.journal_id::text,s.profit::text,s.reference AS verified_reference "+
     'FROM vidyanidhi.term_deposit_contracts t JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) '+
     'LEFT JOIN vidyanidhi.term_deposit_policies p ON (p.society_id,p.kind,p.id)=(t.society_id,t.kind,t.policy_id) '+
     'LEFT JOIN vidyanidhi.fdr_deposit_postings f ON (f.society_id,f.contract_id)=(t.society_id,t.id) '+
@@ -1869,14 +1869,22 @@ async function termDepositSettlement(request,response,url) {
   );
   if (!result) return send(response,404,render('<p>চুক্তি পাওয়া যায়নি।</p>'));
   const row=JSON.parse(result);
-  const ready=row.current_contract && row.funded && row.matures_on<=localReportDate.format(new Date());
+  const early=row.matures_on>localReportDate.format(new Date());
+  const principalOnly=early && row.early_mode==='principal_only';
+  const ready=row.current_contract && (early ? row.early_mode!=='blocked' && Number(row.principal)>0 : row.funded);
+  const statusText=!row.current_contract?'পুরোনো চুক্তিতে আগে স্থিতি আমদানি করুন।':
+    early && row.early_mode==='blocked'?'চুক্তির নিয়ম অনুযায়ী আগাম নিষ্পত্তি করা যাবে না।':
+    !ready?(early?'আগাম নিষ্পত্তির জন্য খাতায় অন্তত একটি জমা থাকতে হবে।':'নিষ্পত্তির আগে সম্পূর্ণ মূল জমা খাতায় যোগ করুন।'):
+    principalOnly?'আগাম নিষ্পত্তিতে খাতায় জমা মূল টাকা ফেরত যাবে।':
+    early?'চুক্তির নথিভুক্ত শর্ত মিলিয়ে অনুমোদিত লাভ লিখুন।':'মেয়াদ ও মূল জমা যাচাই হয়েছে। অনুমোদিত নথির লাভ ব্যবহার করুন।';
   const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const form=ready && access.role==='admin' && !row.journal_id?
-    '<form method="post" action="'+route+'"><label>নথিতে যাচাই করা লাভ (৳)<input name="profit" inputmode="decimal" required></label>'+
+    '<form method="post" action="'+route+'">'+(principalOnly?'<input type="hidden" name="profit" value="0">':
+    '<label>নথিতে যাচাই করা লাভ (৳)<input name="profit" inputmode="decimal" required></label>')+
     '<label>নিষ্পত্তির অনুমোদন বা নথি নম্বর<input name="reference" maxlength="120" required></label>'+
     '<label><input name="reviewed" value="yes" type="checkbox" required> নগদ পরিশোধ ও লাভের অঙ্ক যাচাই করেছি</label>'+
     '<button>নগদ নিষ্পত্তি পোস্ট করুন</button></form>':'';
-  return send(response,error?409:200,renderWorkspace('মেয়াদপূর্তির নিষ্পত্তি','deposits',access.role,
+  return send(response,error?409:200,renderWorkspace('মেয়াদি সঞ্চয়ের নিষ্পত্তি','deposits',access.role,
     '<p><a href="/reports/term-deposits?kind='+row.kind+'">চুক্তির তালিকায় ফিরুন</a></p><h2>'+escapeHtml(row.full_name)+'</h2><p>'+
     escapeHtml(row.member_number)+' · '+escapeHtml(row.reference)+'</p>'+
     '<dl class="ledger-summary"><div><dt>খাতায় জমা মূল টাকা</dt><dd>৳'+number.format(row.principal)+'</dd></div><div><dt>মেয়াদপূর্তি</dt><dd>'+
@@ -1884,8 +1892,7 @@ async function termDepositSettlement(request,response,url) {
     (error?'<p role="alert">'+error+'</p>':'')+
     (row.journal_id?'<p role="status">নিষ্পত্তি হয়েছে · লাভ ৳'+number.format(row.profit)+' · নথি '+escapeHtml(row.verified_reference)+
        ' · <a href="/print/voucher?id='+escapeHtml(row.journal_id)+'">ভাউচার দেখুন</a></p>':
-       ready?'<p>মেয়াদ ও মূল জমা যাচাই হয়েছে। অনুমোদিত নথির লাভ ব্যবহার করুন।</p>':
-       '<p>নিষ্পত্তির জন্য মেয়াদ পূর্ণ হওয়া ও সম্পূর্ণ মূল জমা খাতায় থাকা প্রয়োজন। পুরোনো চুক্তিতে আগে স্থিতি আমদানি করতে হবে।</p>')+form));
+       '<p>'+statusText+'</p>'+(early && row.early_mode==='manual'?'<p>'+escapeHtml(row.early_note)+'</p>':''))+form));
 }
 
 async function dpsSchedule(request,response,url) {
@@ -1912,11 +1919,12 @@ async function dpsSchedule(request,response,url) {
     }
   }
   const data=await query(
-    'SELECT row_to_json(r) FROM (SELECT t.reference,m.full_name,m.member_number,t.opened_on,t.matures_on,t.contract_amount::text AS amount,p.term_months,' +
+    'SELECT row_to_json(r) FROM (SELECT t.reference,m.full_name,m.member_number,t.opened_on,t.matures_on,t.contract_amount::text AS amount,p.term_months,s.journal_id IS NOT NULL AS settled,' +
     "(t.contract_amount * p.term_months)::text AS total, (SELECT json_agg(json_build_object('number',n,'due',(t.opened_on+make_interval(months=>n))::date,'journal',pay.journal_id::text) ORDER BY n) " +
     'FROM generate_series(1,p.term_months) AS due(n) LEFT JOIN vidyanidhi.dps_installment_postings pay ON (pay.society_id,pay.contract_id,pay.installment_number)=(t.society_id,t.id,n)) AS installments FROM vidyanidhi.term_deposit_contracts t ' +
     'JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) ' +
     'LEFT JOIN vidyanidhi.term_deposit_policies p ON (p.society_id,p.kind,p.id)=(t.society_id,t.kind,t.policy_id) ' +
+    'LEFT JOIN vidyanidhi.term_deposit_settlements s ON (s.society_id,s.contract_id)=(t.society_id,t.id) ' +
     "WHERE t.kind='dps' AND t.society_id="+singleSociety+' AND t.id='+id+') r;'
   );
   if (!data) return send(response,404,render('<p>ডিপিএস চুক্তি পাওয়া যায়নি।</p>'));
@@ -1934,7 +1942,7 @@ async function dpsSchedule(request,response,url) {
     (contract.total?'<div><dt>পরিকল্পিত মোট জমা</dt><dd>৳'+n.format(contract.total)+'</dd></div>':'')+'</dl>'+
     (contract.installments?'<p>প্রথম কিস্তি শুরুর এক মাস পর। প্রতিটি পূর্ণ নগদ কিস্তি আলাদাভাবে খাতায় যোগ করা যায়।</p><div class="table-scroll"><table><thead><tr><th>কিস্তি</th><th>নির্ধারিত তারিখ</th><th>অঙ্ক</th><th>খাতার অবস্থা</th></tr></thead><tbody>'+
       contract.installments.map(row=>'<tr><td>'+n.format(row.number)+'</td><td>'+day(row.due)+'</td><td>'+amount+'</td><td>'+
-        (row.journal?'<a href="/print/voucher?id='+escapeHtml(row.journal)+'">ভাউচার দেখুন</a>':access.role==='admin'?
+        (row.journal?'<a href="/print/voucher?id='+escapeHtml(row.journal)+'">ভাউচার দেখুন</a>':contract.settled?'চুক্তি নিষ্পত্তি হয়েছে':access.role==='admin'?
           '<form method="post" action="'+action+'"><button name="installment" value="'+row.number+'">'+amount+' নগদ জমা পোস্ট করুন</button></form>':'জমা পোস্ট হয়নি')+'</td></tr>').join('')+
       '</tbody></table></div>':'<p>পুরোনো চুক্তিটির কিস্তির সময়সূচি তুলতে মূল চুক্তির কিস্তির তালিকা প্রয়োজন।</p>')));
 }
