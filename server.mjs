@@ -1775,6 +1775,25 @@ function openingLoanSchedule(input, members) {
   return {lineCount,mismatches};
 }
 
+function openingSavingsAccounts(input, members) {
+  const expected=new Map(members.map(row=>[row.member,openingPaisa(row.deposits)]));
+  const seen=new Set(),actual=new Map();
+  for (const [index,line] of input.split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const [raw,rawAccount,rawLabel,balance,...extra]=line.split('\t');
+    const member=raw.trim().normalize('NFC');
+    const account=(rawAccount??'').trim().normalize('NFC');
+    const label=(rawLabel??'').trim().normalize('NFC');
+    const amount=normalizedAmount(balance,true);
+    const key=JSON.stringify([member,account]);
+    if (extra.length || !expected.has(member) || !account || account.length>60 || !label || label.length>80 ||
+        amount===null || seen.has(key)) return {error:index+1};
+    seen.add(key);
+    actual.set(member,(actual.get(member)??0n)+openingPaisa(amount));
+  }
+  return {count:seen.size,mismatches:[...expected].filter(([member,total])=>(actual.get(member)??0n)!==total).map(([member])=>member)};
+}
+
 async function openingBalanceReview(request,response) {
   const session=activeSession(request);
   if (!session) return redirect(response,'/login');
@@ -1832,6 +1851,7 @@ async function openingBalanceReview(request,response) {
       let memberReview='';
       let loanScheduleMatches=false;
       let scheduleReview='';
+      let savingsReview='', savingsMatch=false;
       let memberMatches=openingPaisa(amounts[2])===0n && openingPaisa(amounts[5])===0n;
       if (parsed.error) error='সদস্য তালিকার '+number.format(parsed.error)+' নম্বর সারিতে ভুল বা পুনরাবৃত্তি আছে।';
       else if (parsed.rows.length>2000) error='একবারে সর্বোচ্চ ২,০০০ সদস্যের হিসাব মিলিয়ে দেখুন।';
@@ -1863,9 +1883,19 @@ async function openingBalanceReview(request,response) {
               '<p role="alert">এই সদস্যদের বাকি কিস্তির আসল মিলছে না বা তালিকা দেওয়া হয়নি · '+schedule.mismatches.slice(0,20).map(escapeHtml).join(', ')+'</p>');
         }
       }
+      if (!error) {
+        const savings=openingSavingsAccounts(values.get('savings_rows')??'',parsed.rows);
+        if (savings.error) error='সঞ্চয় হিসাবের তালিকায় '+number.format(savings.error)+' নম্বর সারি ভুল বা পুনরাবৃত্ত।';
+        else {
+          savingsMatch=savings.mismatches.length===0;
+          savingsReview='<h2>পুরোনো সঞ্চয় হিসাব</h2><p>'+number.format(savings.count)+'টি হিসাবের তথ্য পাওয়া গেছে।</p>'+
+            (savingsMatch?'<p>হিসাবগুলোর স্থিতি সদস্যতালিকার সঙ্গে মিলেছে।</p>':
+              '<p role="alert">এই সদস্যদের সঞ্চয়ের স্থিতি মিলছে না বা হিসাব দেওয়া হয়নি · '+savings.mismatches.slice(0,20).map(escapeHtml).join(', ')+'</p>');
+        }
+      }
       if (request.method==='POST' && values.get('action')==='save' && !error) {
         if (revision && !/^[a-f0-9-]{36}$/.test(revision)) return send(response,400,render('<p>খসড়াটি আবার খুলুন।</p>'));
-        const payload={day,member_rows:values.get('member_rows')??'',loan_rows:values.get('loan_rows')??''};
+        const payload={day,member_rows:values.get('member_rows')??'',loan_rows:values.get('loan_rows')??'',savings_rows:values.get('savings_rows')??''};
         accounts.forEach(([key],index)=>{payload[key]=amounts[index]});
         const nextRevision=randomUUID();
         const result=await query(
@@ -1880,12 +1910,12 @@ async function openingBalanceReview(request,response) {
         if (result) { revision=result; notice='খসড়া সংরক্ষিত হয়েছে।'; }
         else error='খসড়াটি ইতিমধ্যে বদলেছে অথবা অনুমতি বদলেছে। নতুন করে পর্দাটি খুলুন।';
       }
-      const consistent=!error && totals.debit>0n && diff===0n && memberMatches && loanScheduleMatches;
+      const consistent=!error && totals.debit>0n && diff===0n && memberMatches && loanScheduleMatches && savingsMatch;
       review='<section class="closing-step"><h2>মিল যাচাই</h2><p><strong>'+(consistent?'দেওয়া অঙ্ক ও সদস্যতালিকা মিলেছে':'যাচাইয়ের কাজ বাকি')+'</strong></p><dl class="ledger-summary"><div><dt>মোট ডেবিট</dt><dd>'+money(totals.debit)+
         '</dd></div><div><dt>মোট ক্রেডিট</dt><dd>'+money(totals.credit)+'</dd></div><div><dt>পার্থক্য</dt><dd>'+money(diff<0n?-diff:diff)+
         '</dd></div></dl><p role="status">'+(!totals.debit&&!totals.credit?'সব অঙ্ক শূন্য। পুরোনো খাতার স্থিতি বসান।':
         diff===0n?'ডেবিট ও ক্রেডিট মিলেছে। ব্যাংকের স্থিতি ব্যাংক বিবরণীর সঙ্গে মিলিয়ে নিন।':
-        (diff>0n?'ডেবিট বেশি।':'ক্রেডিট বেশি।')+' মূল খাতা থেকে পার্থক্যটি যাচাই করুন।')+'</p>'+memberReview+scheduleReview+'</section>';
+        (diff>0n?'ডেবিট বেশি।':'ক্রেডিট বেশি।')+' মূল খাতা থেকে পার্থক্যটি যাচাই করুন।')+'</p>'+memberReview+scheduleReview+savingsReview+'</section>';
     }
   }
   return send(response,error?400:200,renderWorkspace('প্রারম্ভিক স্থিতি যাচাই','payables',access.role,
@@ -1899,6 +1929,8 @@ async function openingBalanceReview(request,response) {
     '<textarea id="opening-member-rows" name="member_rows" rows="6">'+escapeHtml(values.get('member_rows')??'')+'</textarea>'+
     '<label for="opening-loan-rows">পুরোনো ঋণের বাকি কিস্তি (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে পাঁচটি কলাম দিন। সদস্য নম্বর, নির্ধারিত তারিখ (YYYY-MM-DD), কিস্তি নম্বর, বাকি আসল ও বাকি লাভ।</p>'+
     '<textarea id="opening-loan-rows" name="loan_rows" rows="6">'+escapeHtml(values.get('loan_rows')??'')+'</textarea>'+
+    '<label for="opening-savings-rows">পুরোনো সঞ্চয় হিসাব (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে চারটি কলাম দিন। সদস্য নম্বর, হিসাব নম্বর, হিসাবের নাম ও স্থিতি।</p>'+
+    '<textarea id="opening-savings-rows" name="savings_rows" rows="6">'+escapeHtml(values.get('savings_rows')??'')+'</textarea>'+
     '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>সদস্যের ঋণ ও সঞ্চয়ের স্থিতি থাকলে সদস্যভিত্তিক আমদানি প্রয়োজন।</p>'+
     (request.method==='GET' && revision && !error && !values.get('member_rows')?.trim() &&
       Number(values.get('receivables'))===0 && Number(values.get('savings'))===0 ?
