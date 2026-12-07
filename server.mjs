@@ -65,7 +65,7 @@ const watermarkStyle = '.print-watermark{display:none}@media print{.print-waterm
   'inset:0;margin:auto;width:65mm;height:65mm;opacity:.09;pointer-events:none;z-index:1}}';
 const motto = 'শ্রীশ্রী গুরু-গৌরাঙ্গ জয়তঃ';
 
-const societyName = 'বিদ্যানিধি ঋণদান ও সমবায় সমিতি লিমিটেড';
+const societyName = 'বিদ্যানিধি সঞ্চয় ও ঋণদান সমবায় সমিতি লিমিটেড';
 
 function renderAuth(content) {
   return `<!doctype html>
