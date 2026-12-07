@@ -377,6 +377,7 @@ function officeDashboard(role, date, summary) {
   const tasks = [['খাতায় যোগের অপেক্ষায় রসিদ', summary.pending, '/reports/daily']];
   if (role === 'manager') tasks.push(['পর্যালোচনার অপেক্ষায় ঋণ', summary.loans, '/loans']);
   const actions = [['সদস্য খুঁজুন', '/members'], ['দৈনিক রিপোর্ট', '/reports/daily']];
+  if (role === 'manager') actions.push(['আমার বরাদ্দকৃত সদস্য', '/members?mine=1']);
   if (!officer) actions.push(['হিসাব সমাপনী', '/reports/closing']);
   return renderWorkspace('অফিস ডেস্ক', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time></p>' +
@@ -692,7 +693,7 @@ function sqlText(value) {
   return "convert_from(decode('" + Buffer.from(value).toString('base64') + "','base64'),'UTF8')";
 }
 
-function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin') {
+function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false) {
   const list = rows.slice(0, 50).map(row => '<li><bdi class="member-meta">' + escapeHtml(row.member_number) + '</bdi> <strong>' +
     '<a href="/members/profile?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.full_name) + '</a></strong>' +
     (canAssign ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') +
@@ -704,14 +705,17 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" inputmode="tel" maxlength="20" required>' +
     '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" inputmode="tel" maxlength="20" required>' +
     '<button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
-  return renderWorkspace(canCollect ? 'আমার সদস্য' : 'সদস্য তালিকা', 'members', role,
+  const filters = role === 'manager' ? '<p><a class="profile-link" href="'+(mine?'/members':'/members?mine=1')+'">'+
+    (mine?'সব সদস্য দেখুন':'আমার বরাদ্দকৃত সদস্য দেখুন')+'</a></p>' : '';
+  const pageLink = value => escapeHtml(new URLSearchParams({q:term,page:String(value),...(mine?{mine:'1'}:{})}));
+  return renderWorkspace(mine?'আমার বরাদ্দকৃত সদস্য':canCollect?'আমার সদস্য':'সদস্য তালিকা','members',role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
-    '<form action="/members" method="get"><label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>' +
+    filters + '<form action="/members" method="get">'+(mine?'<input type="hidden" name="mine" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>' +
     '<input id="member-search" name="q" value="' + escapeHtml(term) + '" maxlength="100">' +
     '<button type="submit">খুঁজুন</button></form>' +
     (list ? '<ul class="items">' + list + '</ul>' : '<p>কোনো সদস্য পাওয়া যায়নি।</p>') +
-    (page > 1 ? '<p><a href="/members?' + escapeHtml(new URLSearchParams({ q: term, page: String(page - 1) })) + '">আগের পৃষ্ঠা</a></p>' : '') +
-    (rows.length > 50 ? '<p><a href="/members?' + escapeHtml(new URLSearchParams({ q: term, page: String(page + 1) })) + '">পরের পৃষ্ঠা</a></p>' : '') +
+    (page > 1 ? '<p><a href="/members?' + pageLink(page-1) + '">আগের পৃষ্ঠা</a></p>' : '') +
+    (rows.length > 50 ? '<p><a href="/members?' + pageLink(page+1) + '">পরের পৃষ্ঠা</a></p>' : '') +
     createForm + (role === 'admin' ? '<p><a href="/members/import">পুরোনো সদস্যের নাম যোগ করুন</a></p>' : ''));
 }
 
@@ -985,6 +989,7 @@ async function members(request, response, url) {
 
   const term = (url.searchParams.get('q') ?? '').replace(/\u0000/g, '').trim().slice(0, 100);
   const termSql = sqlText(term);
+  const mine = access.role==='manager' && url.searchParams.get('mine')==='1';
   const rawPage = url.searchParams.get('page') ?? '1';
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
   const rows = JSON.parse(await query(
@@ -996,10 +1001,11 @@ async function members(request, response, url) {
     " AND (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND EXISTS (" +
     'SELECT 1 FROM vidyanidhi.member_assignments AS a WHERE a.society_id = m.society_id ' +
     'AND a.member_id = m.id AND a.officer_id = actor.id AND a.released_at IS NULL))) ' +
+     (mine ? 'AND EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id,own.officer_id)=(m.society_id,m.id,actor.id) AND own.released_at IS NULL) ' : '') +
     'AND (strpos(lower(m.full_name), lower(' + termSql + ')) > 0 OR strpos(lower(m.member_number), lower(' + termSql + ')) > 0) ' +
     'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
   ));
-  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.role === 'credit_officer', access.role, access.canAssign));
+  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.role === 'credit_officer', access.role, access.canAssign && !mine, mine));
 }
 
 
