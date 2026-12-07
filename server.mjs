@@ -852,6 +852,9 @@ async function memberProfile(request,response,url) {
     '(SELECT 1 FROM vidyanidhi.member_assignments x WHERE (x.society_id,x.member_id)=(m.society_id,m.id)',
     'AND x.officer_id=a.id AND x.released_at IS NULL)))',
   ].join(' ');
+  const managedMember = '((NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments active WHERE (active.society_id,active.member_id)=(m.society_id,m.id) AND active.released_at IS NULL) AND m.registered_by=a.id) OR ' +
+    'EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id)=(m.society_id,m.id) AND own.officer_id=a.id AND own.released_at IS NULL))';
+  const editPolicy = " AND (a.role='admin' OR (a.role='manager' AND a.can_register_members AND " + managedMember + '))';
   if (url.pathname === '/members/photo') {
     const photo = await query("SELECT m.photo_type,encode(m.photo_bytes,'base64') " + scope + ' AND m.photo_bytes IS NOT NULL;');
     if (!photo) return send(response,404,'');
@@ -859,18 +862,18 @@ async function memberProfile(request,response,url) {
     return send(response,200,Buffer.from(encoded,'base64'),type);
   }
   if (url.pathname === '/members/identity') {
-    if (access.role !== 'admin' || !isFormPost(request)) return send(response,403,render('<p>নিবন্ধনের তথ্য বদলাতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
+    if (!access.canRegister || !isFormPost(request)) return send(response,403,render('<p>নিবন্ধনের তথ্য বদলাতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
     const fields=await readForm(request);
     if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     const entry=memberRegistrationDetails(fields);
     if (!entry) return send(response,400,render('<p>জন্মতারিখ, যোগদানের তারিখ ও দুইটি ঠিকানা যাচাই করুন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
     const result=await query('UPDATE vidyanidhi.members SET (birth_on,joined_on,current_address,permanent_address)=('+
-      entry.map(sqlText).join(',')+') WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+" AND a.role='admin' FOR SHARE OF a) RETURNING id;");
+      entry.map(sqlText).join(',')+') WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
     if (!result) return send(response,404,render('<p>সদস্য পাওয়া যায়নি অথবা অনুমতি বদলেছে।</p>'));
     return redirect(response,path+'&identity_saved=1');
   }
   if (url.pathname === '/members/contact') {
-    if (access.role !== 'admin' || !isFormPost(request)) return send(response,403,render('<p>যোগাযোগের তথ্য বদলাতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
+    if (!access.canRegister || !isFormPost(request)) return send(response,403,render('<p>যোগাযোগের তথ্য বদলাতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
     const fields=await readForm(request);
     if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     const mobile=normalizeMemberMobile(fields.get('mobile'));
@@ -880,12 +883,12 @@ async function memberProfile(request,response,url) {
     if (!nomineeName || !relationship) return send(response,400,render('<p>নমিনির পূর্ণ নাম ও সম্পর্ক দিন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
     if (!mobile || !nominee) return send(response,400,render('<p>সদস্য ও নমিনির সঠিক মোবাইল নম্বর দিন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
     const changed=await query('UPDATE vidyanidhi.members SET mobile='+sqlText(mobile)+',nominee_mobile='+sqlText(nominee)+',nominee_name='+sqlText(nomineeName)+',nominee_relationship='+sqlText(relationship)+
-      ' WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+" AND a.role='admin' FOR SHARE OF a) RETURNING id;");
+      ' WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
     if (!changed) return send(response,404,render('<p>সদস্য পাওয়া যায়নি অথবা অনুমতি বদলেছে।</p>'));
     return redirect(response,path+'&contact_saved=1');
   }
   if (request.method === 'POST') {
-    if (access.role !== 'admin' || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
+    if (!access.canRegister || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
     const boundary = /^multipart\/form-data; boundary=([A-Za-z0-9'()+_,.\/:=?-]{1,70})$/.exec(request.headers['content-type'] ?? '')?.[1];
     if (!boundary) return send(response,400,render('<p>ছবির ফাইল বাছুন।</p>'));
     const chunks = [];
@@ -911,14 +914,15 @@ async function memberProfile(request,response,url) {
     }
     const result = await query("UPDATE vidyanidhi.members SET photo_type='" + type + "',photo_bytes=decode('" +
       photo.toString('base64') + "','base64') WHERE (society_id,id) IN (SELECT m.society_id,m.id " +
-      scope + " AND a.role='admin') RETURNING id;");
+      scope + editPolicy + ' FOR SHARE OF a) RETURNING id;');
     return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.photo_bytes IS NOT NULL AS photo," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," +
     "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const member = JSON.parse(row);
+  const canEdit=access.role==='admin' || (access.canRegister && member.can_manage_member);
   const savings = await savingsDetails(session,id,'NULL',true);
   if (!savings) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const loan = await query([
@@ -942,7 +946,7 @@ async function memberProfile(request,response,url) {
     '<p>চলমান ঋণ নেই।</p>';
   const photo = member.photo ? '<img class="member-photo" src="' + photoPath + '" alt="সদস্যের ছবি" width="96" height="96">' :
     '<span class="member-photo" aria-hidden="true">' + escapeHtml(new Intl.Segmenter('bn').segment(member.full_name)[Symbol.iterator]().next().value?.segment ?? '') + '</span>';
-  const form = access.role === 'admin' ? '<details><summary>' + (member.photo ? 'ছবি বদলান' : 'ছবি যোগ করুন') +
+  const form = canEdit ? '<details><summary>' + (member.photo ? 'ছবি বদলান' : 'ছবি যোগ করুন') +
     '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
@@ -953,13 +957,13 @@ async function memberProfile(request,response,url) {
     '<dt>বর্তমান ঠিকানা</dt><dd>'+escapeHtml(member.current_address??'তথ্য বাকি')+'</dd>'+
     '<dt>স্থায়ী ঠিকানা</dt><dd>'+escapeHtml(member.permanent_address??'তথ্য বাকি')+'</dd></dl>'+
     (url.searchParams.get('identity_saved')==='1'?'<p role="status">নিবন্ধনের তথ্য সংরক্ষিত হয়েছে।</p>':'')+
-    (access.role==='admin'?'<details><summary>তারিখ ও ঠিকানা বদলান</summary><form method="post" action="/members/identity?id='+id+'">'+
+    (canEdit?'<details><summary>তারিখ ও ঠিকানা বদলান</summary><form method="post" action="/members/identity?id='+id+'">'+
       '<label>জন্মতারিখ<input name="birth_on" type="date" value="'+escapeHtml(member.birth_on??'')+'" required></label>'+
       '<label>যোগদানের তারিখ<input name="joined_on" type="date" value="'+escapeHtml(member.joined_on??'')+'" required></label>'+
       '<label>বর্তমান ঠিকানা<input name="current_address" value="'+escapeHtml(member.current_address??'')+'" maxlength="180" required></label>'+
       '<label>স্থায়ী ঠিকানা<input name="permanent_address" value="'+escapeHtml(member.permanent_address??'')+'" maxlength="180" required></label>'+
       '<button>তারিখ ও ঠিকানা সংরক্ষণ করুন</button></form></details>':'')+'</section>';
-  const registered=url.searchParams.get('created')==='1' && !member.photo && access.role==='admin'?
+  const registered=url.searchParams.get('created')==='1' && !member.photo && canEdit?
     '<p role="status">সদস্য নিবন্ধিত হয়েছে। এখন সদস্যের ছবি যোগ করুন।</p>':'';
   const contact = access.role === 'credit_officer' ? '' :
     '<section class="profile-panel"><h3>যোগাযোগ</h3>'+
@@ -968,7 +972,7 @@ async function memberProfile(request,response,url) {
     '<dt>নমিনির নাম</dt><dd>'+escapeHtml(member.nominee_name??'তথ্য বাকি')+'</dd>'+
     '<dt>নমিনির সম্পর্ক</dt><dd>'+escapeHtml(member.nominee_relationship??'তথ্য বাকি')+'</dd>'+
     '<dt>নমিনির মোবাইল</dt><dd>'+escapeHtml(member.nominee_mobile??'তথ্য বাকি')+'</dd></dl>'+
-    (access.role==='admin'?'<details><summary>যোগাযোগ ও নমিনির তথ্য বদলান</summary><form method="post" action="/members/contact?id='+id+'">'+
+    (canEdit?'<details><summary>যোগাযোগ ও নমিনির তথ্য বদলান</summary><form method="post" action="/members/contact?id='+id+'">'+
       '<label>সদস্যের নিজের সচল মোবাইল<input type="tel" inputmode="tel" name="mobile" maxlength="20" value="'+escapeHtml(member.mobile??'')+'" required></label>'+
       '<label>নমিনির পূর্ণ নাম<input name="nominee_name" maxlength="100" value="'+escapeHtml(member.nominee_name??'')+'" required></label>'+
       '<label>সদস্যের সঙ্গে নমিনির সম্পর্ক<input name="nominee_relationship" maxlength="60" value="'+escapeHtml(member.nominee_relationship??'')+'" required></label>'+
@@ -1053,8 +1057,8 @@ async function createMember(request, response, session, access) {
   const result = await query(
     'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id = ' +
     session.accountId + " AND (role = 'admin' OR (role = 'manager' AND can_register_members)) AND society_id = " + singleSociety + ' FOR SHARE), ' +
-    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address) ' +
-    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship,...registration].map(sqlText).join(', ') + ' FROM actor ' +
+    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by) ' +
+    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship,...registration].map(sqlText).join(', ') + ', ' + session.accountId + ' FROM actor ' +
     'ON CONFLICT (society_id, member_number) DO NOTHING RETURNING id) ' +
     "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN (SELECT id::text FROM created) " +
     "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
