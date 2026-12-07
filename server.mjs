@@ -729,6 +729,10 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form action="/members" method="post">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
+    '<label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" required>' +
+    '<label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+localReportDate.format(new Date())+'" required>' +
+    '<label for="member-address">বর্তমান ঠিকানা</label><input id="member-address" name="current_address" maxlength="180" required>' +
+    '<label for="member-permanent">স্থায়ী ঠিকানা</label><input id="member-permanent" name="permanent_address" maxlength="180" required>' +
     '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" inputmode="tel" maxlength="20" required>' +
     '<label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" required>' +
     '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" required>' +
@@ -899,7 +903,7 @@ async function memberProfile(request,response,url) {
       scope + " AND a.role='admin') RETURNING id;");
     return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.photo_bytes IS NOT NULL AS photo," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.photo_bytes IS NOT NULL AS photo," +
     "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
@@ -931,6 +935,14 @@ async function memberProfile(request,response,url) {
     '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
+  const dateLabel=new Intl.DateTimeFormat('bn-BD',{dateStyle:'medium',timeZone:'Asia/Dhaka'});
+  const memberDate=value=>value?dateLabel.format(new Date(value+'T00:00:00Z')):'তথ্য বাকি';
+  const identity = access.role==='credit_officer'?'':'<section class="profile-panel"><h3>নিবন্ধনের তথ্য</h3><dl>'+
+    '<dt>জন্মতারিখ</dt><dd>'+memberDate(member.birth_on)+'</dd><dt>যোগদানের তারিখ</dt><dd>'+memberDate(member.joined_on)+'</dd>'+
+    '<dt>বর্তমান ঠিকানা</dt><dd>'+escapeHtml(member.current_address??'তথ্য বাকি')+'</dd>'+
+    '<dt>স্থায়ী ঠিকানা</dt><dd>'+escapeHtml(member.permanent_address??'তথ্য বাকি')+'</dd></dl></section>';
+  const registered=url.searchParams.get('created')==='1' && !member.photo && access.role==='admin'?
+    '<p role="status">সদস্য নিবন্ধিত হয়েছে। এখন সদস্যের ছবি যোগ করুন।</p>':'';
   const contact = access.role === 'credit_officer' ? '' :
     '<section class="profile-panel"><h3>যোগাযোগ</h3>'+
     (url.searchParams.get('contact_saved')==='1' ? '<p role="status">যোগাযোগ ও নমিনির তথ্য সংরক্ষিত হয়েছে।</p>' : '')+
@@ -968,7 +980,7 @@ async function memberProfile(request,response,url) {
     (receipts ? '<ul>' + receipts + '</ul>' : '<p>দেখানোর মতো রসিদ নেই।</p>') + '</section>' +
     (withdrawals ? '<section class="profile-panel"><h3>সাম্প্রতিক সঞ্চয় উত্তোলন</h3><ul>' + withdrawals + '</ul></section>' : '') + '</div>';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
-    '<div class="member-profile"><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
+    registered + '<div class="member-profile"><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
     '</h2><p>সদস্য নম্বর ' + escapeHtml(member.member_number) + '</p><p>দায়িত্বপ্রাপ্ত অফিসার ' +
     escapeHtml(member.officer ?? 'বণ্টন হয়নি') + '</p></div></div>' + form + links +
     '<dl class="profile-metrics">' + metrics.map(([label,value]) => '<div><dt>' + escapeHtml(label) + '</dt><dd>' +
@@ -976,7 +988,7 @@ async function memberProfile(request,response,url) {
     '<div class="profile-grid"><section class="profile-panel"><h3>সঞ্চয় হিসাব</h3>' +
     (accounts ? '<ul>' + accounts + '</ul>' : '<p>সঞ্চয় হিসাব নেই।</p>') +
     '</section><section class="profile-panel"><h3>চলমান ঋণ</h3>' + loanSummary + '</section></div>' +
-    activity + contact + '</div>'));
+    activity + identity + contact + '</div>'));
 }
 
 function normalizeMemberMobile(value) {
@@ -1001,6 +1013,13 @@ async function createMember(request, response, session, access) {
       !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(number)) {
     return send(response, 400, memberPage([], '', true, 'সঠিক সদস্য নম্বর ও পূর্ণ নাম দিন।', 1, false, access.role));
   }
+  const birth=reportDate(fields.get('birth_on'));
+  const joined=reportDate(fields.get('joined_on'));
+  const address=memberContactText(fields.get('current_address'),180);
+  const permanent=memberContactText(fields.get('permanent_address'),180);
+  if (!birth || !joined || birth>=joined || joined>localReportDate.format(new Date()) || !address || !permanent) {
+    return send(response,400,memberPage([], '', true, 'জন্মতারিখ, যোগদানের তারিখ ও দুইটি ঠিকানা যাচাই করুন।', 1, false, access.role));
+  }
   const mobile = normalizeMemberMobile(fields.get('mobile'));
   const nomineeMobile = normalizeMemberMobile(fields.get('nominee_mobile'));
   const nomineeName=memberContactText(fields.get('nominee_name'),100);
@@ -1012,15 +1031,16 @@ async function createMember(request, response, session, access) {
   const result = await query(
     'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id = ' +
     session.accountId + " AND (role = 'admin' OR (role = 'manager' AND can_register_members)) AND society_id = " + singleSociety + ' FOR SHARE), ' +
-    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship) ' +
-    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).join(', ') + ' FROM actor ' +
+    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address) ' +
+    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship,birth,joined,address,permanent].map(sqlText).join(', ') + ' FROM actor ' +
     'ON CONFLICT (society_id, member_number) DO NOTHING RETURNING id) ' +
-    "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN 'created' " +
+    "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN (SELECT id::text FROM created) " +
     "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
   );
   if (result === 'forbidden') return send(response, 403, render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
   if (result === 'duplicate') return send(response, 409, memberPage([], '', true, 'এই সদস্য নম্বরটি ব্যবহৃত হয়েছে।', 1, false, access.role));
-  return redirect(response, '/members?q=' + encodeURIComponent(number));
+  if (!validRecordId(result)) throw new Error('Member creation did not return an ID');
+  return redirect(response, '/members/profile?id=' + result + '&created=1');
 }
 
 async function members(request, response, url) {
