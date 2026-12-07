@@ -1785,6 +1785,16 @@ async function openingBalanceReview(request,response) {
     values=await readForm(request, 400000);
     if (!values) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     revision=values.get('revision')??'';
+    if (values.get('action')==='post') {
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(revision)) return send(response,400,render('<p>সংরক্ষিত খসড়াটি আবার খুলুন।</p>'));
+      try {
+        const journal=await query('SELECT vidyanidhi.post_office_opening('+singleSociety+','+session.accountId+','+sqlText(revision)+'::uuid);');
+        return redirect(response,'/print/voucher?id='+journal);
+      } catch (failure) {
+        if (!['23514','22023','42501'].includes(failure.databaseCode)) throw failure;
+        return send(response,409,renderWorkspace('স্থিতি পোস্ট করা যায়নি','payables','admin','<p>খসড়ার অঙ্ক, সদস্য স্থিতি ও বিদ্যমান খাতা যাচাই করুন।</p><p><a href="'+path+'">খসড়ায় ফিরুন</a></p>'));
+      }
+    }
   }
   if (request.method==='POST' || revision) {
     const day=reportDate(values.get('day'));
@@ -1855,7 +1865,13 @@ async function openingBalanceReview(request,response) {
       escapeHtml(values.get(key)??'0')+'"></label>').join('')+'</fieldset>').join('')+'</div>'+
     '<label for="opening-member-rows">সদস্যভিত্তিক হিসাব (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে তিনটি কলাম দিন। সদস্য নম্বর, ঋণের বাকি আসল, মোট সঞ্চয়।</p>'+
     '<textarea id="opening-member-rows" name="member_rows" rows="6">'+escapeHtml(values.get('member_rows')??'')+'</textarea>'+
-    '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>এই পর্দায় অঙ্ক মিলিয়ে দেখা যায়। খাতায় স্থিতি পোস্ট করার ধাপ এখনও চালু হয়নি।</p>'));
+    '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>সদস্যের ঋণ ও সঞ্চয়ের স্থিতি থাকলে সদস্যভিত্তিক আমদানি প্রয়োজন।</p>'+
+    (request.method==='GET' && revision && !error && !values.get('member_rows')?.trim() &&
+      Number(values.get('receivables'))===0 && Number(values.get('savings'))===0 ?
+      '<form method="post" action="'+path+'"><input type="hidden" name="revision" value="'+escapeHtml(revision)+'">'+
+      '<p>সংরক্ষিত অফিস স্থিতি একবারই মূল খাতায় পোস্ট করা যাবে।</p><label><input type="checkbox" required> মূল খাতার সঙ্গে স্থিতি মিলিয়েছি</label>'+
+      '<button name="action" value="post">অফিস স্থিতি পোস্ট করুন</button></form>':'')+
+    (request.method==='POST'&&notice?'<p><a href="'+path+'">সংরক্ষিত খসড়া খুলুন</a></p>':'')));
 }
 
 async function monthlyPayables(request,response,url) {
