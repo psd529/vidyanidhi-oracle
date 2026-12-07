@@ -271,6 +271,10 @@ function renderWorkspace(title, active, role, content) {
     ul li + li { margin-block-start: .45rem; }
     .items { list-style: none; padding: 0; }
     .items li { border-block-end: 1px solid var(--line); padding: .7rem 0; }
+    .member-registration { max-inline-size:100%; margin-block-start:1rem; }
+    .member-registration fieldset { margin:0 0 1rem; padding:.8rem 1rem 1rem; border:1px solid var(--line); border-radius:.7rem; min-width:0; }
+    .member-registration legend { padding:0 .35rem; color:var(--link); font-weight:700; }
+    .member-fields { display:grid; grid-template-columns:minmax(0,1fr); }
     .member-meta { color: var(--muted); margin-inline-end: .55rem; }
     .items a { margin-inline-start: .55rem; }
     details { margin-block: 1rem; padding: .65rem 0; border-block-start: 1px solid var(--line); }
@@ -720,24 +724,25 @@ function sqlText(value) {
   return "convert_from(decode('" + Buffer.from(value).toString('base64') + "','base64'),'UTF8')";
 }
 
-function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false) {
+function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams()) {
   const list = rows.slice(0, 50).map(row => '<li><bdi class="member-meta">' + escapeHtml(row.member_number) + '</bdi> <strong>' +
     '<a href="/members/profile?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.full_name) + '</a></strong>' +
     (canAssign ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') +
     (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + ' <a href="/members/savings?id=' + escapeHtml(row.id) + '">সঞ্চয়</a>' +
     (role === 'admin' || role === 'credit_officer' ? ' <a href="/loans/new?id=' + escapeHtml(row.id) + '">ঋণ আবেদন</a>' : '') + '</li>').join('');
-  const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form action="/members" method="post">' +
-    '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" required>' +
-    '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" required>' +
-    '<label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" required>' +
-    '<label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+localReportDate.format(new Date())+'" required>' +
-    '<label for="member-address">বর্তমান ঠিকানা</label><input id="member-address" name="current_address" maxlength="180" required>' +
-    '<label for="member-permanent">স্থায়ী ঠিকানা</label><input id="member-permanent" name="permanent_address" maxlength="180" required>' +
-    '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" inputmode="tel" maxlength="20" required>' +
-    '<label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" required>' +
-    '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" required>' +
-    '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" inputmode="tel" maxlength="20" required>' +
-    '<button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
+  const draftValue=(name,fallback='')=>escapeHtml(draft.get(name)??fallback);
+  const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form class="member-registration" action="/members" method="post"><fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
+    '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required>' +
+    '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required>' +
+    '<label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" value="'+draftValue('birth_on')+'" required>' +
+    '<label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+draftValue('joined_on',localReportDate.format(new Date()))+'" required></div></fieldset>' +
+    '<fieldset><legend>ঠিকানা ও যোগাযোগ</legend><div class="member-fields"><label for="member-address">বর্তমান ঠিকানা</label><input id="member-address" name="current_address" maxlength="180" value="'+draftValue('current_address')+'" required>' +
+    '<label for="member-permanent">স্থায়ী ঠিকানা</label><input id="member-permanent" name="permanent_address" maxlength="180" value="'+draftValue('permanent_address')+'" required>' +
+    '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" value="'+draftValue('mobile')+'" inputmode="tel" maxlength="20" required>' +
+    '</div></fieldset><fieldset><legend>নমিনির তথ্য</legend><div class="member-fields"><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required>' +
+    '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" value="'+draftValue('nominee_relationship')+'" required>' +
+    '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required>' +
+    '</div></fieldset><button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
   const filters = role === 'manager' ? '<p><a class="profile-link" href="'+(mine?'/members':'/members?mine=1')+'">'+
     (mine?'সব সদস্য দেখুন':'আমার বরাদ্দকৃত সদস্য দেখুন')+'</a></p>' : '';
   const pageLink = value => escapeHtml(new URLSearchParams({q:term,page:String(value),...(mine?{mine:'1'}:{})}));
@@ -868,7 +873,7 @@ async function memberProfile(request,response,url) {
     const entry=memberRegistrationDetails(fields);
     if (!entry) return send(response,400,render('<p>জন্মতারিখ, যোগদানের তারিখ ও দুইটি ঠিকানা যাচাই করুন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
     const result=await query('UPDATE vidyanidhi.members SET (birth_on,joined_on,current_address,permanent_address)=('+
-      entry.map(sqlText).join(',')+') WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
+      entry.map((value,index)=>sqlText(value)+(index<2?'::date':'')).join(',')+') WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
     if (!result) return send(response,404,render('<p>সদস্য পাওয়া যায়নি অথবা অনুমতি বদলেছে।</p>'));
     return redirect(response,path+'&identity_saved=1');
   }
@@ -1042,29 +1047,29 @@ async function createMember(request, response, session, access) {
   const number = fields.get('number')?.trim().normalize('NFC') ?? '';
   if (!name || name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) ||
       !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(number)) {
-    return send(response, 400, memberPage([], '', true, 'সঠিক সদস্য নম্বর ও পূর্ণ নাম দিন।', 1, false, access.role));
+    return send(response, 400, memberPage([], '', true, 'সঠিক সদস্য নম্বর ও পূর্ণ নাম দিন।', 1, false, access.role, false, false, fields));
   }
   const registration=memberRegistrationDetails(fields);
-  if (!registration) return send(response,400,memberPage([], '', true, 'জন্মতারিখ, যোগদানের তারিখ ও দুইটি ঠিকানা যাচাই করুন।', 1, false, access.role));
+  if (!registration) return send(response,400,memberPage([], '', true, 'জন্মতারিখ, যোগদানের তারিখ ও দুইটি ঠিকানা যাচাই করুন।', 1, false, access.role, false, false, fields));
   const mobile = normalizeMemberMobile(fields.get('mobile'));
   const nomineeMobile = normalizeMemberMobile(fields.get('nominee_mobile'));
   const nomineeName=memberContactText(fields.get('nominee_name'),100);
   const relationship=memberContactText(fields.get('nominee_relationship'),60);
-  if (!nomineeName || !relationship) return send(response,400,memberPage([], '', true, 'নমিনির পূর্ণ নাম ও সম্পর্ক দিন।', 1, false, access.role));
+  if (!nomineeName || !relationship) return send(response,400,memberPage([], '', true, 'নমিনির পূর্ণ নাম ও সম্পর্ক দিন।', 1, false, access.role, false, false, fields));
   if (!mobile || !nomineeMobile) {
-    return send(response, 400, memberPage([], '', true, 'সদস্যের নিজের সচল মোবাইল ও নমিনির সঠিক মোবাইল নম্বর দিন।', 1, false, access.role));
+    return send(response, 400, memberPage([], '', true, 'সদস্যের নিজের সচল মোবাইল ও নমিনির সঠিক মোবাইল নম্বর দিন।', 1, false, access.role, false, false, fields));
   }
   const result = await query(
     'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id = ' +
     session.accountId + " AND (role = 'admin' OR (role = 'manager' AND can_register_members)) AND society_id = " + singleSociety + ' FOR SHARE), ' +
     'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by) ' +
-    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship,...registration].map(sqlText).join(', ') + ', ' + session.accountId + ' FROM actor ' +
+    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).concat(registration.map((value,index)=>sqlText(value)+(index<2?'::date':''))).join(', ') + ', ' + session.accountId + ' FROM actor ' +
     'ON CONFLICT (society_id, member_number) DO NOTHING RETURNING id) ' +
     "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN (SELECT id::text FROM created) " +
     "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
   );
   if (result === 'forbidden') return send(response, 403, render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
-  if (result === 'duplicate') return send(response, 409, memberPage([], '', true, 'এই সদস্য নম্বরটি ব্যবহৃত হয়েছে।', 1, false, access.role));
+  if (result === 'duplicate') return send(response, 409, memberPage([], '', true, 'এই সদস্য নম্বরটি ব্যবহৃত হয়েছে।', 1, false, access.role, false, false, fields));
   if (!validRecordId(result)) throw new Error('Member creation did not return an ID');
   return redirect(response, '/members/profile?id=' + result + '&created=1');
 }
@@ -1688,7 +1693,7 @@ async function termDepositPolicy(request,response,url) {
         !Object.hasOwn(earlyLabels,early) || note.length>500 || (early==='manual' && !note)) {
       error='লাভের হার, পূর্ণ মাসের মেয়াদ ও আগাম ভাঙানোর শর্ত যাচাই করুন।';
     } else {
-      const values=[kind,rate,months,early,note].map(sqlText).join(',');
+      const values=[sqlText(kind),sqlText(rate)+'::numeric',sqlText(months)+'::integer',sqlText(early),sqlText(note)].join(',');
       const saved=await query(
         'WITH actor AS MATERIALIZED (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
         " AND society_id="+singleSociety+" AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) "+
@@ -1767,9 +1772,9 @@ async function termDepositRegister(request, response, url) {
           'WITH actor AS MATERIALIZED (SELECT id,society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
           " AND society_id=" + singleSociety + " AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) " +
           'INSERT INTO vidyanidhi.term_deposit_contracts (society_id,member_id,kind,reference,opened_on,matures_on,contract_amount,recorded_by,policy_id) ' +
-          'SELECT actor.society_id,m.id,' + [kind,reference,opened].map(sqlText).join(',') + ',' +
-          (policy ? '(' + sqlText(opened) + '::date + make_interval(months => policy.term_months))::date' : sqlText(maturity)) +
-          ',' + sqlText(amount) + ',actor.id,' + (policy ? 'policy.id' : 'NULL') + ' FROM actor ' +
+          'SELECT actor.society_id,m.id,' + [sqlText(kind),sqlText(reference),sqlText(opened)+'::date'].join(',') + ',' +
+          (policy ? '(' + sqlText(opened) + '::date + make_interval(months => policy.term_months))::date' : sqlText(maturity)+'::date') +
+          ',' + sqlText(amount) + '::numeric,actor.id,' + (policy ? 'policy.id' : 'NULL') + ' FROM actor ' +
           (policy ? 'JOIN vidyanidhi.term_deposit_policies policy ON policy.society_id=actor.society_id AND policy.kind=' + sqlText(kind) +
             ' AND policy.id=' + policy + ' AND policy.id=(SELECT max(p.id) FROM vidyanidhi.term_deposit_policies p WHERE p.society_id=actor.society_id AND p.kind=policy.kind) ' : '') +
           'JOIN vidyanidhi.members m ON m.society_id=actor.society_id AND m.member_number=' + sqlText(member) +
@@ -1841,7 +1846,7 @@ async function termDepositSettlement(request,response,url) {
       error='যাচাই করা লাভ ও হিসাবের নথি নম্বর দিন।';
     } else {
       try {
-        const journal=await query('SELECT vidyanidhi.post_term_deposit_settlement('+[singleSociety,session.accountId,id,sqlText(profit),sqlText(reference)].join(',')+');');
+        const journal=await query('SELECT vidyanidhi.post_term_deposit_settlement('+[singleSociety,session.accountId,id,sqlText(profit)+'::numeric',sqlText(reference)].join(',')+');');
         return redirect(response,'/print/voucher?id='+journal);
       } catch (failure) {
         if (!['23514','22023','42501','P0001','23505'].includes(failure.databaseCode)) throw failure;
@@ -2214,7 +2219,7 @@ async function monthlyPayables(request,response,url) {
           'WITH actor AS MATERIALIZED (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
           " AND society_id="+singleSociety+" AND enabled AND NOT password_change_required AND role='admin' FOR SHARE) "+
           'INSERT INTO vidyanidhi.monthly_payables(society_id,recorded_by,reference,creditor,due_on,principal,expense) '+
-          'SELECT society_id,id,'+[reference,creditor,due,principal,expense].map(sqlText).join(',')+
+          'SELECT society_id,id,'+[sqlText(reference),sqlText(creditor),sqlText(due)+'::date',sqlText(principal)+'::numeric',sqlText(expense)+'::numeric'].join(',')+
           ' FROM actor ON CONFLICT (society_id,reference) DO NOTHING RETURNING id;'
         );
         if (saved) return redirect(response,route+'?month='+due.slice(0,7)+'&saved=1');
@@ -2282,7 +2287,7 @@ async function closingOverview(request,response,url) {
     const period=form?.get('period');
     if (!['month','year'].includes(period) || form?.get('reviewed')!=='yes') return send(response,400,render('<p>সমাপনীর হিসাব যাচাই করে নিশ্চিত করুন।</p>'));
     try {
-      await query('SELECT vidyanidhi.close_account_period('+[singleSociety,session.accountId,sqlText(period),sqlText((period==='month'?month:year).start)].join(',')+');');
+      await query('SELECT vidyanidhi.close_account_period('+[singleSociety,session.accountId,sqlText(period),sqlText((period==='month'?month:year).start)+'::date'].join(',')+');');
       return redirect(response,path+'&closed='+period);
     } catch (failure) {
       if (!['23514','22023','42501'].includes(failure.databaseCode)) throw failure;
