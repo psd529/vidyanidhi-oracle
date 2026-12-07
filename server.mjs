@@ -1757,7 +1757,7 @@ function openingMemberRows(input) {
 
 function openingLoanSchedule(input, members) {
   const expected=new Map(members.map(row=>[row.member,openingPaisa(row.principal)]));
-  const seen=new Set(), actual=new Map();
+  const seen=new Set(), dates=new Set(), actual=new Map();
   let lineCount=0;
   for (const [index,line] of input.split(/\r?\n/).entries()) {
     if (!line.trim()) continue;
@@ -1765,9 +1765,11 @@ function openingLoanSchedule(input, members) {
     const member=raw.trim().normalize('NFC');
     const n=normalizedAmount(sequence), base=normalizedAmount(principal,true), earnings=normalizedAmount(profit,true);
     const key=member+':'+n;
-    if (extra.length || !expected.has(member) || !reportDate(due) || !/^[1-9][0-9]{0,3}$/.test(n??'') ||
-        base===null || earnings===null || openingPaisa(base)+openingPaisa(earnings)===0n || seen.has(key)) return {error:index+1};
+    const dateKey=member+':'+due;
+    if (extra.length || !expected.has(member) || !reportDate(due) || !/^[1-9][0-9]{0,3}$/.test(n??'') || Number(n)>112 ||
+        base===null || earnings===null || openingPaisa(base)+openingPaisa(earnings)===0n || seen.has(key) || dates.has(dateKey)) return {error:index+1};
     seen.add(key);
+    dates.add(dateKey);
     actual.set(member,(actual.get(member)??0n)+openingPaisa(base));
     lineCount++;
   }
@@ -1963,7 +1965,8 @@ async function openingBalanceReview(request,response) {
     '<label for="opening-contract-rows">পুরোনো ঋণের মূল চুক্তি (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে চারটি কলাম দিন। সদস্য নম্বর, ঋণচুক্তি নম্বর, বিতরণের তারিখ (YYYY-MM-DD) ও মূল ঋণের অঙ্ক।</p>'+
     '<textarea id="opening-contract-rows" name="contract_rows" rows="6">'+escapeHtml(values.get('contract_rows')??'')+'</textarea>'+
     '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>সঞ্চয় থাকলে প্রতিটি সদস্যের হিসাব আলাদা করে মিলিয়ে দিন। চলমান ঋণের স্থিতির জন্য আলাদা আমদানি প্রয়োজন।</p>'+
-    (request.method==='GET' && revision && !error && Number(values.get('receivables'))===0 ?
+    (request.method==='GET' && revision && !error && Number(values.get('receivables'))===0 &&
+      !values.get('loan_rows')?.trim() && !values.get('contract_rows')?.trim() ?
       '<form method="post" action="'+path+'"><input type="hidden" name="revision" value="'+escapeHtml(revision)+'">'+
       '<p>সংরক্ষিত অফিস স্থিতি একবারই মূল খাতায় পোস্ট করা যাবে।</p><label><input type="checkbox" required> মূল খাতার সঙ্গে স্থিতি মিলিয়েছি</label>'+
       '<button name="action" value="post">প্রারম্ভিক স্থিতি পোস্ট করুন</button></form>':'')+
