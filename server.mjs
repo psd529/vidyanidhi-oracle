@@ -1009,15 +1009,15 @@ function validRecordId(value) {
 
 function assignmentPage(member, officers, notice, role, history) {
   const options = officers.map(officer => '<option value="' + escapeHtml(officer.id) + '"' +
-    (officer.id === member.current_officer_id ? ' selected' : '') + '>' + escapeHtml(officer.email) + '</option>').join('');
-  return renderWorkspace('ক্রেডিট অফিসার বণ্টন', 'members', role,
+    (officer.id === member.current_officer_id ? ' selected' : '') + '>' + escapeHtml(officer.email) + ' · ' + officeRoles[officer.role] + '</option>').join('');
+  return renderWorkspace('সদস্যের দায়িত্ব বণ্টন', 'members', role,
     '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
     (member.current_officer_email ? '<p>বর্তমান দায়িত্বে: ' + escapeHtml(member.current_officer_email) + '</p>' : '<p>এখনো দায়িত্ব দেওয়া হয়নি।</p>') +
     (notice ? '<p role="status">' + notice + '</p>' : '') +
     (officers.length ? '<form method="post" action="/members/assignment?id=' + escapeHtml(member.id) + '">' +
-      '<label for="officer">ক্রেডিট অফিসার</label><select id="officer" name="officer" required>' +
+      '<label for="officer">দায়িত্বপ্রাপ্ত কর্মকর্তা</label><select id="officer" name="officer" required>' +
       '<option value="">অফিসার বেছে নিন</option>' + options + '</select><button type="submit">দায়িত্ব সংরক্ষণ করুন</button></form>'
-      : '<p>দায়িত্ব দেওয়ার জন্য সক্রিয় ক্রেডিট অফিসার নেই।</p>') +
+      : '<p>দায়িত্ব দেওয়ার জন্য সক্রিয় কর্মকর্তা নেই।</p>') +
     (history.length ? '<h3>বরাদ্দ পরিবর্তনের ইতিহাস</h3><ul>' + history.map(event => '<li>' +
       escapeHtml(event.changed) + ' · ' + escapeHtml(event.actor) + ' · ' +
       escapeHtml(event.prior ?? 'বরাদ্দ ছিল না') + ' → ' + escapeHtml(event.next) + '</li>').join('') + '</ul>' : '') +
@@ -1034,6 +1034,7 @@ async function saveAssignment(session, memberId, officerId) {
     '    actor_role text;',
     '    current_assignment bigint;',
     '    current_officer bigint;',
+    '    target_role text;',
     '    transition_time timestamptz;',
     'BEGIN',
     "    PERFORM set_config('vidyanidhi.assignment_result', 'missing', true);",
@@ -1042,8 +1043,8 @@ async function saveAssignment(session, memberId, officerId) {
     "    IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
     '    PERFORM 1 FROM vidyanidhi.members WHERE id = ' + memberId + ' AND society_id = society FOR UPDATE;',
     '    IF NOT FOUND THEN RETURN; END IF;',
-    '    PERFORM 1 FROM vidyanidhi.staff_accounts WHERE id = ' + officerId +
-      " AND society_id = society AND enabled AND NOT password_change_required AND role = 'credit_officer' AND (actor_role = 'admin' OR supervising_manager_id = " + session.accountId + ") FOR SHARE;",
+    '    SELECT role INTO target_role FROM vidyanidhi.staff_accounts WHERE id = ' + officerId +
+      " AND society_id = society AND enabled AND NOT password_change_required AND ((actor_role = 'admin' AND role IN ('manager','credit_officer')) OR (role='credit_officer' AND supervising_manager_id = " + session.accountId + ")) FOR SHARE;",
     "    IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'invalid_officer', true); RETURN; END IF;",
     '    SELECT id, officer_id INTO current_assignment, current_officer FROM vidyanidhi.member_assignments ' +
       'WHERE society_id = society AND member_id = ' + memberId + ' AND released_at IS NULL FOR UPDATE;',
@@ -1054,7 +1055,7 @@ async function saveAssignment(session, memberId, officerId) {
     '    IF current_officer IS DISTINCT FROM ' + officerId + ' THEN',
     '        transition_time := clock_timestamp();',
     '        UPDATE vidyanidhi.member_assignments SET released_at = transition_time WHERE id = current_assignment;',
-    '        INSERT INTO vidyanidhi.member_assignments (society_id, member_id, officer_id, assigned_at) VALUES (society, ' + memberId + ', ' + officerId + ', transition_time);',
+    '        INSERT INTO vidyanidhi.member_assignments (society_id, member_id, officer_id, assigned_at, assigned_role) VALUES (society, ' + memberId + ', ' + officerId + ', transition_time, target_role);',
     '        INSERT INTO vidyanidhi.assignment_audit (society_id, member_id, actor_id, prior_officer_id, new_officer_id, changed_at) VALUES (society, ' +
       memberId + ', ' + session.accountId + ', current_officer, ' + officerId + ', transition_time);',
     '    END IF;',
@@ -1085,7 +1086,7 @@ async function memberAssignment(request, response, url) {
     const fields = await readForm(request);
     const officerId = fields?.get('officer');
     if (!validRecordId(officerId)) {
-      notice = 'একজন সক্রিয় ক্রেডিট অফিসার বেছে নিন।';
+      notice = 'একজন সক্রিয় কর্মকর্তা বেছে নিন।';
       status = 400;
     } else {
       const result = await saveAssignment(session, memberId, officerId);
@@ -1109,9 +1110,9 @@ async function memberAssignment(request, response, url) {
   if (!details) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const officers = JSON.parse(await query(
     "SELECT coalesce(json_agg(o ORDER BY o.email), '[]'::json) FROM (" +
-    'SELECT id::text, username AS email FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required ' +
-    "AND role = 'credit_officer' AND society_id = " + singleSociety +
-    (access.role === 'manager' ? ' AND supervising_manager_id=' + session.accountId : '') + ') o;'
+    'SELECT id::text, username AS email, role FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required ' +
+    'AND society_id = ' + singleSociety +
+    (access.role === 'manager' ? " AND role='credit_officer' AND supervising_manager_id=" + session.accountId : " AND role IN ('manager','credit_officer')") + ') o;'
   ));
   const history = JSON.parse(await query(
     "SELECT coalesce(json_agg(recent),'[]'::json) FROM (SELECT to_char(a.changed_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI') AS changed," +
