@@ -1662,12 +1662,12 @@ async function termDepositRegister(request, response, url) {
     '<label>'+(kind==='dps'?'মাসিক কিস্তি':'চুক্তির মূল জমা')+' (৳)<input name="amount" inputmode="decimal" required></label><button>চুক্তি সংরক্ষণ করুন</button></form></details>';
   const form = access.role === 'admin' ? (latest ? adminForm(latest) : '<p>নতুন চুক্তি যোগ করতে আগে নীতিমালা সংরক্ষণ করুন।</p>') + adminForm(null) : '';
   const table = records.length ? '<div class="table-scroll"><table><thead><tr><th>সদস্য</th><th>চুক্তি</th><th>মেয়াদপূর্তি</th><th>' +
-    (kind==='dps'?'মাসিক কিস্তি':'মূল জমা')+'</th><th>নীতিমালা</th>'+(kind==='fdr'?'<th>জমার অবস্থা</th>':'')+'</tr></thead><tbody>'+records.slice(0,50).map(row=>'<tr><td>'+
+    (kind==='dps'?'মাসিক কিস্তি':'মূল জমা')+'</th><th>নীতিমালা</th>'+(kind==='fdr'?'<th>জমার অবস্থা</th>':'')+'<th>নিষ্পত্তি</th></tr></thead><tbody>'+records.slice(0,50).map(row=>'<tr><td>'+
     escapeHtml(row.full_name)+' · '+escapeHtml(row.member_number)+'</td><td>'+(kind==='dps'?'<a href="/reports/term-deposits/schedule?id='+escapeHtml(row.id)+'">'+escapeHtml(row.reference)+'</a>':escapeHtml(row.reference))+'</td><td>'+escapeHtml(row.matures_on)+
     '</td><td>৳'+format.format(row.amount)+'</td><td>'+(row.policy_id?'সংস্করণ '+format.format(row.policy_id)+' · '+format.format(row.rate)+'%':'পুরোনো চুক্তি')+'</td>'+
     (kind==='fdr'?'<td>'+(row.journal_id?'<a href="/print/fdr-receipt?id='+escapeHtml(row.journal_id)+'">এফডিআর রসিদ দেখুন</a>':
       row.policy_id&&access.role==='admin'?'<form method="post" action="'+route+'?kind=fdr"><button name="fdr_contract" value="'+escapeHtml(row.id)+'">৳'+format.format(row.amount)+' নগদ পোস্ট করুন</button></form>':
-      row.policy_id?'জমা পোস্ট হয়নি':'পুরোনো স্থিতি যাচাই প্রয়োজন')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>' : '<p>এই ধরনের কোনো চুক্তি যোগ করা হয়নি।</p>';
+      row.policy_id?'জমা পোস্ট হয়নি':'পুরোনো স্থিতি যাচাই প্রয়োজন')+'</td>':'')+'<td><a href="/reports/term-deposits/settlement?id='+escapeHtml(row.id)+'">নিষ্পত্তি দেখুন</a></td></tr>').join('')+'</tbody></table></div>' : '<p>এই ধরনের কোনো চুক্তি যোগ করা হয়নি।</p>';
   const pagination=(page>1?'<a href="'+route+'?kind='+kind+'&amp;page='+(page-1)+'">আগের পৃষ্ঠা</a> ':'')+
     (records.length>50?'<a href="'+route+'?kind='+kind+'&amp;page='+(page+1)+'">পরের পৃষ্ঠা</a>':'');
   return send(response,status,renderWorkspace('মেয়াদি সঞ্চয়','deposits',access.role,
@@ -1678,6 +1678,70 @@ async function termDepositRegister(request, response, url) {
     (error?'<p role="alert">'+error+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">চুক্তি সংরক্ষিত হয়েছে।</p>':url.searchParams.get('funded')==='1'?'<p role="status">এফডিআরের মূল জমা খাতায় যোগ হয়েছে।</p>':'')+table+pagination+form));
 }
 
+
+
+async function termDepositSettlement(request,response,url) {
+  const session=activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>নিষ্পত্তি অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+  const id=url.searchParams.get('id');
+  if (!validRecordId(id)) return send(response,404,render('<p>চুক্তি পাওয়া যায়নি।</p>'));
+  const route='/reports/term-deposits/settlement?id='+id;
+  let error='';
+  if (request.method==='POST') {
+    if (access.role!=='admin' || !isFormPost(request)) return send(response,403,render('<p>শুধু অ্যাডমিন নিষ্পত্তি পোস্ট করতে পারবেন।</p>'));
+    const form=await readForm(request);
+    if (!form) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    const profit=normalizedAmount(form.get('profit'),true);
+    const reference=(form.get('reference')??'').trim();
+    if (profit===null || !reference || reference.length>120 || form.get('reviewed')!=='yes') {
+      error='যাচাই করা লাভ ও হিসাবের নথি নম্বর দিন।';
+    } else {
+      try {
+        const journal=await query('SELECT vidyanidhi.post_term_deposit_settlement('+[singleSociety,session.accountId,id,sqlText(profit),sqlText(reference)].join(',')+');');
+        return redirect(response,'/print/voucher?id='+journal);
+      } catch (failure) {
+        if (!['23514','22023','42501','P0001','23505'].includes(failure.databaseCode)) throw failure;
+        error='নিষ্পত্তি হয়নি। মেয়াদ, জমা, নগদের স্থিতি ও দিনের সমাপনী যাচাই করুন।';
+      }
+    }
+  }
+  const result=await query(
+    "SELECT row_to_json(r) FROM (SELECT t.kind,t.reference,t.matures_on,m.full_name,m.member_number,"+
+    " CASE WHEN t.kind='fdr' THEN CASE WHEN f.journal_id IS NOT NULL THEN t.contract_amount ELSE 0 END "+
+    " ELSE t.contract_amount*(SELECT count(*) FROM vidyanidhi.dps_installment_postings q WHERE (q.society_id,q.contract_id)=(t.society_id,t.id)) END AS principal,"+
+    " CASE WHEN t.kind='fdr' THEN f.journal_id IS NOT NULL ELSE "+
+    "(SELECT count(*) FROM vidyanidhi.dps_installment_postings q WHERE (q.society_id,q.contract_id)=(t.society_id,t.id))=p.term_months END AS funded,"+
+    " p.id IS NOT NULL AS current_contract, s.journal_id::text,s.profit::text,s.reference AS verified_reference "+
+    'FROM vidyanidhi.term_deposit_contracts t JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) '+
+    'LEFT JOIN vidyanidhi.term_deposit_policies p ON (p.society_id,p.kind,p.id)=(t.society_id,t.kind,t.policy_id) '+
+    'LEFT JOIN vidyanidhi.fdr_deposit_postings f ON (f.society_id,f.contract_id)=(t.society_id,t.id) '+
+    'LEFT JOIN vidyanidhi.term_deposit_settlements s ON (s.society_id,s.contract_id)=(t.society_id,t.id) '+
+    'WHERE t.society_id='+singleSociety+' AND t.id='+id+') r;'
+  );
+  if (!result) return send(response,404,render('<p>চুক্তি পাওয়া যায়নি।</p>'));
+  const row=JSON.parse(result);
+  const ready=row.current_contract && row.funded && row.matures_on<=localReportDate.format(new Date());
+  const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const form=ready && access.role==='admin' && !row.journal_id?
+    '<form method="post" action="'+route+'"><label>নথিতে যাচাই করা লাভ (৳)<input name="profit" inputmode="decimal" required></label>'+
+    '<label>নিষ্পত্তির অনুমোদন বা নথি নম্বর<input name="reference" maxlength="120" required></label>'+
+    '<label><input name="reviewed" value="yes" type="checkbox" required> নগদ পরিশোধ ও লাভের অঙ্ক যাচাই করেছি</label>'+
+    '<button>নগদ নিষ্পত্তি পোস্ট করুন</button></form>':'';
+  return send(response,error?409:200,renderWorkspace('মেয়াদপূর্তির নিষ্পত্তি','deposits',access.role,
+    '<p><a href="/reports/term-deposits?kind='+row.kind+'">চুক্তির তালিকায় ফিরুন</a></p><h2>'+escapeHtml(row.full_name)+'</h2><p>'+
+    escapeHtml(row.member_number)+' · '+escapeHtml(row.reference)+'</p>'+
+    '<dl class="ledger-summary"><div><dt>খাতায় জমা মূল টাকা</dt><dd>৳'+number.format(row.principal)+'</dd></div><div><dt>মেয়াদপূর্তি</dt><dd>'+
+    escapeHtml(row.matures_on)+'</dd></div></dl>'+
+    (error?'<p role="alert">'+error+'</p>':'')+
+    (row.journal_id?'<p role="status">নিষ্পত্তি হয়েছে · লাভ ৳'+number.format(row.profit)+' · নথি '+escapeHtml(row.verified_reference)+
+       ' · <a href="/print/voucher?id='+escapeHtml(row.journal_id)+'">ভাউচার দেখুন</a></p>':
+       ready?'<p>মেয়াদ ও মূল জমা যাচাই হয়েছে। অনুমোদিত নথির লাভ ব্যবহার করুন।</p>':
+       '<p>নিষ্পত্তির জন্য মেয়াদ পূর্ণ হওয়া ও সম্পূর্ণ মূল জমা খাতায় থাকা প্রয়োজন। পুরোনো চুক্তিতে আগে স্থিতি আমদানি করতে হবে।</p>')+form));
+}
 
 async function dpsSchedule(request,response,url) {
   const session=activeSession(request);
@@ -3025,6 +3089,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     }
     if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return loanArrearsReport(request,response,url);
     if (url.pathname === '/print/fdr-receipt' && request.method === 'GET') return printFdrReceipt(request,response,url);
+    if (url.pathname === '/reports/term-deposits/settlement' && ['GET','POST'].includes(request.method)) return termDepositSettlement(request,response,url);
     if (url.pathname === '/reports/term-deposits/schedule' && ['GET','POST'].includes(request.method)) return dpsSchedule(request,response,url);
     if (url.pathname === '/reports/term-deposits/policy' && ['GET','POST'].includes(request.method)) return termDepositPolicy(request,response,url);
     if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return termDepositRegister(request,response,url);
