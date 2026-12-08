@@ -367,6 +367,14 @@ function renderWorkspace(title, active, role, content, {dashboard = false} = {})
     .directory-row-actions a:first-child { color:white; border-color:#0b7759; background:#0b7759; }
     .directory-row-actions a:hover { background:var(--soft); }
     .directory-row-actions a:first-child:hover { background:#075a43; }
+    .member-directory-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.7rem; margin:.9rem 0 1rem; }
+    .member-directory-stats > div { padding:.8rem 1rem; border:1px solid var(--line); border-radius:.85rem; background:#fff; }
+    .member-directory-stats small { display:block; color:var(--muted); }
+    .member-directory-stats strong { display:block; margin-top:.2rem; font-size:1.25rem; }
+    .member-qr-promo { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.8rem; margin:.8rem 0 1rem; padding:1rem; border:1px solid #c3dfd1; border-radius:.9rem; background:linear-gradient(100deg,#edf8f1,#fff); }
+    .member-qr-promo h3 { margin:0 0 .25rem; }
+    .member-qr-promo p { margin:0; color:var(--muted); }
+    .member-qr-promo form { margin:0; }
     .member-profile { --profile-line:#dce8e4; --profile-muted:#4c625f; display:grid; gap:1rem; }
     .member-identity { display:flex; align-items:center; gap:1rem; min-width:0; padding:clamp(1rem,3.5vw,1.65rem);
       border-radius:1rem; color:#fff; background:linear-gradient(125deg,#123e38,#176754); }
@@ -1251,6 +1259,7 @@ function memberStatusBadge(status) {
 function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false, former = false, registrationNotice = '', officerFilter = '', officerOptions = []) {
   const visibleRows = rows.slice(0,50);
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const totalMembers=Number(rows[0]?.total_count||0);
   const list = visibleRows.map(row => {
     const id=escapeHtml(row.id);
     const photo=row.has_photo?'<img class="directory-photo" src="/members/photo?id='+id+'" alt="" width="42" height="42">':'<span class="directory-photo" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(row.full_name)[Symbol.iterator]().next().value?.segment??'')+'</span>';
@@ -1296,6 +1305,8 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   return renderWorkspace(former?'নিষ্ক্রিয়, স্থগিত ও বন্ধ সদস্য':incomplete?'তথ্য বাকি এমন সদস্য':unassigned?'বরাদ্দ হয়নি এমন সদস্য':mine?'আমার বরাদ্দকৃত সদস্য':canCollect?'আমার সদস্য':'সদস্য তালিকা','members',role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
     (registrationNotice?'<p role="status">'+registrationNotice+'</p>':'')+
+     '<div class="member-directory-stats"><div><small>সদস্য তালিকার মোট</small><strong>'+new Intl.NumberFormat('bn-BD').format(totalMembers)+' জন</strong></div>'+((role==='admin'?officerOptions:[]).map(item=>'<div><small>'+escapeHtml(item.display_name||item.username)+' · '+officeRoles[item.role]+'</small><strong>'+new Intl.NumberFormat('bn-BD').format(Number(item.member_count)||0)+' জন সদস্য</strong></div>').join(''))+'</div>'+
+     (canCreate?'<section class="member-qr-promo"><div><h3>মোবাইল দিয়ে সদস্যের ছবি ও NID</h3><p>QR স্ক্যান করে ছবি তুলুন অথবা NID-এর দুই পাশ যুক্ত করুন।</p></div>'+photoQrButton('nid','')+'</section>':'')+
     '<div class="member-directory-tools"><form class="member-list-search" action="/members" method="get">'+
     (mine?'<input type="hidden" name="mine" value="1">':'')+(unassigned?'<input type="hidden" name="unassigned" value="1">':'')+
     (incomplete?'<input type="hidden" name="incomplete" value="1">':'')+(former?'<input type="hidden" name="former" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+
@@ -1801,7 +1812,7 @@ async function members(request, response, url) {
   const former = access.role==='admin' && url.searchParams.get('former')==='1';
   const incomplete = access.role==='admin' && url.searchParams.get('incomplete')==='1';
   const officerFilter=access.role==='admin'&&validRecordId(url.searchParams.get('officer'))?url.searchParams.get('officer'):'';
-  const officerOptions=access.role==='admin'?JSON.parse(await query("SELECT coalesce(json_agg(o ORDER BY o.display_name NULLS LAST,o.username),'[]'::json) FROM (SELECT id::text,username,display_name,role FROM vidyanidhi.staff_accounts WHERE society_id="+singleSociety+" AND enabled AND role IN ('manager','credit_officer')) o;")):[];
+   const officerOptions=access.role==='admin'?JSON.parse(await query("SELECT coalesce(json_agg(o ORDER BY o.display_name NULLS LAST,o.username),'[]'::json) FROM (SELECT s.id::text,s.username,s.display_name,s.role,(SELECT count(*)::text FROM vidyanidhi.member_assignments a JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id) WHERE (a.society_id,a.officer_id)=(s.society_id,s.id) AND a.released_at IS NULL AND m.status='active') AS member_count FROM vidyanidhi.staff_accounts s WHERE s.society_id="+singleSociety+" AND s.enabled AND s.role IN ('manager','credit_officer')) o;")):[];
   const rawPage = url.searchParams.get('page') ?? '1';
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
   const rows = JSON.parse(await query(
@@ -1809,12 +1820,12 @@ async function members(request, response, url) {
     'SELECT m.id::text AS id, m.member_number, m.full_name, m.status, m.photo_bytes IS NOT NULL AS has_photo, coalesce(o.display_name,o.username) AS officer_name, ' +
     '(SELECT count(*)::text FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS loan_cycles, ' +
     'EXISTS(SELECT 1 FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id) AND d.settled_at IS NULL) AS active_loan, ' +
-    '(SELECT round(coalesce(sum(s.opening_bdt+coalesce((SELECT sum(l.amount_bdt) FROM vidyanidhi.savings_receipt_postings p ' +
+     '(SELECT round(coalesce(sum(s.opening_bdt+coalesce((SELECT sum(l.amount_bdt) FROM vidyanidhi.savings_receipt_postings p ' +
       'JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(p.society_id,p.journal_id) AND j.posted_at IS NOT NULL ' +
       'JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id) AND l.side=\'credit\' AND l.account_code=\'member_savings_payable\' ' +
-      'WHERE (p.society_id,p.savings_account_id)=(s.society_id,s.id)),0)-coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w ' +
+     'WHERE (p.society_id,p.savings_account_id)=(s.society_id,s.id)),0)-coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w ' +
       'WHERE (w.society_id,w.account_id)=(s.society_id,s.id)),0)),0),2)::text FROM vidyanidhi.savings_accounts s WHERE (s.society_id,s.member_id)=(m.society_id,m.id)) AS savings_balance ' +
-    'FROM vidyanidhi.members AS m ' +
+     ',count(*) OVER()::text AS total_count FROM vidyanidhi.members AS m ' +
     'LEFT JOIN vidyanidhi.member_assignments AS assigned ON (assigned.society_id,assigned.member_id)=(m.society_id,m.id) AND assigned.released_at IS NULL ' +
     'LEFT JOIN vidyanidhi.staff_accounts AS o ON (o.society_id,o.id)=(assigned.society_id,assigned.officer_id) ' +
     'JOIN vidyanidhi.staff_accounts AS actor ON actor.society_id = m.society_id ' +
