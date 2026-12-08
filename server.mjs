@@ -329,6 +329,7 @@ function renderWorkspace(title, active, role, content) {
     .profile-actions .profile-primary:hover { color:#fff; background:#10483f; }
     .profile-details summary { cursor:pointer; color:#175748; font-weight:700; padding:.35rem 0; }
     .profile-details[open] > summary { margin-bottom:.7rem; }
+    .profile-incomplete { margin:0 0 .8rem; color:#654b11; background:#fff7e4; padding:.65rem .8rem; border-radius:.5rem; overflow-wrap:anywhere; }
     .profile-detail-grid { display:grid; gap:.8rem; }
     .profile-empty { margin:0; color:var(--profile-muted); }
     .profile-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:.65rem; margin:0; }
@@ -1034,8 +1035,14 @@ async function memberProfile(request,response,url) {
     (receipts ? '<section class="profile-panel"><h3>সাম্প্রতিক আদায়ের রসিদ</h3><ul>' + receipts + '</ul></section>' : '') +
     (withdrawals ? '<section class="profile-panel"><h3>সাম্প্রতিক সঞ্চয় উত্তোলন</h3><ul>' + withdrawals + '</ul></section>' : '') + '</div>' : '';
   const hasDetails=Boolean(form || identity || contact);
+  const missingGroups = canEdit ? [
+    ...([member.birth_on,member.joined_on,member.current_address,member.permanent_address].every(Boolean) ? [] : ['নিবন্ধনের তথ্য']),
+    ...([member.mobile,member.nominee_name,member.nominee_relationship,member.nominee_mobile].every(Boolean) ? [] : ['যোগাযোগ ও নমিনির তথ্য']),
+  ] : [];
   const editing=url.searchParams.has('created') || url.searchParams.has('identity_saved') || url.searchParams.has('contact_saved');
-  const details=hasDetails?'<details class="profile-panel profile-details"'+(editing?' open':'')+'><summary>ছবি ও সদস্যের তথ্য</summary>'+
+  const details=hasDetails?'<details class="profile-panel profile-details"'+(editing?' open':'')+'><summary>ছবি ও সদস্যের তথ্য'+
+    (missingGroups.length?' · তথ্য বাকি':'')+'</summary>'+
+    (missingGroups.length?'<p class="profile-incomplete">'+missingGroups.join(' এবং ')+' পূরণ করুন।</p>':'')+
     '<div class="profile-detail-grid">'+form+identity+contact+'</div></details>':'';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
     registered + '<div class="member-profile"><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
