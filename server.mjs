@@ -7,6 +7,8 @@ const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const sessions = new Map();
 const photoTransfers = new Map();
+const autoNidScript = "document.getElementById('auto-nid').submit();";
+const autoNidHash = createHash('sha256').update(autoNidScript).digest('base64');
 const phonePhotoScript = "const form=document.getElementById('phone-photo');\nform.addEventListener('submit',async event=>{\n  const input=form.elements.photo,file=input.files[0];\n  const maxBytes=Number(form.dataset.maxBytes);\n  if(!file || file.size<=maxBytes)return;\n  event.preventDefault();\n  if(file.size>20000000){document.getElementById('phone-error').textContent='ছবি ২০ মেগাবাইটের মধ্যে রাখুন।';return;}\n  const button=form.querySelector('button');\n  button.disabled=true;\n  let bitmap;\n  try{\n    bitmap=await createImageBitmap(file);\n    const ratio=Math.min(1,(maxBytes>500000?2000:900)/Math.max(bitmap.width,bitmap.height));\n    const canvas=document.createElement('canvas');\n    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));\n    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));\n    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);\n    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.75));\n    if(!blob || blob.size>maxBytes)throw Error('Image too large');\n    const files=new DataTransfer();\n    files.items.add(new File([blob],'portrait.jpg',{type:'image/jpeg'}));\n    input.files=files.files;\n    form.submit();\n  }catch{\n    document.getElementById('phone-error').textContent='ছবির আকার কমানো যায়নি। ছোট ছবি বেছে আবার চেষ্টা করুন।';\n  }finally{bitmap?.close();button.disabled=false;}\n});";
 const phonePhotoHash = createHash('sha256').update(phonePhotoScript).digest('base64');
 const sessionAgeSeconds = 1800;
@@ -19,12 +21,12 @@ let attemptWindow = 0;
 let attempts = 0;
 let checksInProgress = 0;
 
-function query(sql) {
+function query(sql, options = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile('/usr/bin/psql', [
       '-X', '-w', '-A', '-t', '-q', '-h', '/var/run/postgresql',
       '-U', 'vidyanidhi', '-d', 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
-    ], { timeout: 2000 }, (error, stdout, stderr) => {
+    ], { timeout: 2000, ...options }, (error, stdout, stderr) => {
       if (error) {
         error.databaseCode = /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1];
         reject(error);
@@ -547,7 +549,7 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
   response.writeHead(status, {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "'",
+    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "'",
     'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
@@ -801,7 +803,7 @@ function transferredPhoto(request,session,kind,id) {
   if (!transfer || transfer.session!==session || transfer.kind!==kind || transfer.id!==id || transfer.expires<=Date.now() || !transfer.photo) return null;
   if (kind==='nid' && !transfer.back) return null;
   photoTransfers.delete(token);
-  return {photo:transfer.photo,type:transfer.type,back:transfer.back};
+  return {photo:transfer.photo,type:transfer.type,back:transfer.back,backType:transfer.backType};
 }
 
 async function photoTransfer(request,response,url) {
@@ -860,9 +862,11 @@ async function photoTransfer(request,response,url) {
   const nid=transfer.kind==='nid';
   const route=nid?'/members/nid':(transfer.kind==='member'?'/members/profile?id=':'/admin/officer?id=')+transfer.id;
   const confirmRoute=route+(nid?'?':'&amp;')+'transfer='+key;
+  if(nid && !transfer.back) response.setHeader('Refresh','2; url=/photo-transfer?key='+key);
   const body=transfer.photo && (!nid || transfer.back)?'<img src="/photo-transfer/image?key='+key+'" alt="'+(nid?'NID-এর সামনের ছবি':'পাঠানো ছবির পূর্বরূপ')+'" width="160">'+
     (nid?'<img src="/photo-transfer/image?key='+key+'&amp;side=back" alt="NID-এর পেছনের ছবি" width="160">':'')+
-    '<form method="post" action="'+confirmRoute+'"><button>'+(nid?'এই ছবি থেকে তথ্য পড়ুন':'এই ছবি সংরক্ষণ করুন')+'</button></form>':
+    (nid?'<p role="status">NID-এর দুই পাশ থেকে তথ্য পড়া হচ্ছে…</p><form id="auto-nid" method="post" action="'+confirmRoute+'"></form><script>'+autoNidScript+'</script>':
+      '<form method="post" action="'+confirmRoute+'"><button>এই ছবি সংরক্ষণ করুন</button></form>'):
     '<img src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="220">'+
     '<p>'+(nid?'একবার QR স্ক্যান করে প্রথমে সামনে, তারপর পেছনের ছবি পাঠান।':'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+' QR পাঁচ মিনিট কার্যকর।</p><p><a href="/photo-transfer?key='+key+'">ছবি এসেছে কি না দেখুন</a></p>';
   return send(response,200,render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">প্রোফাইলে ফিরুন</a></p>'));
@@ -1062,7 +1066,8 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
       (row.status==='active' && (role==='admin' || role==='credit_officer')?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</div></li>';
   }).join('');
   const draftValue=(name,fallback='')=>escapeHtml(draft.get(name)??fallback);
-  const createForm = canCreate ? '<details' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form class="member-registration" action="/members" method="post"><fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
+  const nidDocument=draft.get('nid_document');
+  const createForm = canCreate ? '<details' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form class="member-registration" action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required>' +
     '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'">'+
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required>' +
@@ -1223,6 +1228,15 @@ async function memberProfile(request,response,url) {
     if (!changed) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
     return redirect(response,path+'&status_saved=1');
   }
+  if (url.pathname === '/members/nid-image') {
+    if(access.role!=='admin') return send(response,403,render('<p>শুধু অ্যাডমিন এই নথি দেখতে পারবেন।</p>'));
+    const side=url.searchParams.get('side');
+    if(!['front','back'].includes(side)) return send(response,404,'');
+    const image=await query('SELECT '+side+"_type,encode("+side+"_bytes,'base64') FROM vidyanidhi.member_identity_documents WHERE society_id="+singleSociety+' AND member_id='+id+';', {maxBuffer:6*1024*1024,timeout:8000});
+    if(!image)return send(response,404,'');
+    const [type,bytes]=image.split('|');
+    return send(response,200,Buffer.from(bytes,'base64'),type);
+  }
   if (url.pathname === '/members/photo') {
     const photo = await query("SELECT m.photo_type,encode(m.photo_bytes,'base64') " + scope + ' AND m.photo_bytes IS NOT NULL;');
     if (!photo) return send(response,404,'');
@@ -1265,7 +1279,7 @@ async function memberProfile(request,response,url) {
       scope + editPolicy + ' FOR SHARE OF a) RETURNING id;');
     return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
     "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
@@ -1362,7 +1376,9 @@ async function memberProfile(request,response,url) {
   const details=hasDetails?'<details class="profile-panel profile-details"'+(editing?' open':'')+'><summary>ছবি ও সদস্যের তথ্য'+
     (missingGroups.length?' · তথ্য বাকি':'')+'</summary>'+
     (missingGroups.length?'<p class="profile-incomplete">'+missingGroups.join(' এবং ')+' পূরণ করুন।</p>':'')+
-    '<div class="profile-detail-grid">'+form+identity+contact+statusForm+'</div></details>':'';
+    '<div class="profile-detail-grid">'+form+identity+contact+statusForm+
+    (access.role==='admin' && member.has_nid_document?'<section class="profile-panel"><h3>NID নথি</h3><p><a href="/members/nid-image?id='+id+'&amp;side=front">সামনের ছবি</a> · <a href="/members/nid-image?id='+id+'&amp;side=back">পেছনের ছবি</a></p></section>':'')+
+    '</div></details>':'';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
     registered + (url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'') + '<div class="member-profile"><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
     '</h2><p>সদস্য নম্বর ' + escapeHtml(member.member_number) + '</p>' +
@@ -1433,7 +1449,7 @@ async function memberNid(request,response,url) {
   if (nidReads>=2) return page(429,'<p role="alert">এখন ছবি পড়া হচ্ছে। একটু পরে আবার চেষ্টা করুন।</p>');
   nidReads++;
   try {
-    const {photo,status,back}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'nid','')??{status:409}):await readProfilePhoto(request,4000000);
+    const {photo,type,status,back,backType}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'nid','')??{status:409}):await readProfilePhoto(request,4000000);
     if (status===409) return page(409,'<p role="alert">ছবির লিংকের মেয়াদ শেষ বা ছবিটি ইতিমধ্যে ব্যবহার হয়েছে। নতুন QR খুলুন।</p>');
     if (status) return page(status,'<p role="alert">৪ মেগাবাইটের মধ্যে JPG বা PNG ছবি দিন।</p>');
     const read=bytes=>new Promise((resolve,reject)=>{
@@ -1441,14 +1457,22 @@ async function memberNid(request,response,url) {
         (error,stdout)=>error?reject(error):resolve(stdout));
       child.stdin.on('error',reject); child.stdin.end(bytes);
     });
-    const draft=nidDraft(await read(photo));
+    const draft=new URLSearchParams();
+    if(back) {
+      const key=randomBytes(24).toString('hex');
+      session.nidDocument={key,photo,type,back,backType,expires:Date.now()+10*60*1000};
+      setTimeout(()=>{if(session.nidDocument?.key===key) delete session.nidDocument;},10*60*1000).unref();
+      draft.set('nid_document',key);
+    }
+    const extracted=nidDraft(await read(photo).catch(()=>''));
+    for(const [field,value] of extracted) draft.set(field,value);
     if(back){
       const backText=await read(back).catch(()=>'');
       const address=backText.match(/(?:ঠিকানা|Address)\s*[:：]\s*([^\n]+)/iu)?.[1];
       if(address && memberContactText(address,180)) draft.set('permanent_address',address.trim());
     }
     return send(response,200,memberPage([], '',true,'',1,false,access.role,false,false,draft,false,false,false,
-      draft.size?'ছবি থেকে পাওয়া তথ্য মিলিয়ে নিন এবং ফাঁকা ঘর পূরণ করুন।':'ছবির তথ্য পড়া যায়নি। ঘরগুলো হাতে পূরণ করুন।'));
+      [...draft.keys()].some(key=>key!=='nid_document')?'ছবি থেকে পাওয়া তথ্য মিলিয়ে নিন এবং ফাঁকা ঘর পূরণ করুন।':'ছবির তথ্য পড়া যায়নি। ঘরগুলো হাতে পূরণ করুন।'));
   } catch {
     return page(422,'<p role="alert">ছবিটি পড়া যায়নি। পরিষ্কার ছবি দিন বা হাতে লিখুন।</p>');
   } finally { nidReads--; }
@@ -1462,6 +1486,12 @@ async function createMember(request, response, session, access) {
   const name = fields.get('name')?.trim().normalize('NFC') ?? '';
   const number = fields.get('number')?.trim().normalize('NFC') ?? '';
   const nid=normalizeNid(fields.get('nid'));
+  const documentKey=fields.get('nid_document');
+  const document=session.nidDocument;
+  if(documentKey && (!document || document.key!==documentKey || document.expires<=Date.now())){
+    fields.delete('nid_document');
+    return send(response,409,memberPage([], '',true,'NID ছবির মেয়াদ শেষ। নতুন করে QR খুলুন অথবা তথ্য মিলিয়ে হাতে সংরক্ষণ করুন।',1,false,access.role,false,false,fields));
+  }
   const area=memberContactText(fields.get('area'),80);
   if (nid===null) return send(response,400,memberPage([], '', true, 'NID নম্বর ১০, ১৩ বা ১৭ অঙ্কে দিন।', 1, false, access.role, false, false, fields));
   if (!name || name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) ||
@@ -1483,13 +1513,17 @@ async function createMember(request, response, session, access) {
     session.accountId + " AND (role = 'admin' OR (role = 'manager' AND can_register_members)) AND society_id = " + singleSociety + ' FOR SHARE), ' +
     'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by, national_id, area) ' +
     'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).concat(registration.map((value,index)=>sqlText(value)+(index<2?'::date':''))).join(', ') + ', ' + session.accountId + ', '+(nid?sqlText(nid):'NULL')+','+(area?sqlText(area):'NULL')+' FROM actor ' +
-    'ON CONFLICT DO NOTHING RETURNING id) ' +
+    'ON CONFLICT DO NOTHING RETURNING society_id,id) ' +
+    (documentKey?', documents AS (INSERT INTO vidyanidhi.member_identity_documents(society_id,member_id,front_type,front_bytes,back_type,back_bytes) '+
+      'SELECT society_id,id,'+sqlText(document.type)+",decode('"+document.photo.toString('base64')+"','base64'),"+sqlText(document.backType)+
+      ",decode('"+document.back.toString('base64')+"','base64') FROM created) ":'')+
     "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN (SELECT id::text FROM created) " +
     "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
-  );
+    , documentKey?{timeout:8000}:undefined);
   if (result === 'forbidden') return send(response, 403, render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
   if (result === 'duplicate') return send(response, 409, memberPage([], '', true, 'এই সদস্য নম্বর বা NID আগে ব্যবহার হয়েছে।', 1, false, access.role, false, false, fields));
   if (!validRecordId(result)) throw new Error('Member creation did not return an ID');
+  if(documentKey) delete session.nidDocument;
   return redirect(response, '/members/profile?id=' + result + '&created=1');
 }
 
@@ -3716,7 +3750,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     }
     const url = new URL(request.url, 'http://localhost');
     if ((url.pathname === '/members/profile' && ['GET','POST'].includes(request.method)) ||
-        (url.pathname === '/members/photo' && request.method === 'GET') ||
+        (['/members/photo','/members/nid-image'].includes(url.pathname) && request.method === 'GET') ||
         (['/members/contact','/members/identity','/members/status'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
     if (['/photo-transfer','/photo-transfer/qr','/photo-transfer/image'].includes(url.pathname) && request.method==='GET' ||
         url.pathname==='/photo-transfer/start' && request.method==='POST' ||
