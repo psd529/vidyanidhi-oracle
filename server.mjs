@@ -3125,10 +3125,10 @@ function loanPreview(response, item, id, plannedDay, closedDays) {
   ]);
   return printPage(response, 'ঋণের কিস্তির প্রাক্‌হিসাব', facts +
     '<p>এটি আবেদনের প্রাক্‌হিসাব। আপৎকালীন তহবিল আলাদা জমা হবে।</p>' +
-    '<table><thead><tr><th scope="col">কিস্তি</th><th scope="col">তারিখ</th><th scope="col">মূলধন</th><th scope="col">মুনাফা</th>' +
+    '<div class="print-table"><table><thead><tr><th scope="col">কিস্তি</th><th scope="col">তারিখ</th><th scope="col">মূলধন</th><th scope="col">মুনাফা</th>' +
     '<th scope="col">মোট</th></tr></thead><tbody>' + rows.join('') + '</tbody><tfoot><tr><th scope="row" colspan="2">মোট</th>' +
     '<td class="amount">' + bdt(principal) + '</td><td class="amount">' + bdt(profit) +
-    '</td><td class="amount">' + bdt(total) + '</td></tr></tfoot></table>', '/loans/review?id=' + id);
+    '</td><td class="amount">' + bdt(total) + '</td></tr></tfoot></table></div>', '/loans/review?id=' + id);
 }
 
 async function loanPaymentPanel(session, id, today) {
@@ -3686,9 +3686,9 @@ function printPage(response, title, body, back) {
     'button{font:inherit;padding:.45rem .85rem;border:0;border-radius:.4rem;color:white;background:#283b63;cursor:pointer}a{color:#392d79}' +
     ':focus-visible{outline:3px solid #6848cf;outline-offset:3px}' +
     'dl{display:grid;grid-template-columns:minmax(7rem,10rem) 1fr;gap:.4rem;margin-bottom:1.2rem}dt{color:#505a6d}dd{margin:0;font-weight:650}' +
-    '.print-table{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{padding:.45rem;border-bottom:1px solid #ccd3df;text-align:start}td.amount{white-space:nowrap;text-align:end}' +
+    '.print-table,.table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{padding:.45rem;border-bottom:1px solid #ccd3df;text-align:start}td.amount{white-space:nowrap;text-align:end}' +
     'tfoot th,tfoot td{font-weight:700;border-top:2px solid #333}.sum{font-size:1.45rem;font-weight:750;margin-top:.5rem}' +
-    '@media print{nav,.screen-motto{display:none}.print-table{overflow:visible}.print-table th,.print-table td{padding:.23rem}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0}tr{break-inside:avoid}@page{margin:14mm}}' +
+    '@media print{nav,.screen-motto{display:none}.print-table,.table-scroll{overflow:visible}.print-table th,.print-table td,.table-scroll th,.table-scroll td{padding:.23rem}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0}tr{break-inside:avoid}@page{margin:14mm}}' +
     '</style><nav><a href="' + escapeHtml(back) + '">ফিরে যান</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
     printWatermark + '<main><header><img src="' + logoPath + '" alt="" width="80" height="80"><div><p class="screen-motto">' + motto +
     '</p><h1>' + escapeHtml(societyName) + '</h1></div></header><h2>' +
