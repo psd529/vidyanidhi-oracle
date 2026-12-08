@@ -707,10 +707,10 @@ function activeSession(request) {
 }
 
 async function officerAccess(session) {
-  const record = await query('SELECT role, password_change_required, can_register_members, can_manage_assignments, can_collect_members FROM vidyanidhi.staff_accounts WHERE enabled AND id = ' +
+  const record = await query('SELECT role, password_change_required, can_register_members, can_manage_assignments, can_collect_members, can_edit_members, can_delete_members FROM vidyanidhi.staff_accounts WHERE enabled AND id = ' +
     session.accountId + ' AND society_id = ' + singleSociety + ';');
-  const [role, changeRequired, registration, assignment, collection] = record.split('|');
-  return role ? { role, temporary: changeRequired === 't', canRegister: role === 'admin' || (role === 'manager' && registration === 't'), canAssign: role === 'admin' || (role === 'manager' && assignment === 't'), canCollect: role === 'credit_officer' || (role === 'manager' && collection === 't') } : null;
+  const [role, changeRequired, registration, assignment, collection, editing, deletion] = record.split('|');
+  return role ? { role, canEdit: role==='admin' || editing==='t', canDelete: role==='admin' || (role==='manager' && deletion==='t'), temporary: changeRequired === 't', canRegister: role === 'admin' || (role === 'manager' && registration === 't'), canAssign: role === 'admin' || (role === 'manager' && assignment === 't'), canCollect: role === 'credit_officer' || (role === 'manager' && collection === 't') } : null;
 }
 
 function officerPanel({ error = '', created = '', password = '', accounts = [] } = {}) {
@@ -732,11 +732,17 @@ function officerPanel({ error = '', created = '', password = '', accounts = [] }
     managers.map(manager => '<option value="' + escapeHtml(manager.id) + '"' +
       (manager.id === account.supervising_manager_id ? ' selected' : '') + '>' + escapeHtml(manager.email) + '</option>').join('') +
     '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>';
+  const memberPermission=(account,kind,label,allowed)=>
+    '<form method="post" action="/admin/officers"><input type="hidden" name="member_permission_staff" value="'+escapeHtml(account.id)+'">'+
+    '<input type="hidden" name="member_permission" value="'+kind+'"><button name="member_permission_allowed" value="'+(allowed?'0':'1')+'">'+
+    label+(allowed?' বন্ধ করুন':' দিন')+'</button></form>';
   const roster = accounts.length ? '<h3>সাম্প্রতিক অ্যাকাউন্ট</h3><ul>' + accounts.map(account => '<li>' +
     '<a href="/admin/officer?id='+escapeHtml(account.id)+'">'+escapeHtml(account.email)+'</a> · ' + escapeHtml(assignableRoles[account.role]) + (account.role === 'manager' ? '<form method="post" action="/admin/officers"><input type="hidden" name="registration_manager" value="' + escapeHtml(account.id) + '"><button name="registration_allowed" value="' + (account.can_register_members ? '0' : '1') + '">' + (account.can_register_members ? 'সদস্য নিবন্ধনের অনুমতি বন্ধ করুন' : 'সদস্য নিবন্ধনের অনুমতি দিন') + '</button></form>' : '') + assignmentControl(account) + (account.role==='manager'?
     '<form method="post" action="/admin/officers"><input type="hidden" name="collection_manager" value="'+escapeHtml(account.id)+'">'+
     '<button name="collection_allowed" value="'+(account.can_collect_members?'0':'1')+'">'+
-    (account.can_collect_members?'নিজের সদস্যের আদায় বন্ধ করুন':'নিজের সদস্যের আদায় অনুমতি দিন')+'</button></form>':'') + '</li>').join('') + '</ul>' : '';
+    (account.can_collect_members?'নিজের সদস্যের আদায় বন্ধ করুন':'নিজের সদস্যের আদায় অনুমতি দিন')+'</button></form>':'') +
+    memberPermission(account,'edit','সদস্য সম্পাদনার অনুমতি',account.can_edit_members)+
+    (account.role==='manager'?memberPermission(account,'delete','সদস্য স্থায়ীভাবে মুছার অনুমতি',account.can_delete_members):'')+'</li>').join('') + '</ul>' : '';
   return renderWorkspace('অফিসার অ্যাকাউন্ট', 'officers', 'admin',
     (error ? '<p role="alert">' + error + '</p>' : '') + confirmation +
     (created ? '<p><a href="/admin/officers">আরেকটি অ্যাকাউন্ট তৈরি করুন</a></p>' : form + roster));
@@ -815,7 +821,7 @@ async function photoTransfer(request,response,url) {
     const fields=await readForm(request);
     const kind=fields?.get('kind'), id=kind==='nid'?'':fields?.get('id');
     if (!access || access.temporary || session.temporary || (kind!=='nid' && !validRecordId(id)) || !['member','officer','nid'].includes(kind) ||
-      (kind==='officer'?access.role!=='admin' && String(session.accountId)!==id:!access.canRegister))
+      (kind==='officer'?access.role!=='admin' && String(session.accountId)!==id:!(access.canRegister || (kind==='member' && access.canEdit))))
       return send(response,403,render('<p>ছবি যোগ করার অনুমতি নেই।</p>'));
     for (const [key,item] of photoTransfers) if (item.expires<=Date.now() || item.session===session) photoTransfers.delete(key);
     if (photoTransfers.size>=100) return send(response,429,render('<p>একটু পরে আবার চেষ্টা করুন।</p>'));
@@ -971,7 +977,7 @@ async function adminOfficers(request, response) {
   if (request.method === 'GET') {
     const accounts = JSON.parse(await query(
       "SELECT coalesce(json_agg(recent), '[]'::json) FROM (" +
-      "SELECT id::text, username AS email, role, can_register_members, can_manage_assignments, can_collect_members, supervising_manager_id::text FROM vidyanidhi.staff_accounts WHERE society_id = " + singleSociety +
+      "SELECT id::text, username AS email, role, can_register_members, can_manage_assignments, can_collect_members, supervising_manager_id::text,can_edit_members,can_delete_members FROM vidyanidhi.staff_accounts WHERE society_id = " + singleSociety +
       " AND role IN ('manager','credit_officer') ORDER BY id DESC) AS recent;"
     ));
     return send(response, 200, officerPanel({ accounts }));
@@ -1000,6 +1006,16 @@ async function adminOfficers(request, response) {
       );
       if (!saved) return send(response, 403, officerPanel({error:'বরাদ্দের সেটিংস সংরক্ষণ করা যায়নি।'}));
       return redirect(response, '/admin/officers');
+    }
+    if(fields.has('member_permission_staff')){
+      const id=fields.get('member_permission_staff'), kind=fields.get('member_permission'), allowed=fields.get('member_permission_allowed');
+      if(!validRecordId(id)||!['edit','delete'].includes(kind)||!['0','1'].includes(allowed)) return send(response,400,officerPanel({error:'সঠিক কর্মকর্তা ও অনুমতি বেছে নিন।'}));
+      const saved=await query('WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+        " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE) UPDATE vidyanidhi.staff_accounts staff SET '+
+        (kind==='edit'?'can_edit_members':'can_delete_members')+'='+(allowed==='1')+
+        " FROM actor WHERE staff.society_id=actor.society_id AND staff.id="+id+
+        (kind==='edit'?" AND staff.role IN ('manager','credit_officer')":" AND staff.role='manager'")+' RETURNING staff.id;');
+      return saved?redirect(response,'/admin/officers'):send(response,403,officerPanel({error:'অনুমতি পরিবর্তন করা যায়নি।'}));
     }
     if (fields.has('registration_manager') || fields.has('collection_manager')) {
       const collection = fields.has('collection_manager');
@@ -1211,7 +1227,35 @@ async function memberProfile(request,response,url) {
   ].join(' ');
   const ownAssignment = 'EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id)=(m.society_id,m.id) AND own.officer_id=a.id AND own.released_at IS NULL)';
   const managedMember = '((NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments active WHERE (active.society_id,active.member_id)=(m.society_id,m.id) AND active.released_at IS NULL) AND m.registered_by=a.id) OR ' + ownAssignment + ')';
-  const editPolicy = " AND (a.role='admin' OR (a.role='manager' AND a.can_register_members AND " + managedMember + '))';
+  const editPolicy = " AND (a.role='admin' OR ((a.can_edit_members OR (a.role='manager' AND a.can_register_members)) AND " + managedMember + '))';
+  if(url.pathname==='/members/delete'){
+    if(!access.canDelete || !isFormPost(request)) return send(response,403,render('<p>স্থায়ীভাবে মুছার অনুমতি প্রয়োজন।</p>'));
+    const fields=await readForm(request);
+    const number=fields?.get('confirm_number')?.trim().normalize('NFC');
+    if(!number || number.length>32) return send(response,400,render('<p>নিশ্চিত করতে সদস্য নম্বর লিখুন।</p>'));
+    try {
+      const deleted=await query('SELECT vidyanidhi.delete_member_profile('+singleSociety+','+session.accountId+','+id+','+sqlText(number)+');');
+      return deleted==='t'?redirect(response,'/members?deleted=1'):send(response,409,render('<p>নম্বর বা অনুমতি মিলেনি।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
+    } catch(error){
+      if(error.databaseCode!=='23503') throw error;
+      return send(response,409,render('<p>এই সদস্যের হিসাব, ঋণ বা দায়িত্বের ইতিহাস আছে। সদস্যপদ বন্ধ করে রেকর্ড সংরক্ষণ করুন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
+    }
+  }
+  if(url.pathname==='/members/basic'){
+    if(!(access.canEdit || access.canRegister) || !isFormPost(request)) return send(response,403,render('<p>সম্পাদনার অনুমতি প্রয়োজন।</p>'));
+    const fields=await readForm(request);
+    const name=memberContactText(fields?.get('name'),100);
+    const number=fields?.get('number')?.trim().normalize('NFC');
+    if(!name || !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(number??'')) return send(response,400,render('<p>সঠিক সদস্য নম্বর ও নাম দিন।</p>'));
+    try{
+      const changed=await query('UPDATE vidyanidhi.members SET full_name='+sqlText(name)+',member_number='+sqlText(number)+
+        ' WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
+      return changed?redirect(response,path+'&basic_saved=1'):send(response,404,render('<p>সদস্য পাওয়া যায়নি বা অনুমতি বদলেছে।</p>'));
+    }catch(error){
+      if(error.databaseCode!=='23505') throw error;
+      return send(response,409,render('<p>এই সদস্য নম্বরটি ব্যবহৃত হয়েছে।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
+    }
+  }
   if (url.pathname === '/members/status') {
     if (access.role!=='admin' || !isFormPost(request)) return send(response,403,render('<p>শুধু অ্যাডমিন সদস্যের অবস্থা বদলাতে পারবেন।</p>'));
     const fields=await readForm(request);
@@ -1244,7 +1288,7 @@ async function memberProfile(request,response,url) {
     return send(response,200,Buffer.from(encoded,'base64'),type);
   }
   if (url.pathname === '/members/identity') {
-    if (!access.canRegister || !isFormPost(request)) return send(response,403,render('<p>নিবন্ধনের তথ্য বদলাতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
+    if (!(access.canEdit || access.canRegister) || !isFormPost(request)) return send(response,403,render('<p>নিবন্ধনের তথ্য বদলাতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
     const fields=await readForm(request);
     if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     const entry=memberRegistrationDetails(fields);
@@ -1256,7 +1300,7 @@ async function memberProfile(request,response,url) {
     return redirect(response,path+'&identity_saved=1');
   }
   if (url.pathname === '/members/contact') {
-    if (!access.canRegister || !isFormPost(request)) return send(response,403,render('<p>যোগাযোগের তথ্য বদলাতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
+    if (!(access.canEdit || access.canRegister) || !isFormPost(request)) return send(response,403,render('<p>যোগাযোগের তথ্য বদলাতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
     const fields=await readForm(request);
     if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     const mobile=normalizeMemberMobile(fields.get('mobile'));
@@ -1271,7 +1315,7 @@ async function memberProfile(request,response,url) {
     return redirect(response,path+'&contact_saved=1');
   }
   if (request.method === 'POST') {
-    if (!access.canRegister || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
+    if (!(access.canEdit || access.canRegister) || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
     const {photo,type,status}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'member',id)??{status:409}):await readProfilePhoto(request);
     if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     const result = await query("UPDATE vidyanidhi.members SET photo_type='" + type + "',photo_bytes=decode('" +
@@ -1284,7 +1328,7 @@ async function memberProfile(request,response,url) {
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const member = JSON.parse(row);
-  const canEdit=access.role==='admin' || (access.canRegister && member.can_manage_member);
+  const canEdit=access.role==='admin' || ((access.canEdit || access.canRegister) && member.can_manage_member);
   const savings = await savingsDetails(session,id,'NULL',true);
   if (!savings) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const loan = await query([
@@ -1314,7 +1358,7 @@ async function memberProfile(request,response,url) {
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form>'+photoQrButton('member',id)+'</details>' : '';
   const dateLabel=new Intl.DateTimeFormat('bn-BD',{dateStyle:'medium',timeZone:'Asia/Dhaka'});
   const memberDate=value=>value?dateLabel.format(new Date(value+'T00:00:00Z')):'তথ্য বাকি';
-  const identity = access.role==='credit_officer'?'':'<section class="profile-panel"><h3>নিবন্ধনের তথ্য</h3><dl>'+
+  const identity = access.role==='credit_officer' && !canEdit?'':'<section class="profile-panel"><h3>নিবন্ধনের তথ্য</h3><dl>'+
     '<dt>জন্মতারিখ</dt><dd>'+memberDate(member.birth_on)+'</dd><dt>যোগদানের তারিখ</dt><dd>'+memberDate(member.joined_on)+'</dd>'+
     '<dt>বর্তমান ঠিকানা</dt><dd>'+escapeHtml(member.current_address??'তথ্য বাকি')+'</dd>'+
     '<dt>স্থায়ী ঠিকানা</dt><dd>'+escapeHtml(member.permanent_address??'তথ্য বাকি')+'</dd><dt>এলাকা</dt><dd>'+escapeHtml(member.area??'দেওয়া হয়নি')+'</dd></dl>'+
@@ -1327,7 +1371,7 @@ async function memberProfile(request,response,url) {
       '<label>এলাকা (ঐচ্ছিক)<input name="area" maxlength="80" value="'+escapeHtml(member.area??'')+'"></label><button>তারিখ ও ঠিকানা সংরক্ষণ করুন</button></form></details>':'')+'</section>';
   const registered=url.searchParams.get('created')==='1' && !member.photo && canEdit?
     '<p role="status">সদস্য নিবন্ধিত হয়েছে। এখন সদস্যের ছবি যোগ করুন।</p>':'';
-  const contact = access.role === 'credit_officer' ? '' :
+  const contact = access.role === 'credit_officer' && !canEdit ? '' :
     '<section class="profile-panel"><h3>যোগাযোগ</h3>'+
     (url.searchParams.get('contact_saved')==='1' ? '<p role="status">যোগাযোগ ও নমিনির তথ্য সংরক্ষিত হয়েছে।</p>' : '')+
     '<dl><dt>সদস্যের নিজের মোবাইল</dt><dd>'+escapeHtml(member.mobile??'তথ্য বাকি')+'</dd>'+
@@ -1369,14 +1413,22 @@ async function memberProfile(request,response,url) {
     '<select id="membership-status" name="status">'+Object.entries(memberStatuses).map(([value,label])=>
       '<option value="'+value+'"'+(value===member.status?' selected':'')+'>'+label+'</option>').join('')+
     '</select><button>অবস্থা সংরক্ষণ করুন</button></form></details>':'';
-  const hasDetails=Boolean(form || identity || contact || statusForm);
+  const basicForm=canEdit?'<details class="profile-panel"><summary>নাম ও সদস্য নম্বর বদলান</summary><form method="post" action="/members/basic?id='+id+'">'+
+    '<label>পূর্ণ নাম<input name="name" maxlength="100" required value="'+escapeHtml(member.full_name)+'"></label>'+
+    '<label>সদস্য নম্বর<input name="number" maxlength="32" required value="'+escapeHtml(member.member_number)+'"></label><button>পরিবর্তন সংরক্ষণ করুন</button></form></details>':'';
+  const deleteForm=access.canDelete && (access.role==='admin' || member.can_manage_member)?
+    '<details class="profile-panel"><summary>সদস্য স্থায়ীভাবে মুছুন</summary>'+
+    '<p>এই কাজ ফেরানো যাবে না। সদস্যের ছবি ও NID নথিও মুছে যাবে। হিসাব বা দায়িত্বের ইতিহাস থাকলে মুছা যাবে না।</p>'+
+    '<form method="post" action="/members/delete?id='+id+'"><label>নিশ্চিত করতে সদস্য নম্বর '+escapeHtml(member.member_number)+
+    ' লিখুন<input name="confirm_number" required maxlength="32" autocomplete="off"></label><button>স্থায়ীভাবে মুছুন</button></form></details>':'';
+  const hasDetails=Boolean(form || identity || contact || statusForm || basicForm || deleteForm);
   const missingGroups = canEdit ? requiredMemberProfileGroups
     .filter(([,fields])=>fields.some(field=>!member[field])).map(([label])=>label) : [];
-  const editing=url.searchParams.has('created') || url.searchParams.has('identity_saved') || url.searchParams.has('contact_saved') || url.searchParams.has('status_saved');
+  const editing=url.searchParams.has('created') || url.searchParams.has('identity_saved') || url.searchParams.has('contact_saved') || url.searchParams.has('status_saved') || url.searchParams.has('basic_saved');
   const details=hasDetails?'<details class="profile-panel profile-details"'+(editing?' open':'')+'><summary>ছবি ও সদস্যের তথ্য'+
     (missingGroups.length?' · তথ্য বাকি':'')+'</summary>'+
     (missingGroups.length?'<p class="profile-incomplete">'+missingGroups.join(' এবং ')+' পূরণ করুন।</p>':'')+
-    '<div class="profile-detail-grid">'+form+identity+contact+statusForm+
+    '<div class="profile-detail-grid">'+basicForm+form+identity+contact+statusForm+deleteForm+
     (access.role==='admin' && member.has_nid_document?'<section class="profile-panel"><h3>NID নথি</h3><p><a href="/members/nid-image?id='+id+'&amp;side=front">সামনের ছবি</a> · <a href="/members/nid-image?id='+id+'&amp;side=back">পেছনের ছবি</a></p></section>':'')+
     '</div></details>':'';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
@@ -3375,7 +3427,7 @@ async function loanRoutes(request, response, url) {
 
 
 const auditLabels = {
-  member_status_changed: 'সদস্যের অবস্থা পরিবর্তন',
+  member_status_changed: 'সদস্যের অবস্থা পরিবর্তন', member_deleted:'সদস্য স্থায়ীভাবে মুছা হয়েছে',
   collection_recorded: 'আদায় নথিভুক্ত', savings_posted: 'সঞ্চয় পোস্ট',
   loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
   loan_second_approved: 'ঋণের দ্বিতীয় অনুমোদন', loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
@@ -3751,7 +3803,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     const url = new URL(request.url, 'http://localhost');
     if ((url.pathname === '/members/profile' && ['GET','POST'].includes(request.method)) ||
         (['/members/photo','/members/nid-image'].includes(url.pathname) && request.method === 'GET') ||
-        (['/members/contact','/members/identity','/members/status'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
+        (['/members/contact','/members/identity','/members/status','/members/basic','/members/delete'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
     if (['/photo-transfer','/photo-transfer/qr','/photo-transfer/image'].includes(url.pathname) && request.method==='GET' ||
         url.pathname==='/photo-transfer/start' && request.method==='POST' ||
         url.pathname==='/photo-transfer/phone' && ['GET','POST'].includes(request.method)) return await photoTransfer(request,response,url);
