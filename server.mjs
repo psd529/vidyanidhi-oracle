@@ -742,7 +742,12 @@ function sqlText(value) {
   return "convert_from(decode('" + Buffer.from(value).toString('base64') + "','base64'),'UTF8')";
 }
 
-function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false) {
+const requiredMemberProfileGroups = [
+  ['নিবন্ধনের তথ্য',['birth_on','joined_on','current_address','permanent_address']],
+  ['যোগাযোগ ও নমিনির তথ্য',['mobile','nominee_name','nominee_relationship','nominee_mobile']],
+];
+
+function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false) {
   const list = rows.slice(0,50).map(row => {
     const id=escapeHtml(row.id);
     return '<li><div><a class="member-list-name" href="/members/profile?id='+id+'">'+escapeHtml(row.full_name)+'</a>'+
@@ -765,15 +770,21 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" value="'+draftValue('nominee_relationship')+'" required>' +
     '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required>' +
     '</div></fieldset><button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
-  const assignmentFilter = escapeHtml(new URLSearchParams({q:term,...(unassigned?{}:{unassigned:'1'})}));
-  const filters = role==='admin'?'<p><a class="profile-link" href="/members?'+assignmentFilter+'">'+
-    (unassigned?'সব সদস্য দেখুন':'বরাদ্দ হয়নি এমন সদস্য দেখুন')+'</a></p>':role === 'manager' ? '<p><a class="profile-link" href="'+(mine?'/members':'/members?mine=1')+'">'+
+  const filterParams = (showUnassigned,showIncomplete) => ({
+    q:term,...(mine?{mine:'1'}:{}),...(showUnassigned?{unassigned:'1'}:{}),...(showIncomplete?{incomplete:'1'}:{}),
+  });
+  const filterUrl = (showUnassigned,showIncomplete) =>
+    '/members?'+escapeHtml(new URLSearchParams(filterParams(showUnassigned,showIncomplete)));
+  const filters = role==='admin'?'<nav class="member-list-pagination" aria-label="সদস্য তালিকার ফিল্টার">'+
+    '<a class="profile-link" href="'+filterUrl(!unassigned,incomplete)+'">'+(unassigned?'বরাদ্দ ফিল্টার সরান':'বরাদ্দ হয়নি')+'</a>'+
+    '<a class="profile-link" href="'+filterUrl(unassigned,!incomplete)+'">'+(incomplete?'তথ্য ফিল্টার সরান':'তথ্য বাকি')+'</a></nav>':role === 'manager' ? '<p><a class="profile-link" href="'+(mine?'/members':'/members?mine=1')+'">'+
     (mine?'সব সদস্য দেখুন':'আমার বরাদ্দকৃত সদস্য দেখুন')+'</a></p>' : '';
-  const pageLink = value => escapeHtml(new URLSearchParams({q:term,page:String(value),...(mine?{mine:'1'}:{}),...(unassigned?{unassigned:'1'}:{})}));
-  return renderWorkspace(unassigned?'বরাদ্দ হয়নি এমন সদস্য':mine?'আমার বরাদ্দকৃত সদস্য':canCollect?'আমার সদস্য':'সদস্য তালিকা','members',role,
+  const pageLink = value => escapeHtml(new URLSearchParams({...filterParams(unassigned,incomplete),page:String(value)}));
+  return renderWorkspace(incomplete?'তথ্য বাকি এমন সদস্য':unassigned?'বরাদ্দ হয়নি এমন সদস্য':mine?'আমার বরাদ্দকৃত সদস্য':canCollect?'আমার সদস্য':'সদস্য তালিকা','members',role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
     filters + '<form class="member-list-search" action="/members" method="get">'+
-    (mine?'<input type="hidden" name="mine" value="1">':'')+(unassigned?'<input type="hidden" name="unassigned" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+
+    (mine?'<input type="hidden" name="mine" value="1">':'')+(unassigned?'<input type="hidden" name="unassigned" value="1">':'')+
+    (incomplete?'<input type="hidden" name="incomplete" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+
     '<input type="search" id="member-search" name="q" value="'+escapeHtml(term)+'" maxlength="100"><button type="submit">খুঁজুন</button></form>'+
     (canCreate || role==='admin'?'<div class="member-list-tools">'+createForm+
       (role==='admin'?'<a href="/members/import">পুরোনো সদস্য যোগ করুন</a>':'')+'</div>':'')+
@@ -1035,10 +1046,8 @@ async function memberProfile(request,response,url) {
     (receipts ? '<section class="profile-panel"><h3>সাম্প্রতিক আদায়ের রসিদ</h3><ul>' + receipts + '</ul></section>' : '') +
     (withdrawals ? '<section class="profile-panel"><h3>সাম্প্রতিক সঞ্চয় উত্তোলন</h3><ul>' + withdrawals + '</ul></section>' : '') + '</div>' : '';
   const hasDetails=Boolean(form || identity || contact);
-  const missingGroups = canEdit ? [
-    ...([member.birth_on,member.joined_on,member.current_address,member.permanent_address].every(Boolean) ? [] : ['নিবন্ধনের তথ্য']),
-    ...([member.mobile,member.nominee_name,member.nominee_relationship,member.nominee_mobile].every(Boolean) ? [] : ['যোগাযোগ ও নমিনির তথ্য']),
-  ] : [];
+  const missingGroups = canEdit ? requiredMemberProfileGroups
+    .filter(([,fields])=>fields.some(field=>!member[field])).map(([label])=>label) : [];
   const editing=url.searchParams.has('created') || url.searchParams.has('identity_saved') || url.searchParams.has('contact_saved');
   const details=hasDetails?'<details class="profile-panel profile-details"'+(editing?' open':'')+'><summary>ছবি ও সদস্যের তথ্য'+
     (missingGroups.length?' · তথ্য বাকি':'')+'</summary>'+
@@ -1125,6 +1134,7 @@ async function members(request, response, url) {
   const termSql = sqlText(term);
   const mine = access.role==='manager' && url.searchParams.get('mine')==='1';
   const unassigned = access.role==='admin' && url.searchParams.get('unassigned')==='1';
+  const incomplete = access.role==='admin' && url.searchParams.get('incomplete')==='1';
   const rawPage = url.searchParams.get('page') ?? '1';
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
   const rows = JSON.parse(await query(
@@ -1138,11 +1148,12 @@ async function members(request, response, url) {
     'AND a.member_id = m.id AND a.officer_id = actor.id AND a.released_at IS NULL))) ' +
      (mine ? 'AND EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id,own.officer_id)=(m.society_id,m.id,actor.id) AND own.released_at IS NULL) ' : '') +
     (unassigned ? 'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments current_assignment WHERE (current_assignment.society_id,current_assignment.member_id)=(m.society_id,m.id) AND current_assignment.released_at IS NULL) ' : '') +
+    (incomplete ? 'AND ('+requiredMemberProfileGroups.flatMap(([,fields])=>fields).map(field=>"coalesce(m."+field+"::text,'')=''").join(' OR ')+') ' : '')+
     'AND (strpos(lower(normalize(m.full_name)), lower(normalize(' + termSql + '))) > 0 ' +
     "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0) " +
     'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
   ));
-  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.canCollect && (access.role==='credit_officer'||mine), access.role, access.canAssign && !mine, mine, undefined, unassigned));
+  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.canCollect && (access.role==='credit_officer'||mine), access.role, access.canAssign && !mine, mine, undefined, unassigned, incomplete));
 }
 
 
