@@ -837,6 +837,8 @@ async function photoTransfer(request,response,url) {
   if (url.pathname==='/photo-transfer/phone') {
     const nid=transfer.kind==='nid';
     const side=url.searchParams.get('side')==='back'?'back':'front';
+    if(nid && request.method==='GET' && side==='front' && transfer.photo && !transfer.back) return redirect(response,phone+'&side=back');
+    if(nid && request.method==='GET' && transfer.back) return send(response,200,render('<p>NID-এর দুই পাশ পৌঁছেছে। কম্পিউটারে নিবন্ধনের ফরম দেখুন।</p>'));
     if (transfer.uploading || (nid ? (side==='back' ? !transfer.photo || transfer.back : transfer.photo) : transfer.photo))
       return send(response,409,render('<p>এই ধাপের ছবি ইতিমধ্যে পাঠানো হয়েছে অথবা আগের ধাপ বাকি।</p>'));
     const uploadRoute=phone+(nid && side==='back'?'&amp;side=back':'');
@@ -874,7 +876,7 @@ async function photoTransfer(request,response,url) {
     (nid?'<p role="status">NID-এর দুই পাশ থেকে তথ্য পড়া হচ্ছে…</p><form id="auto-nid" method="post" action="'+confirmRoute+'"></form><script>'+autoNidScript+'</script>':
       '<form method="post" action="'+confirmRoute+'"><button>এই ছবি সংরক্ষণ করুন</button></form>'):
     '<img src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="220">'+
-    '<p>'+(nid?'একবার QR স্ক্যান করে প্রথমে সামনে, তারপর পেছনের ছবি পাঠান।':'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+' QR পাঁচ মিনিট কার্যকর।</p><p><a href="/photo-transfer?key='+key+'">ছবি এসেছে কি না দেখুন</a></p>';
+    '<p role="status">'+(nid?(transfer.photo?'সামনের ছবি এসেছে। এখন ফোনে পেছনের ছবি তুলে পাঠান। ফোনের পেজ বন্ধ হলে এই QR আবার স্ক্যান করুন।':'একবার QR স্ক্যান করে প্রথমে সামনে, তারপর পেছনের ছবি পাঠান।'):'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+'</p><p>QR পাঁচ মিনিট কার্যকর।</p><p><a href="/photo-transfer?key='+key+'">ছবি এসেছে কি না দেখুন</a></p>';
   return send(response,200,render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">প্রোফাইলে ফিরুন</a></p>'));
 }
 
