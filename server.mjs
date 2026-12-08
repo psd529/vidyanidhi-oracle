@@ -298,6 +298,21 @@ function renderWorkspace(title, active, role, content) {
     .amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .report-actions { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
     .screen-motto { display: block; margin-bottom: .15rem; font-size: .75em; font-weight: 500; }
+    .member-list-search { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:.4rem .65rem; }
+    .member-list-search label { grid-column:1/-1; margin:0; }
+    .member-list-search button { margin:0; }
+    .member-list-tools { display:flex; flex-wrap:wrap; align-items:baseline; gap:.55rem 1rem; margin:1rem 0; }
+    .member-list-tools details { flex:1 1 11rem; }
+    .member-list-tools details[open] { flex-basis:100%; }
+    .member-list-tools summary { cursor:pointer; color:#075e55; font-weight:700; }
+    .member-list { list-style:none; padding:0; border:1px solid var(--line); border-radius:.85rem; margin:1rem 0; }
+    .member-list li { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.35rem 1.1rem; padding:.7rem .95rem; }
+    .member-list li+li { border-top:1px solid var(--line); }
+    .member-list-name { display:block; color:#155749; font-weight:750; overflow-wrap:anywhere; }
+    .member-list-number { display:block; color:#526663; font-size:.86rem; }
+    .member-row-actions { display:flex; flex-wrap:wrap; gap:.25rem .8rem; font-size:.88rem; }
+    .member-row-actions a { padding:.3rem 0; }
+    .member-list-pagination { display:flex; flex-wrap:wrap; gap:.75rem; }
     .member-profile { --profile-line:#dce8e4; --profile-muted:#4c625f; display:grid; gap:1rem; }
     .member-identity { display:flex; align-items:center; gap:1rem; min-width:0; padding:clamp(1rem,3.5vw,1.65rem);
       border-radius:1rem; color:#fff; background:linear-gradient(125deg,#123e38,#176754); }
@@ -727,11 +742,15 @@ function sqlText(value) {
 }
 
 function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams()) {
-  const list = rows.slice(0, 50).map(row => '<li><bdi class="member-meta">' + escapeHtml(row.member_number) + '</bdi> <strong>' +
-    '<a href="/members/profile?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.full_name) + '</a></strong>' +
-    (canAssign ? ' <a href="/members/assignment?id=' + escapeHtml(row.id) + '">দায়িত্ব বণ্টন</a>' : '') +
-    (canCollect ? ' <a href="/members/collection?id=' + escapeHtml(row.id) + '">আদায় নিন</a>' : '') + ' <a href="/members/savings?id=' + escapeHtml(row.id) + '">সঞ্চয়</a>' +
-    (role === 'admin' || role === 'credit_officer' ? ' <a href="/loans/new?id=' + escapeHtml(row.id) + '">ঋণ আবেদন</a>' : '') + '</li>').join('');
+  const list = rows.slice(0,50).map(row => {
+    const id=escapeHtml(row.id);
+    return '<li><div><a class="member-list-name" href="/members/profile?id='+id+'">'+escapeHtml(row.full_name)+'</a>'+
+      '<bdi class="member-list-number">'+escapeHtml(row.member_number)+'</bdi></div><div class="member-row-actions">'+
+      (canCollect?'<a href="/members/collection?id='+id+'">আদায় নিন</a>':'')+
+      '<a href="/members/savings?id='+id+'">সঞ্চয়</a>'+
+      (canAssign?'<a href="/members/assignment?id='+id+'">দায়িত্ব বণ্টন</a>':'')+
+      (role==='admin' || role==='credit_officer'?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</div></li>';
+  }).join('');
   const draftValue=(name,fallback='')=>escapeHtml(draft.get(name)??fallback);
   const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form class="member-registration" action="/members" method="post"><fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required>' +
@@ -750,13 +769,16 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   const pageLink = value => escapeHtml(new URLSearchParams({q:term,page:String(value),...(mine?{mine:'1'}:{})}));
   return renderWorkspace(mine?'আমার বরাদ্দকৃত সদস্য':canCollect?'আমার সদস্য':'সদস্য তালিকা','members',role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
-    filters + '<form action="/members" method="get">'+(mine?'<input type="hidden" name="mine" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>' +
-    '<input id="member-search" name="q" value="' + escapeHtml(term) + '" maxlength="100">' +
-    '<button type="submit">খুঁজুন</button></form>' +
-    (list ? '<ul class="items">' + list + '</ul>' : '<p>কোনো সদস্য পাওয়া যায়নি।</p>') +
-    (page > 1 ? '<p><a href="/members?' + pageLink(page-1) + '">আগের পৃষ্ঠা</a></p>' : '') +
-    (rows.length > 50 ? '<p><a href="/members?' + pageLink(page+1) + '">পরের পৃষ্ঠা</a></p>' : '') +
-    createForm + (role === 'admin' ? '<p><a href="/members/import">পুরোনো সদস্যের নাম যোগ করুন</a></p>' : ''));
+    filters + '<form class="member-list-search" action="/members" method="get">'+
+    (mine?'<input type="hidden" name="mine" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+
+    '<input type="search" id="member-search" name="q" value="'+escapeHtml(term)+'" maxlength="100"><button type="submit">খুঁজুন</button></form>'+
+    (canCreate || role==='admin'?'<div class="member-list-tools">'+createForm+
+      (role==='admin'?'<a href="/members/import">পুরোনো সদস্য যোগ করুন</a>':'')+'</div>':'')+
+    (list?'<ul class="member-list">'+list+'</ul>':'<p>কোনো সদস্য পাওয়া যায়নি।</p>')+
+    (page>1 || rows.length>50?'<nav class="member-list-pagination" aria-label="সদস্য তালিকার পৃষ্ঠা">'+
+      (page>1?'<a href="/members?'+pageLink(page-1)+'">আগের পৃষ্ঠা</a>':'')+
+      (rows.length>50?'<a href="/members?'+pageLink(page+1)+'">পরের পৃষ্ঠা</a>':'')+'</nav>':''));
+
 }
 
 function legacyMemberImportRows(input) {
@@ -1105,7 +1127,8 @@ async function members(request, response, url) {
     'SELECT 1 FROM vidyanidhi.member_assignments AS a WHERE a.society_id = m.society_id ' +
     'AND a.member_id = m.id AND a.officer_id = actor.id AND a.released_at IS NULL))) ' +
      (mine ? 'AND EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id,own.officer_id)=(m.society_id,m.id,actor.id) AND own.released_at IS NULL) ' : '') +
-    'AND (strpos(lower(m.full_name), lower(' + termSql + ')) > 0 OR strpos(lower(m.member_number), lower(' + termSql + ')) > 0) ' +
+    'AND (strpos(lower(normalize(m.full_name)), lower(normalize(' + termSql + '))) > 0 ' +
+    "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0) " +
     'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
   ));
   return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.canCollect && (access.role==='credit_officer'||mine), access.role, access.canAssign && !mine, mine));
