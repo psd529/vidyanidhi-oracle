@@ -306,17 +306,47 @@ function renderWorkspace(title, active, role, content, {dashboard = false} = {})
     .member-list-search { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:.4rem .65rem; }
     .member-list-search label { grid-column:1/-1; margin:0; }
     .member-list-search button { margin:0; }
-    .member-list-tools { display:flex; flex-wrap:wrap; align-items:baseline; gap:.55rem 1rem; margin:1rem 0; }
-    .member-list-tools details { flex:1 1 11rem; }
-    .member-list-tools details[open] { flex-basis:100%; }
-    .member-list-tools summary { cursor:pointer; color:#075e55; font-weight:700; }
+    .member-directory-tools { display:grid; gap:.8rem; padding:1rem; border:1px solid var(--line); border-radius:1rem; background:#f4f8f5; }
+    .member-directory-tools form { margin:0; }
+    .member-list-tools { display:flex; flex-wrap:wrap; align-items:baseline; gap:.6rem; margin:1rem 0 1.35rem; }
+    .member-list-tools > a,.member-list-tools > details > summary { display:block; padding:.55rem .85rem; border:1px solid var(--line); border-radius:.65rem; background:#f4f8f5; color:var(--link); font-weight:700; text-decoration:none; }
+    .member-list-tools > a:hover,.member-list-tools > details > summary:hover { background:var(--soft); }
+    .member-list-tools > details > summary { background:var(--primary); border-color:var(--primary); color:#fff; }
+    .member-list-tools > details > summary:hover { background:#084c3b; }
+    .member-list-tools > details > summary::before { content:'+'; margin-inline-end:.5rem; }
+    .member-list-tools > details[open] > summary::before { content:'−'; }
+    .member-list-tools > details { margin:0; padding:0; border:0; }
+    .member-list-tools .member-registration { margin-block-end:0; }
+    .member-directory-results { margin-block-start:1.15rem; }
+    .member-directory-results h2 { margin:0; font-size:1.15rem; }
+    .member-directory-results > p { color:var(--muted); margin:.3rem 0 0; }
+    .member-list-tools > details { flex:0 1 auto; }
+    .member-list-tools > details[open] { flex-basis:100%; }
+    .member-directory-tools .member-list-pagination a { padding:.35rem .6rem; min-height:2.4rem; border:1px solid var(--line); border-radius:2rem; background:#fff; font-size:.88rem; text-decoration:none; }
+    .member-directory-tools .member-list-pagination a:hover { background:var(--soft); }
+    .member-directory-tools .member-list-pagination a.filter-active { background:#dbeee2; border-color:#8ab9a4; }
     .member-list { list-style:none; padding:0; border:1px solid var(--line); border-radius:.85rem; margin:1rem 0; }
-    .member-list li { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.35rem 1.1rem; padding:.7rem .95rem; }
+    .member-list li { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.55rem 1.1rem; padding:.85rem .95rem; }
+    .member-list li:first-child { border-radius:.85rem .85rem 0 0; }
+    .member-list li:last-child { border-radius:0 0 .85rem .85rem; }
+    .member-list li:focus-within,.member-list li:hover { background:#f4f8f5; }
+    .member-list-meta { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .6rem; margin-block-start:.25rem; }
+    .member-assigned-officer { color:var(--muted); font-size:.86rem; }
+    .member-status { display:inline-flex; align-items:center; padding:.14rem .54rem; border-radius:1rem; background:#f4e9da; color:#684721; font-size:.79rem; font-weight:650; }
+    .member-status-active { background:#e0f3e7; color:#18583c; }
+    .member-identity .member-status { margin-inline-start:.45rem; vertical-align:middle; }
+    .member-profile-back { justify-self:start; }
+    .member-profile .profile-panel { background:#fbfdfb; border-radius:1rem; }
+    @media (max-width:540px) {
+      .member-list li { align-items:flex-start; }
+      .member-row-actions { flex-basis:100%; }
+    }
     .member-list li+li { border-top:1px solid var(--line); }
     .member-list-name { display:block; color:#155749; font-weight:750; overflow-wrap:anywhere; }
     .member-list-number { display:block; color:#526663; font-size:.86rem; }
     .member-row-actions { display:flex; flex-wrap:wrap; gap:.25rem .8rem; font-size:.88rem; }
-    .member-row-actions a { padding:.3rem 0; }
+    .member-row-actions a { padding:.25rem .5rem; border-radius:.45rem; }
+    .member-row-actions a:hover { background:var(--soft); }
     .member-list-pagination { display:flex; flex-wrap:wrap; gap:.75rem; }
     .member-profile { --profile-line:#dce8e4; --profile-muted:#4c625f; display:grid; gap:1rem; }
     .member-identity { display:flex; align-items:center; gap:1rem; min-width:0; padding:clamp(1rem,3.5vw,1.65rem);
@@ -1107,11 +1137,20 @@ const requiredMemberProfileGroups = [
 const memberIncompleteSql = '('+requiredMemberProfileGroups.flatMap(([,fields])=>fields)
   .map(field=>"coalesce(m."+field+"::text,'')=''").join(' OR ')+')';
 
+function memberStatusBadge(status) {
+  const label = memberStatuses[status];
+  if (!label) return '';
+  return '<span class="member-status' + (status === 'active' ? ' member-status-active' : '') +
+    '">' + escapeHtml(label) + '</span>';
+}
+
 function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false, former = false, registrationNotice = '') {
-  const list = rows.slice(0,50).map(row => {
+  const visibleRows = rows.slice(0,50);
+  const list = visibleRows.map(row => {
     const id=escapeHtml(row.id);
     return '<li><div><a class="member-list-name" href="/members/profile?id='+id+'">'+escapeHtml(row.full_name)+'</a>'+
-      '<bdi class="member-list-number">'+escapeHtml(row.member_number)+'</bdi>'+(row.status!=='active'?'<span class="member-list-number">'+memberStatuses[row.status]+'</span>':'')+'</div><div class="member-row-actions">'+
+      '<div class="member-list-meta"><bdi class="member-list-number">'+escapeHtml(row.member_number)+'</bdi>'+
+      memberStatusBadge(row.status)+'</div>'+(row.officer_name?'<span class="member-assigned-officer">দায়িত্বে: '+escapeHtml(row.officer_name)+'</span>':'<span class="member-assigned-officer">এখনো অফিসার বরাদ্দ হয়নি</span>')+'</div><div class="member-row-actions">'+
       (canCollect?'<a href="/members/collection?id='+id+'">আদায় নিন</a>':'')+
       '<a href="/members/savings?id='+id+'">সঞ্চয়</a>'+
       (canAssign && row.status==='active'?'<a href="/members/assignment?id='+id+'">দায়িত্ব বণ্টন</a>':'')+
@@ -1139,25 +1178,26 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   const filterUrl = (showUnassigned,showIncomplete) =>
     '/members?'+escapeHtml(new URLSearchParams(filterParams(showUnassigned,showIncomplete)));
   const filters = role==='admin'?'<nav class="member-list-pagination" aria-label="সদস্য তালিকার ফিল্টার">'+
-    '<a class="profile-link" href="'+filterUrl(!unassigned,incomplete)+'">'+(unassigned?'বরাদ্দ ফিল্টার সরান':'বরাদ্দ হয়নি')+'</a>'+
-    '<a class="profile-link" href="'+filterUrl(unassigned,!incomplete)+'">'+(incomplete?'তথ্য ফিল্টার সরান':'তথ্য বাকি')+'</a>'+
+    '<a class="profile-link'+(unassigned?' filter-active':'')+'" href="'+filterUrl(!unassigned,incomplete)+'">'+(unassigned?'বরাদ্দ ফিল্টার সরান':'বরাদ্দ হয়নি')+'</a>'+
+    '<a class="profile-link'+(incomplete?' filter-active':'')+'" href="'+filterUrl(unassigned,!incomplete)+'">'+(incomplete?'তথ্য ফিল্টার সরান':'তথ্য বাকি')+'</a>'+
     '<a class="profile-link" href="/members'+(former?'':'?former=1')+'">'+(former?'সক্রিয় সদস্য':'নিষ্ক্রিয়, স্থগিত ও বন্ধ সদস্য')+'</a></nav>':role === 'manager' ? '<p><a class="profile-link" href="'+(mine?'/members':'/members?mine=1')+'">'+
     (mine?'সব সদস্য দেখুন':'আমার বরাদ্দকৃত সদস্য দেখুন')+'</a></p>' : '';
   const pageLink = value => escapeHtml(new URLSearchParams({...filterParams(unassigned,incomplete),page:String(value)}));
   return renderWorkspace(former?'নিষ্ক্রিয়, স্থগিত ও বন্ধ সদস্য':incomplete?'তথ্য বাকি এমন সদস্য':unassigned?'বরাদ্দ হয়নি এমন সদস্য':mine?'আমার বরাদ্দকৃত সদস্য':canCollect?'আমার সদস্য':'সদস্য তালিকা','members',role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
     (registrationNotice?'<p role="status">'+registrationNotice+'</p>':'')+
-    filters + '<form class="member-list-search" action="/members" method="get">'+
+    '<div class="member-directory-tools"><form class="member-list-search" action="/members" method="get">'+
     (mine?'<input type="hidden" name="mine" value="1">':'')+(unassigned?'<input type="hidden" name="unassigned" value="1">':'')+
     (incomplete?'<input type="hidden" name="incomplete" value="1">':'')+(former?'<input type="hidden" name="former" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+
-    '<input type="search" id="member-search" name="q" value="'+escapeHtml(term)+'" maxlength="100"><button type="submit">খুঁজুন</button></form>'+
+    '<input type="search" id="member-search" name="q" value="'+escapeHtml(term)+'" maxlength="100"><button type="submit">অনুসন্ধান</button></form>'+filters+'</div>'+
     (canCreate || role==='admin'?'<div class="member-list-tools">'+createForm+
       (canCreate?'<a href="/members/nid">NID ছবি দিয়ে শুরু</a>':'')+
       (role==='admin'?'<a href="/members/import">পুরোনো সদস্য যোগ করুন</a>':'')+'</div>':'')+
-    (list?'<ul class="member-list">'+list+'</ul>':'<p>কোনো সদস্য পাওয়া যায়নি।</p>')+
+    '<section class="member-directory-results" aria-labelledby="member-results-heading"><h2 id="member-results-heading">সদস্য নিবন্ধন তালিকা</h2>'+
+    (list?'<p>এই পৃষ্ঠায় '+new Intl.NumberFormat('bn-BD').format(visibleRows.length)+' জন সদস্য</p><ul class="member-list">'+list+'</ul>':'<p>কোনো সদস্য পাওয়া যায়নি।</p>')+
     (page>1 || rows.length>50?'<nav class="member-list-pagination" aria-label="সদস্য তালিকার পৃষ্ঠা">'+
       (page>1?'<a href="/members?'+pageLink(page-1)+'">আগের পৃষ্ঠা</a>':'')+
-      (rows.length>50?'<a href="/members?'+pageLink(page+1)+'">পরের পৃষ্ঠা</a>':'')+'</nav>':''));
+      (rows.length>50?'<a href="/members?'+pageLink(page+1)+'">পরবর্তী পৃষ্ঠা</a>':'')+'</nav>':'')+'</section>');
 
 }
 
@@ -1468,9 +1508,8 @@ async function memberProfile(request,response,url) {
     (access.role==='admin' && member.has_nid_document?'<section class="profile-panel"><h3>NID নথি</h3><p><a href="/members/nid-image?id='+id+'&amp;side=front">সামনের ছবি</a> · <a href="/members/nid-image?id='+id+'&amp;side=back">পেছনের ছবি</a></p></section>':'')+
     '</div></details>':'';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
-    registered + (url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'') + '<div class="member-profile"><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
-    '</h2><p>সদস্য নম্বর ' + escapeHtml(member.member_number) + '</p>' +
-    (member.status!=='active'?'<p>সদস্যের অবস্থা: '+memberStatuses[member.status]+'</p>':'') +
+    registered + (url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'') + '<div class="member-profile"><a class="profile-link member-profile-back" href="/members">সদস্য তালিকায় ফিরুন</a><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
+    '</h2><p>সদস্য নম্বর <bdi>' + escapeHtml(member.member_number) + '</bdi>' + memberStatusBadge(member.status) + '</p>' +
     (member.officer ? '<p>দায়িত্বপ্রাপ্ত অফিসার ' + escapeHtml(member.officer) + '</p>' : '') + '</div></div>' +
     '<dl class="profile-metrics">' + metrics.map(([label,value]) => '<div><dt>' + escapeHtml(label) + '</dt><dd>' +
       escapeHtml(value) + '</dd></div>').join('') + '</dl>' + links +
@@ -1633,7 +1672,9 @@ async function members(request, response, url) {
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
   const rows = JSON.parse(await query(
     "SELECT coalesce(json_agg(m ORDER BY m.full_name, m.id), '[]'::json) FROM (" +
-    'SELECT m.id::text AS id, m.member_number, m.full_name, m.status FROM vidyanidhi.members AS m ' +
+    'SELECT m.id::text AS id, m.member_number, m.full_name, m.status, coalesce(o.display_name,o.username) AS officer_name FROM vidyanidhi.members AS m ' +
+    'LEFT JOIN vidyanidhi.member_assignments AS assigned ON (assigned.society_id,assigned.member_id)=(m.society_id,m.id) AND assigned.released_at IS NULL ' +
+    'LEFT JOIN vidyanidhi.staff_accounts AS o ON (o.society_id,o.id)=(assigned.society_id,assigned.officer_id) ' +
     'JOIN vidyanidhi.staff_accounts AS actor ON actor.society_id = m.society_id ' +
     'WHERE actor.id = ' + session.accountId + ' AND actor.enabled AND NOT actor.password_change_required ' +
     'AND actor.society_id = ' + singleSociety +
