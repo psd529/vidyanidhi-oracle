@@ -883,8 +883,8 @@ async function memberProfile(request,response,url) {
     '(SELECT 1 FROM vidyanidhi.member_assignments x WHERE (x.society_id,x.member_id)=(m.society_id,m.id)',
     'AND x.officer_id=a.id AND x.released_at IS NULL)))',
   ].join(' ');
-  const managedMember = '((NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments active WHERE (active.society_id,active.member_id)=(m.society_id,m.id) AND active.released_at IS NULL) AND m.registered_by=a.id) OR ' +
-    'EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id)=(m.society_id,m.id) AND own.officer_id=a.id AND own.released_at IS NULL))';
+  const ownAssignment = 'EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id)=(m.society_id,m.id) AND own.officer_id=a.id AND own.released_at IS NULL)';
+  const managedMember = '((NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments active WHERE (active.society_id,active.member_id)=(m.society_id,m.id) AND active.released_at IS NULL) AND m.registered_by=a.id) OR ' + ownAssignment + ')';
   const editPolicy = " AND (a.role='admin' OR (a.role='manager' AND a.can_register_members AND " + managedMember + '))';
   if (url.pathname === '/members/photo') {
     const photo = await query("SELECT m.photo_type,encode(m.photo_bytes,'base64') " + scope + ' AND m.photo_bytes IS NOT NULL;');
@@ -948,7 +948,7 @@ async function memberProfile(request,response,url) {
       scope + editPolicy + ' FOR SHARE OF a) RETURNING id;');
     return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
     "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
@@ -1015,7 +1015,7 @@ async function memberProfile(request,response,url) {
   if (activeLoan) metrics.push(['ঋণের অবশিষ্ট',moneyLabel(activeLoan.balance)],
     ['আগের বকেয়া',moneyLabel(activeLoan.overdue)],['আজকের কিস্তি বাকি',moneyLabel(activeLoan.today)]);
   const profileLinks = [
-    ...(access.role === 'credit_officer' ? [['/members/collection?id=', 'আদায় নিন']] : []),
+    ...(access.canCollect && member.own_assignment ? [['/members/collection?id=', 'আদায় নিন']] : []),
     ['/members/savings?id=', 'সঞ্চয় হিসাব'],
     ['/members/savings?id=', 'প্রিন্টযোগ্য বিবরণী', '&amp;view=statement'],
   ];
