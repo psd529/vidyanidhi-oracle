@@ -165,6 +165,7 @@ const officeNavigation = [
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
   ['arrears', '/reports/loan-arrears', 'ঋণের বকেয়া'],
   ['cashbook', '/reports/cashbook', 'ক্যাশবুক'],
+  ['opening', '/reports/opening-balances', 'প্রারম্ভিক হিসাব'],
   ['deposits', '/reports/term-deposits', 'ডিপিএস ও এফডিআর'],
   ['payables', '/reports/monthly-payables', 'সমিতির মাসিক দায়'],
   ['closing', '/reports/closing', 'হিসাব সমাপনী'],
@@ -178,7 +179,7 @@ const officeRoles = { admin: 'অ্যাডমিন', manager: 'ম্যা�
 function officeLinks(role) {
   return officeNavigation.filter(([key]) => {
     if (key === 'calendar') return role === 'admin' || role === 'manager';
-    if (key === 'officers' || key === 'loan-approval') return role === 'admin';
+    if (key === 'officers' || key === 'loan-approval' || key === 'opening') return role === 'admin';
     if (key === 'arrears' || key === 'cashbook' || key === 'closing' || key === 'payables' || key === 'deposits' || key === 'audit' || key === 'annual') return role === 'admin' || role === 'manager';
     return true;
   });
@@ -186,7 +187,7 @@ function officeLinks(role) {
 
 const officeMenu = [
   ['office'], ['members'], ['ঋণ', 'loans', 'loan-approval', 'arrears'],
-  ['reports'], ['deposits'], ['হিসাব ও রিপোর্ট', 'cashbook', 'annual'],
+  ['reports'], ['deposits'], ['হিসাব ও রিপোর্ট', 'opening', 'cashbook', 'annual'],
   ['payables'], ['closing'], ['প্রশাসন', 'officers', 'calendar', 'audit'],
 ];
 
@@ -368,6 +369,21 @@ function renderWorkspace(title, active, role, content) {
       .nav a,.desk-actions a,.desk-queue a,button { transition:background-color 150ms ease-out; }
       @keyframes desk-appear { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
     }
+    .opening-layout { display:grid; gap:1rem; }
+    .opening-layout form { max-width:none; }
+    .opening-section { min-width:0; padding:clamp(.8rem,3vw,1.2rem); border:1px solid var(--line);
+      border-radius:.85rem; background:var(--paper); }
+    .opening-section + .opening-section { margin-top:1rem; }
+    .opening-section h2,.opening-section p:first-of-type { margin-top:0; }
+    .opening-section fieldset { min-width:0; border:1px solid var(--line); border-radius:.65rem; padding:.75rem; }
+    .opening-section legend { padding:0 .35rem; font-weight:700; }
+    .opening-section .closing-grid { margin:0; }
+    .opening-section details { border-top:1px solid var(--line); padding:.65rem 0; }
+    .opening-section summary { color:#175748; cursor:pointer; font-weight:700; }
+    .opening-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin-top:1rem; }
+    .opening-actions button { margin:0; }
+    .opening-actions .opening-secondary { color:#175748; background:#edf6f0; border:1px solid #c4dfd2; }
+    .opening-post { background:#edf6f0; }
     .closing-filter { display:grid; grid-template-columns:minmax(0,15rem) auto; gap:.4rem .6rem; align-items:end; }
     .closing-filter label { grid-column:1/-1; margin:0; }.closing-filter button { margin:0; }
     .closing-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.8rem; margin-bottom:1rem; }
@@ -375,6 +391,28 @@ function renderWorkspace(title, active, role, content) {
     .closing-step:first-child { background:#e8f3ec; }.closing-step h2 { margin:0 0 .5rem; font-size:1rem; }
     .closing-step strong { margin-bottom:.55rem; font-size:1.18rem; }.closing-step a { margin-top:auto; }
     .mobile-navigation { display: none; }
+    @media screen {
+      :root { background:#edf3ef; color:#16332b; --navy:#10382f; --line:#d3e2d9; --ink:#16332b; }
+      .topbar { background:linear-gradient(105deg,#102f29,#145340); }
+      .session > span { background:#d8eee4; color:#174638; padding:.25rem .6rem; border-radius:.4rem; font-weight:700; }
+      .workspace { grid-template-columns:minmax(11rem,14rem) minmax(0,1fr); gap:clamp(.85rem,2.2vw,1.8rem); }
+      .desktop-navigation,.surface { box-shadow:0 4px 18px #16372c0a; }
+      .surface { border-radius:1rem; }
+      main > h1 { letter-spacing:-.015em; margin-block-end:.75rem; }
+      .surface input:not([type=checkbox]):not([type=radio]), .surface select, .surface textarea { border-color:#92ada0; }
+      .surface [role=alert],.surface [role=status] { padding:.65rem .8rem; border-radius:.55rem; }
+      .surface [role=alert] { background:#fff1ea; color:#802f1e; }
+      .surface [role=status] { background:#edf7ef; color:#164e38; }
+      .table-scroll { border:1px solid var(--line); border-radius:.65rem; }
+      th { background:#edf5ef; }
+      @media (max-width:720px) {
+        .workspace { grid-template-columns:minmax(0,1fr); padding:.8rem; }
+        .topbar { padding:.85rem; }
+        .brand { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+        .surface { padding:1rem; }
+        .mobile-navigation > summary { font-weight:700; }
+      }
+    }
     @media print {
       @page { margin: 14mm; }
       body,.topbar { color: #000; background: #fff; }
@@ -2159,8 +2197,12 @@ async function openingBalanceReview(request,response) {
     ['borrowings','সমিতির নিজের ঋণের বাকি আসল','credit'],['savings','সদস্যদের সঞ্চয়ের দায়','credit'],
     ['other_liabilities','অন্যান্য দায়','credit'],['equity','মূলধন ও সঞ্চিত তহবিল','credit']
   ];
-  let values=new URLSearchParams({day:today}),error='',review='',notice='',revision='';
+  let values=new URLSearchParams({day:today}),error='',review='',notice='',revision='',ready=false;
   if (request.method==='GET') {
+    const posted=await query('SELECT journal_id FROM vidyanidhi.office_opening_postings WHERE society_id='+singleSociety+';');
+    if (posted) return send(response,200,renderWorkspace('প্রারম্ভিক হিসাব','opening',access.role,
+      '<section class="opening-section opening-post"><h2>মূল খাতায় প্রারম্ভিক স্থিতি যোগ হয়েছে</h2>'+
+      '<p><a href="/print/voucher?id='+escapeHtml(posted)+'">প্রারম্ভিক হিসাবের ভাউচার</a></p></section>'));
     const draft=await query('SELECT row_to_json(d)::text FROM (SELECT revision::text,payload FROM vidyanidhi.opening_balance_drafts WHERE society_id='+singleSociety+') d;');
     if (draft) {
       const saved=JSON.parse(draft);
@@ -2175,13 +2217,13 @@ async function openingBalanceReview(request,response) {
     if (!values) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     revision=values.get('revision')??'';
     if (values.get('action')==='post') {
-      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(revision)) return send(response,400,render('<p>সংরক্ষিত খসড়াটি আবার খুলুন।</p>'));
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(revision) || values.get('reviewed')!=='yes') return send(response,400,render('<p>সংরক্ষিত খসড়া খুলে মূল খাতার সঙ্গে অঙ্ক মিলিয়ে নিশ্চিত করুন।</p>'));
       try {
         const journal=await query('SELECT vidyanidhi.post_office_opening('+singleSociety+','+session.accountId+','+sqlText(revision)+'::uuid);');
         return redirect(response,'/print/voucher?id='+journal);
       } catch (failure) {
         if (!['23514','22023','42501'].includes(failure.databaseCode)) throw failure;
-        return send(response,409,renderWorkspace('স্থিতি পোস্ট করা যায়নি','payables','admin','<p>খসড়ার অঙ্ক, সদস্য স্থিতি ও বিদ্যমান খাতা যাচাই করুন।</p><p><a href="'+path+'">খসড়ায় ফিরুন</a></p>'));
+        return send(response,409,renderWorkspace('স্থিতি পোস্ট করা যায়নি','opening','admin','<p>খসড়ার অঙ্ক, সদস্য স্থিতি ও বিদ্যমান খাতা যাচাই করুন।</p><p><a href="'+path+'">খসড়ায় ফিরুন</a></p>'));
       }
     }
   }
@@ -2272,34 +2314,41 @@ async function openingBalanceReview(request,response) {
         else error='খসড়াটি ইতিমধ্যে বদলেছে অথবা অনুমতি বদলেছে। নতুন করে পর্দাটি খুলুন।';
       }
       const consistent=!error && totals.debit>0n && diff===0n && memberMatches && loanScheduleMatches && savingsMatch && contractMatches;
-      review='<section class="closing-step"><h2>মিল যাচাই</h2><p><strong>'+(consistent?'দেওয়া অঙ্ক ও সদস্যতালিকা মিলেছে':'যাচাইয়ের কাজ বাকি')+'</strong></p><dl class="ledger-summary"><div><dt>মোট ডেবিট</dt><dd>'+money(totals.debit)+
+      ready=consistent;
+      review='<section class="opening-section"><h2>মিল যাচাই</h2><p><strong>'+(consistent?'দেওয়া অঙ্ক ও সদস্যতালিকা মিলেছে':'যাচাইয়ের কাজ বাকি')+'</strong></p><dl class="ledger-summary"><div><dt>মোট ডেবিট</dt><dd>'+money(totals.debit)+
         '</dd></div><div><dt>মোট ক্রেডিট</dt><dd>'+money(totals.credit)+'</dd></div><div><dt>পার্থক্য</dt><dd>'+money(diff<0n?-diff:diff)+
         '</dd></div></dl><p role="status">'+(!totals.debit&&!totals.credit?'সব অঙ্ক শূন্য। পুরোনো খাতার স্থিতি বসান।':
         diff===0n?'ডেবিট ও ক্রেডিট মিলেছে। ব্যাংকের স্থিতি ব্যাংক বিবরণীর সঙ্গে মিলিয়ে নিন।':
         (diff>0n?'ডেবিট বেশি।':'ক্রেডিট বেশি।')+' মূল খাতা থেকে পার্থক্যটি যাচাই করুন।')+'</p>'+memberReview+scheduleReview+contractsReview+savingsReview+'</section>';
     }
   }
-  return send(response,error?400:200,renderWorkspace('প্রারম্ভিক স্থিতি যাচাই','payables',access.role,
-    '<p>বিদ্যানিধিতে কাজ শুরুর আগের দিনের যাচাই করা স্থিতি লিখুন।</p>'+
-    (error?'<p role="alert">'+error+'</p>':'')+(notice?'<p role="status">'+notice+'</p>':'')+review+
-    '<form method="post" action="'+path+'"><input type="hidden" name="revision" value="'+escapeHtml(revision)+'"><label>স্থিতির তারিখ<input name="day" type="date" required max="'+today+'" value="'+escapeHtml(values.get('day')??'')+'"></label>'+
+  const sheets=[
+    ['member_rows','সদস্যভিত্তিক সারাংশ','সদস্য নম্বর, ঋণের বাকি আসল, মোট সঞ্চয়'],
+    ['loan_rows','পুরোনো ঋণের বাকি কিস্তি','সদস্য নম্বর, নির্ধারিত তারিখ (YYYY-MM-DD), কিস্তি নম্বর, বাকি আসল, বাকি লাভ'],
+    ['savings_rows','পুরোনো সঞ্চয় হিসাব','সদস্য নম্বর, হিসাব নম্বর, হিসাবের নাম, স্থিতি'],
+    ['contract_rows','পুরোনো ঋণের মূল চুক্তি','সদস্য নম্বর, ঋণচুক্তি নম্বর, বিতরণের তারিখ (YYYY-MM-DD), মূল ঋণের অঙ্ক'],
+  ];
+  return send(response,error?400:200,renderWorkspace('প্রারম্ভিক হিসাব','opening',access.role,
+    '<div class="opening-layout">'+(error?'<p role="alert">'+error+'</p>':'')+
+    (notice?'<p role="status">'+notice+'</p>':'')+
+    '<form method="post" action="'+path+'"><input type="hidden" name="revision" value="'+escapeHtml(revision)+'">'+
+    '<section class="opening-section"><h2>অফিসের মোট স্থিতি</h2><label>স্থিতির তারিখ<input name="day" type="date" required max="'+today+'" value="'+escapeHtml(values.get('day')??'')+'"></label>'+
+    '<p>বিদ্যানিধিতে কাজ শুরুর আগের দিনের যাচাই করা স্থিতি দিন।</p>'+
     '<div class="closing-grid">'+['debit','credit'].map(side=>'<fieldset><legend>'+(side==='debit'?'সম্পদ · ডেবিট':'দায় ও মূলধন · ক্রেডিট')+'</legend>'+
       accounts.filter(account=>account[2]===side).map(([key,label])=>'<label>'+label+' (৳)<input name="'+key+'" inputmode="decimal" required value="'+
-      escapeHtml(values.get(key)??'0')+'"></label>').join('')+'</fieldset>').join('')+'</div>'+
-    '<label for="opening-member-rows">সদস্যভিত্তিক হিসাব (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে তিনটি কলাম দিন। সদস্য নম্বর, ঋণের বাকি আসল, মোট সঞ্চয়।</p>'+
-    '<textarea id="opening-member-rows" name="member_rows" rows="6">'+escapeHtml(values.get('member_rows')??'')+'</textarea>'+
-    '<label for="opening-loan-rows">পুরোনো ঋণের বাকি কিস্তি (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে পাঁচটি কলাম দিন। সদস্য নম্বর, নির্ধারিত তারিখ (YYYY-MM-DD), কিস্তি নম্বর, বাকি আসল ও বাকি লাভ।</p>'+
-    '<textarea id="opening-loan-rows" name="loan_rows" rows="6">'+escapeHtml(values.get('loan_rows')??'')+'</textarea>'+
-    '<label for="opening-savings-rows">পুরোনো সঞ্চয় হিসাব (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে চারটি কলাম দিন। সদস্য নম্বর, হিসাব নম্বর, হিসাবের নাম ও স্থিতি।</p>'+
-    '<textarea id="opening-savings-rows" name="savings_rows" rows="6">'+escapeHtml(values.get('savings_rows')??'')+'</textarea>'+
-    '<label for="opening-contract-rows">পুরোনো ঋণের মূল চুক্তি (Excel থেকে পেস্ট করুন)</label><p>শিরোনাম বাদ দিয়ে চারটি কলাম দিন। সদস্য নম্বর, ঋণচুক্তি নম্বর, বিতরণের তারিখ (YYYY-MM-DD) ও মূল ঋণের অঙ্ক।</p>'+
-    '<textarea id="opening-contract-rows" name="contract_rows" rows="6">'+escapeHtml(values.get('contract_rows')??'')+'</textarea>'+
-    '<button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button> <button name="action" value="save">খসড়া সংরক্ষণ করুন</button></form><p>ঋণ ও সঞ্চয়ের স্থিতি থাকলে সদস্যভিত্তিক তালিকা ও মূল খাতার সঙ্গে মিলিয়ে দিন।</p>'+
-    (request.method==='GET' && revision && !error ?
+      escapeHtml(values.get(key)??'0')+'"></label>').join('')+'</fieldset>').join('')+'</div></section>'+
+    '<section class="opening-section"><h2>সদস্যভিত্তিক তথ্য</h2><p>পুরোনো ঋণ বা সঞ্চয় থাকলে প্রযোজ্য অংশ খুলে Excel থেকে শিরোনাম ছাড়া সারিগুলো পেস্ট করুন।</p>'+
+    sheets.map(([key,label,columns])=>'<details'+(values.get(key)?' open':'')+'><summary>'+label+'</summary>'+
+      '<p id="opening-'+key+'-help">'+columns+'</p><textarea name="'+key+'" rows="5" aria-label="'+label+'" aria-describedby="opening-'+key+'-help">'+
+      escapeHtml(values.get(key)??'')+'</textarea></details>').join('')+
+    '<div class="opening-actions"><button name="action" value="review">স্থিতি মিলিয়ে দেখুন</button>'+
+    '<button class="opening-secondary" name="action" value="save">খসড়া সংরক্ষণ করুন</button></div></section></form>'+review+
+    (request.method==='GET' && revision && ready?
+      '<section class="opening-section opening-post"><h2>মূল খাতায় যোগ করুন</h2><p>সংরক্ষিত স্থিতি একবার পোস্ট করা যাবে।</p>'+
       '<form method="post" action="'+path+'"><input type="hidden" name="revision" value="'+escapeHtml(revision)+'">'+
-      '<p>সংরক্ষিত স্থিতি একবারই মূল খাতায় পোস্ট করা যাবে।</p><label><input type="checkbox" required> মূল খাতার সঙ্গে স্থিতি মিলিয়েছি</label>'+
-      '<button name="action" value="post">প্রারম্ভিক স্থিতি পোস্ট করুন</button></form>':'')+
-    (request.method==='POST'&&notice?'<p><a href="'+path+'">সংরক্ষিত খসড়া খুলুন</a></p>':'')));
+      '<label><input name="reviewed" value="yes" type="checkbox" required> মূল খাতার সঙ্গে স্থিতি মিলিয়েছি</label>'+
+      '<button name="action" value="post">প্রারম্ভিক স্থিতি পোস্ট করুন</button></form></section>':'')+
+    (request.method==='POST'&&notice?'<p><a href="'+path+'">সংরক্ষিত খসড়া খুলুন</a></p>':'')+'</div>'));
 }
 
 async function monthlyPayables(request,response,url) {
