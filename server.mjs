@@ -420,6 +420,7 @@ function officeDashboard(role, date, summary) {
   const day = new Intl.DateTimeFormat('bn-BD', {dateStyle: 'long', timeZone: 'Asia/Dhaka'});
   const officer = role === 'credit_officer';
   const tasks = [['খাতায় যোগের অপেক্ষায় রসিদ', summary.pending, '/reports/daily']];
+  if (role === 'admin' && summary.incomplete > 0) tasks.push(['সদস্যের তথ্য পূরণ বাকি', summary.incomplete, '/members?incomplete=1']);
   if (role === 'manager') tasks.push(['পর্যালোচনার অপেক্ষায় ঋণ', summary.loans, '/loans']);
   const actions = [['সদস্য খুঁজুন', '/members'], ['দৈনিক রিপোর্ট', '/reports/daily']];
   if (role === 'manager') actions.push(['আমার বরাদ্দকৃত সদস্য', '/members?mine=1']);
@@ -442,7 +443,9 @@ async function officeSummary(session, date) {
     "'pending', count(c.id) FILTER (WHERE NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j",
     'WHERE j.society_id = c.society_id AND j.collection_id = c.id AND j.posted_at IS NOT NULL)),',
     "'loans', (SELECT count(*) FROM actor JOIN vidyanidhi.loan_applications l USING (society_id)",
-    "WHERE actor.role = 'manager' AND l.decision IS NULL))",
+    "WHERE actor.role = 'manager' AND l.decision IS NULL),",
+    "'incomplete', (SELECT count(*) FROM actor JOIN vidyanidhi.members m USING (society_id)",
+    "WHERE actor.role = 'admin' AND " + memberIncompleteSql + "))",
     'FROM actor JOIN vidyanidhi.member_assignments a USING (society_id)',
     'JOIN vidyanidhi.member_collections c ON c.society_id = a.society_id AND c.assignment_id = a.id',
     "WHERE (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND a.officer_id = actor.id))",
@@ -746,6 +749,9 @@ const requiredMemberProfileGroups = [
   ['নিবন্ধনের তথ্য',['birth_on','joined_on','current_address','permanent_address']],
   ['যোগাযোগ ও নমিনির তথ্য',['mobile','nominee_name','nominee_relationship','nominee_mobile']],
 ];
+
+const memberIncompleteSql = '('+requiredMemberProfileGroups.flatMap(([,fields])=>fields)
+  .map(field=>"coalesce(m."+field+"::text,'')=''").join(' OR ')+')';
 
 function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false) {
   const list = rows.slice(0,50).map(row => {
@@ -1148,7 +1154,7 @@ async function members(request, response, url) {
     'AND a.member_id = m.id AND a.officer_id = actor.id AND a.released_at IS NULL))) ' +
      (mine ? 'AND EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id,own.officer_id)=(m.society_id,m.id,actor.id) AND own.released_at IS NULL) ' : '') +
     (unassigned ? 'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments current_assignment WHERE (current_assignment.society_id,current_assignment.member_id)=(m.society_id,m.id) AND current_assignment.released_at IS NULL) ' : '') +
-    (incomplete ? 'AND ('+requiredMemberProfileGroups.flatMap(([,fields])=>fields).map(field=>"coalesce(m."+field+"::text,'')=''").join(' OR ')+') ' : '')+
+    (incomplete ? 'AND '+memberIncompleteSql+' ' : '')+
     'AND (strpos(lower(normalize(m.full_name)), lower(normalize(' + termSql + '))) > 0 ' +
     "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0) " +
     'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
