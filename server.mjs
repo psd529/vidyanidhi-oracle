@@ -419,7 +419,7 @@ function officeDashboard(role, date, summary) {
   const money = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
   const day = new Intl.DateTimeFormat('bn-BD', {dateStyle: 'long', timeZone: 'Asia/Dhaka'});
   const officer = role === 'credit_officer';
-  const tasks = [['খাতায় যোগের অপেক্ষায় রসিদ', summary.pending, '/reports/daily']];
+  const tasks = [['খাতায় যোগের অপেক্ষায় রসিদ', summary.pending, '/reports/daily?pending=1']];
   if (role === 'admin' && summary.incomplete > 0) tasks.push(['সদস্যের তথ্য পূরণ বাকি', summary.incomplete, '/members?incomplete=1']);
   if (role === 'manager') tasks.push(['পর্যালোচনার অপেক্ষায় ঋণ', summary.loans, '/loans']);
   const actions = [['সদস্য খুঁজুন', '/members'], ['দৈনিক রিপোর্ট', '/reports/daily']];
@@ -440,8 +440,10 @@ async function officeSummary(session, date) {
     'WITH actor AS (SELECT id, society_id, role FROM vidyanidhi.staff_accounts',
     'WHERE id = ' + session.accountId + ' AND enabled AND NOT password_change_required AND society_id = ' + singleSociety + ')',
     "SELECT json_build_object('total', coalesce(sum(c.amount_bdt)::text, '0.00'),",
-    "'pending', count(c.id) FILTER (WHERE NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j",
-    'WHERE j.society_id = c.society_id AND j.collection_id = c.id AND j.posted_at IS NOT NULL)),',
+    "'pending', (SELECT count(*) FROM actor pending_actor JOIN vidyanidhi.member_assignments pa USING (society_id)",
+    'JOIN vidyanidhi.member_collections pc ON (pc.society_id,pc.assignment_id)=(pa.society_id,pa.id)',
+    "WHERE (pending_actor.role IN ('admin','manager') OR pa.officer_id=pending_actor.id) AND NOT EXISTS",
+    '(SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(pc.society_id,pc.id) AND j.posted_at IS NOT NULL)),',
     "'loans', (SELECT count(*) FROM actor JOIN vidyanidhi.loan_applications l USING (society_id)",
     "WHERE actor.role = 'manager' AND l.decision IS NULL),",
     "'incomplete', (SELECT count(*) FROM actor JOIN vidyanidhi.members m USING (society_id)",
@@ -1430,12 +1432,22 @@ function reportDate(input) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === input ? input : null;
 }
 
-function dailyReportPage(date, report, role, error = '') {
+function dailyReportPage(date, report, role, error = '', pending = false, page = 1) {
   const officers = report.officers.map(row => '<li><bdi>' + escapeHtml(row.email) + '</bdi> · ৳' +
     escapeHtml(row.total) + ' <small>(' + escapeHtml(row.count) + ' রসিদ)</small></li>').join('');
   const receipts = report.receipts.map(row => '<li><a href="/print/receipt?id=' + escapeHtml(row.receipt) + '">রসিদ ' + escapeHtml(row.receipt) + '</a> · ' +
     escapeHtml(row.full_name) + ' (' + escapeHtml(row.member_number) + ') · ৳' +
     escapeHtml(row.amount) + ' <small>· ' + escapeHtml(row.time) + '</small></li>').join('');
+  if (pending) {
+    const href=value=>'/reports/daily?pending=1&amp;page='+value;
+    return renderWorkspace('খাতায় যোগের অপেক্ষায় রসিদ','reports',role,
+      '<p><a href="/reports/daily">দৈনিক আদায় দেখুন</a></p>'+
+      '<div class="metric">অপেক্ষমাণ মোট<strong>৳'+escapeHtml(report.total)+'</strong><p>রসিদ: '+escapeHtml(report.count)+'</p></div>'+
+      (receipts?'<ul class="items">'+receipts+'</ul>':'<p>অপেক্ষমাণ রসিদ নেই।</p>')+
+      '<nav class="member-list-pagination" aria-label="রসিদের পৃষ্ঠা">'+
+      (page>1?'<a href="'+href(page-1)+'">আগের পৃষ্ঠা</a>':'')+
+      (Number(report.count)>page*50?'<a href="'+href(page+1)+'">পরের পৃষ্ঠা</a>':'')+'</nav>');
+  }
   return renderWorkspace('দৈনিক আদায়', 'reports', role, (error ? '<p role="alert">' + error + '</p>' : '') +
     '<form method="get" action="/reports/daily"><label for="report-day">তারিখ</label>' +
     '<input id="report-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
@@ -1453,7 +1465,10 @@ async function dailyReport(request, response, url) {
   if (!access) return redirect(response, '/login');
   if (session.temporary || access.temporary) return redirect(response, '/password/change');
 
-  const requested = url.searchParams.get('day');
+  const pending = url.searchParams.get('pending')==='1';
+  const rawPage=url.searchParams.get('page')??'';
+  const page=pending && /^[1-9][0-9]{0,5}$/.test(rawPage)?Number(rawPage):1;
+  const requested = pending?null:url.searchParams.get('day');
   const date = requested === null ? localReportDate.format(new Date()) : reportDate(requested);
   if (!date) {
     return send(response, 400, dailyReportPage(localReportDate.format(new Date()),
@@ -1470,19 +1485,19 @@ async function dailyReport(request, response, url) {
     '  JOIN vidyanidhi.staff_accounts actor ON actor.id = ' + session.accountId + ' AND actor.society_id = c.society_id',
     '  WHERE actor.enabled AND NOT actor.password_change_required AND actor.society_id = ' + singleSociety,
     "  AND (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND a.officer_id = actor.id))",
-    '  AND c.recorded_at >= (' + daySql + "::timestamp AT TIME ZONE 'Asia/Dhaka')",
-    '  AND c.recorded_at < ((' + daySql + " + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')",
+    pending?'  AND NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL)':
+      '  AND c.recorded_at >= ('+daySql+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND c.recorded_at < (("+daySql+" + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')",
     '), by_officer AS (',
     '  SELECT email, sum(amount_bdt)::text AS total, count(*)::text AS count FROM scope GROUP BY email',
     '), recent AS (',
-    "  SELECT id::text AS receipt, amount_bdt::text AS amount, to_char(recorded_at AT TIME ZONE 'Asia/Dhaka', 'HH24:MI') AS time,",
-    '    full_name, member_number, recorded_at FROM scope ORDER BY recorded_at DESC, id DESC LIMIT 50',
+    "  SELECT id::text AS receipt, amount_bdt::text AS amount, to_char(recorded_at AT TIME ZONE 'Asia/Dhaka', '"+(pending?'YYYY-MM-DD HH24:MI':'HH24:MI')+"') AS time,",
+    '    full_name, member_number, recorded_at,id FROM scope ORDER BY recorded_at DESC, id DESC LIMIT 50 OFFSET '+((page-1)*50),
     ')',
     "SELECT json_build_object('total', coalesce(sum(amount_bdt)::text, '0.00'), 'count', count(*)::text,",
     "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY email), '[]'::json) FROM by_officer),",
-    "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC), '[]'::json) FROM recent)) FROM scope;",
+    "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC,id DESC), '[]'::json) FROM recent)) FROM scope;",
   ].join('\n')));
-  return send(response, 200, dailyReportPage(date, report, access.role));
+  return send(response, 200, dailyReportPage(date, report, access.role, '', pending, page));
 }
 
 
