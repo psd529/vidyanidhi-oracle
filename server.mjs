@@ -83,8 +83,8 @@ function renderAuth(content) {
   <style>
     :root {
       font-family: "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif;
-      color: #1d2540;
-      background: #0d142b;
+      color: #16332c;
+      background: #102b25;
       line-height: 1.55;
     }
     * { box-sizing: border-box; }
@@ -95,9 +95,8 @@ function renderAuth(content) {
       place-items: center;
       padding: clamp(1rem, 4vw, 3rem);
       background:
-        radial-gradient(ellipse at 8% 2%, #552939 0%, transparent 48%),
-        radial-gradient(ellipse at 93% 2%, #382667 0%, transparent 46%),
-        #0d142b;
+        radial-gradient(ellipse at 8% 2%, #2a6853 0%, transparent 48%),
+        #102b25;
     }
     main {
       width: min(100%, 61rem);
@@ -108,35 +107,35 @@ function renderAuth(content) {
       border-radius: 1.55rem;
       overflow: hidden;
       box-shadow: 0 1.5rem 5rem #05071485;
-      background: #172137;
+      background: #173b30;
     }
     header {
       display: flex;
       flex-direction: column;
       justify-content: center;
       padding: clamp(2rem, 5vw, 4rem);
-      color: #f8f5ff;
-      background: radial-gradient(ellipse at 3% 0%, #67405988, transparent 58%),
-                  linear-gradient(152deg, #202944, #131d33 74%);
+      color: #f4faf5;
+      background: radial-gradient(ellipse at 3% 0%, #39745f, transparent 58%),
+                  linear-gradient(152deg, #1c473a, #102b25 74%);
     }
     .mark {
       display: block; width: clamp(6rem, 15vw, 8rem); height: auto;
       aspect-ratio: 1; object-fit: contain; background: #fff; padding: .55rem;
       margin-bottom: 1.15rem; border-radius: 1.15rem; box-shadow: 0 .6rem 2rem #060e2a82;
     }
-    .invocation { margin: 0 0 .55rem; color: #f0beae; font-size: .95rem; }
+    .invocation { margin: 0 0 .55rem; color: #f4d58e; font-size: .95rem; }
     h1 { margin: 0; max-width: 18ch; font-size: clamp(1.65rem, 3.05vw, 2.7rem); line-height: 1.3; }
-    section { padding: clamp(1.75rem, 4.7vw, 3.4rem); background: #fffdfb; }
+    section { padding: clamp(1.75rem, 4.7vw, 3.4rem); background: #fbfdfb; }
     h2 { margin: 0; font-size: clamp(1.45rem, 2.2vw, 1.85rem); line-height: 1.35; }
-    p { margin: .5rem 0 1.2rem; color: #545b70; }
+    p { margin: .5rem 0 1.2rem; color: #4a655c; }
     label { display: block; margin: 1rem 0 .35rem; font-weight: 650; }
     input, select, button { width: 100%; min-height: 3.05rem; border-radius: .65rem; font: inherit; }
-    input, select { padding: .6rem .8rem; border: 1px solid #9ca5bc; color: inherit; background: white; }
-    input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #6041c2; outline-offset: 3px; }
-    button { margin-top: 1.25rem; padding: .65rem 1rem; border: 0; background: #253451; color: white; font-weight: 700; cursor: pointer; }
-    button:hover { background: #36496d; }
+    input, select { padding: .6rem .8rem; border: 1px solid #8eaa9d; color: inherit; background: white; }
+    input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #087d61; outline-offset: 3px; }
+    button { margin-top: 1.25rem; padding: .65rem 1rem; border: 0; background: #0c624d; color: white; font-weight: 700; cursor: pointer; }
+    button:hover { background: #084c3b; }
     p[role="alert"] { color: #922536; }
-    a { color: #3f3380; }
+    a { color: #115c47; }
     h3 { margin-bottom: .35rem; }
     ul { padding-inline-start: 1.2rem; overflow-wrap: anywhere; }
     #password-rule { margin: .35rem 0 0; font-size: .88rem; }
@@ -209,7 +208,7 @@ function workspaceMenu(role, active) {
   }).join('');
 }
 
-function renderWorkspace(title, active, role, content) {
+function renderWorkspace(title, active, role, content, {dashboard = false} = {}) {
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const links = workspaceMenu(role, active);
@@ -352,16 +351,23 @@ function renderWorkspace(title, active, role, content) {
     .profile-panel dl { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.45rem .65rem; margin:.5rem 0; }
     .profile-panel dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
     @media (max-width:850px) { .profile-grid { grid-template-columns:1fr; } }
-    .desk-date { color: #4c5872; margin: 0 0 1rem; }
+    .desk-date { color: var(--muted); margin: 0 0 1rem; }
 
     .desk-overview { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); gap:1rem; }
     .desk-balance,.desk-queue { border-radius:1rem; padding:clamp(1rem,3vw,1.6rem); }
-    .desk-balance { background:radial-gradient(ellipse at top right,#28675a,transparent 70%),#142f35; color:#fff; }
+    .desk-balance { background:radial-gradient(ellipse at top right,#236550,transparent 70%),#102e27; color:#fff; }
     .desk-balance h2,.desk-queue h2,.desk-actions h2 { margin:0 0 .65rem; font-size:1.1rem; }
     .desk-balance strong { display:block; font-size:clamp(2rem,5vw,3rem); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    .desk-chart { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.4rem; padding:0; margin:1rem 0 .6rem; list-style:none; }
+    .desk-chart li { display:grid; gap:.3rem; min-width:0; margin:0; text-align:center; font-size:.8rem; }
+    .desk-chart-track { display:flex; align-items:end; justify-content:center; height:3.3rem; border-bottom:1px solid #638a7b; }
+    .desk-chart-fill { width:65%; max-width:2.6rem; background:#9ad0b5; border-radius:.25rem .25rem 0 0; }
+    .desk-chart li:last-child .desk-chart-fill { background:#f4d58e; }
+    .desk-chart-label { color:#d3f3e4; }
     .desk-balance a { display:inline-block; margin-top:.6rem; color:#d3f3e4; }
-    .desk-queue { background:#f6f8f4; border:1px solid var(--line); }
+    .desk-queue { background:var(--paper); border:1px solid var(--line); }
     .desk-queue a { display:flex; align-items:center; justify-content:space-between; gap:.8rem; padding:.7rem 0; border-bottom:1px solid var(--line); text-decoration:none; }
+    .desk-queue a:last-child { border-bottom:0; }
     .desk-queue a strong { border-radius:1rem; background:var(--soft); padding:.15rem .6rem; }
     .desk-actions { margin-top:1.25rem; }
     .desk-actions ul { display:flex; flex-wrap:wrap; gap:.55rem; list-style:none; padding:0; margin:0; }
@@ -397,12 +403,24 @@ function renderWorkspace(title, active, role, content) {
     .closing-step strong { margin-bottom:.55rem; font-size:1.18rem; }.closing-step a { margin-top:auto; }
     .mobile-navigation { display: none; }
     @media screen {
-      :root { background:#edf3ef; color:#16332b; --navy:#10382f; --line:#d3e2d9; --ink:#16332b; }
-      .topbar { background:linear-gradient(105deg,#102f29,#145340); }
+      :root { background:#f1f5f2; color:#16332c; --navy:#102b25; --line:#dce7e0; --ink:#16332c; }
+      .topbar { background:linear-gradient(105deg,#102b25,#194b3c); }
+      .brand .screen-motto { color:#f4d58e; }
+      .skip:focus { outline-color:#f4d58e; }
       .session > span { background:#d8eee4; color:#174638; padding:.25rem .6rem; border-radius:.4rem; font-weight:700; }
       .workspace { grid-template-columns:minmax(11rem,14rem) minmax(0,1fr); gap:clamp(.85rem,2.2vw,1.8rem); }
-      .desktop-navigation,.surface { box-shadow:0 4px 18px #16372c0a; }
-      .surface { border-radius:1rem; }
+      .desktop-navigation,.surface { box-shadow:0 8px 22px #143d2b0b; }
+      .desktop-navigation { background:#102b25; border-color:#102b25; padding:.8rem; }
+      .desktop-navigation a,.desktop-navigation summary { color:#d8e7dc; }
+      .desktop-navigation .nav-group > div { border-color:#4c695c; }
+      .desktop-navigation a:hover,.desktop-navigation summary:hover,.desktop-navigation details[open] summary { background:#254137; color:#fff; }
+      .desktop-navigation a[aria-current="page"] { background:#305044; color:#f4d58e; box-shadow:inset 3px 0 #f4d58e; }
+      .desktop-navigation :focus-visible { outline-color:#f4d58e; }
+      .surface { border-radius:1.3rem; }
+      .dashboard-surface { border:0; padding:0; background:none; box-shadow:none; }
+      .desk-metrics { --profile-line:var(--line); --profile-muted:var(--muted); margin-block-end:1rem; }
+      .desk-metrics div,.desk-metrics div:first-child { background:#fff; border-color:var(--line); border-block-start:3px solid #8ebca6; border-radius:1rem; }
+      .desk-actions a { background:var(--paper); }
       main > h1 { letter-spacing:-.015em; margin-block-end:.75rem; }
       .surface input:not([type=checkbox]):not([type=radio]), .surface select, .surface textarea { border-color:#92ada0; }
       .surface [role=alert],.surface [role=status] { padding:.65rem .8rem; border-radius:.55rem; }
@@ -415,6 +433,7 @@ function renderWorkspace(title, active, role, content) {
         .topbar { padding:.85rem; }
         .brand { min-width:0; max-width:100%; overflow-wrap:anywhere; }
         .surface { padding:1rem; }
+        .dashboard-surface { padding:0; }
         .mobile-navigation > summary { font-weight:700; }
       }
     }
@@ -451,7 +470,7 @@ function renderWorkspace(title, active, role, content) {
   <div class="workspace">
     <nav class="nav desktop-navigation" aria-label="অফিসের বিভাগ">${links}</nav>
     <details class="mobile-navigation"><summary>অফিসের মেনু</summary><nav class="nav" aria-label="অফিসের বিভাগ">${links}</nav></details>
-    <main id="main-content"><h1>${title}</h1>${reportActions}<div class="surface">${content}</div></main>
+    <main id="main-content"><h1>${title}</h1>${reportActions}<div class="${dashboard ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
 </body>
@@ -461,24 +480,35 @@ function renderWorkspace(title, active, role, content) {
 function officeDashboard(role, date, summary, accountId) {
   const money = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
   const day = new Intl.DateTimeFormat('bn-BD', {dateStyle: 'long', timeZone: 'Asia/Dhaka'});
+  const weekday = new Intl.DateTimeFormat('bn-BD', {weekday: 'short', timeZone: 'Asia/Dhaka'});
+  const peak = Math.max(1, ...summary.weekly.map(row => Number(row.amount)));
+  const weeklyChart = '<ul class="desk-chart" aria-label="গত সাত দিনের আদায়">' +
+    summary.weekly.map(({day: dateKey, amount}) => {
+      const label = weekday.format(new Date(dateKey + 'T00:00:00Z'));
+      const formatted = '৳' + money.format(Number(amount));
+      const height = Math.max(0, Math.round(Number(amount) / peak * 100));
+      return '<li><span class="desk-chart-track" aria-hidden="true"><span class="desk-chart-fill" style="height:' +
+        height + '%"></span></span><span class="desk-chart-label" title="' + formatted +
+        '" aria-label="' + label + ': ' + formatted + '">' + label + '</span></li>';
+    }).join('') + '</ul>';
   const officer = role === 'credit_officer';
-  const tasks = [['খাতায় যোগের অপেক্ষায় রসিদ', summary.pending, '/reports/daily?pending=1']];
-  if (role === 'admin' && summary.incomplete > 0) tasks.push(['সদস্যের তথ্য পূরণ বাকি', summary.incomplete, '/members?incomplete=1']);
-  if (role === 'manager') tasks.push(['পর্যালোচনার অপেক্ষায় ঋণ', summary.loans, '/loans']);
-  const balances=role==='admin'?[['খাতায় হাতে নগদ',summary.cash,'/reports/cashbook'],['খাতায় ব্যাংক স্থিতি',summary.bank,'/reports/annual'],['ঋণের মোট বকেয়া',summary.overdue,'/reports/loan-arrears']]:[];
-  const actions = [['সদস্য বা রসিদ খুঁজুন', '/office/search'], ['দৈনিক রিপোর্ট', '/reports/daily']];
+  const tasks = [['হিসাবভুক্তির অপেক্ষায় রসিদ', summary.pending, '/reports/daily?pending=1']];
+  if (role === 'admin' && summary.incomplete > 0) tasks.push(['অসম্পূর্ণ সদস্য তথ্য', summary.incomplete, '/members?incomplete=1']);
+  if (role === 'manager') tasks.push(['পর্যালোচনাধীন ঋণ আবেদন', summary.loans, '/loans']);
+  const balances=role==='admin'?[['হাতে নগদের স্থিতি',summary.cash,'/reports/cashbook'],['ব্যাংক হিসাবের স্থিতি',summary.bank,'/reports/annual'],['ঋণের মোট বকেয়া',summary.overdue,'/reports/loan-arrears']]:[];
+  const actions = [['সদস্য ও রসিদ অনুসন্ধান', '/office/search'], ['দৈনিক আদায় প্রতিবেদন', '/reports/daily']];
   if (role === 'manager') actions.push(['আমার বরাদ্দকৃত সদস্য', '/members?mine=1']);
   if (accountId) actions.push(['আমার প্রোফাইল', '/admin/officer?id='+escapeHtml(accountId)]);
   if (!officer) actions.push(['হিসাব সমাপনী', '/reports/closing']);
-  return renderWorkspace('অফিস ডেস্ক', 'office', role,
+  return renderWorkspace('দৈনিক কার্যক্রম', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time></p>' +
-    (balances.length?'<dl class="profile-metrics">'+balances.map(([label,amount,href])=>'<div><dt><a href="'+href+'">'+label+'</a></dt><dd>'+(amount==null?'খাতায় তথ্য নেই':'৳'+money.format(amount))+'</dd></div>').join('')+'</dl>':'')+
-    '<div class="desk-overview"><section class="desk-balance"><h2>' + (officer ? 'আজকের আমার আদায়' : 'আজকের মোট আদায়') +
-    '</h2><strong>৳' + money.format(summary.total) + '</strong><a href="/reports/daily">আদায়ের হিসাব দেখুন <span aria-hidden="true">→</span></a></section>' +
-    '<section class="desk-queue"><h2>অপেক্ষায় থাকা কাজ</h2>' + tasks.map(([label,count,href]) =>
+    (balances.length?'<dl class="profile-metrics desk-metrics" aria-label="খতিয়ানের স্থিতি">'+balances.map(([label,amount,href])=>'<div><dt><a href="'+href+'">'+label+'</a></dt><dd>'+(amount==null?'খাতায় তথ্য নেই':'৳'+money.format(amount))+'</dd></div>').join('')+'</dl>':'')+
+    '<div class="desk-overview"><section class="desk-balance"><h2>' + (officer ? 'আমার আজকের আদায়' : 'আজকের মোট আদায়') +
+    '</h2><strong>৳' + money.format(summary.total) + '</strong>' + weeklyChart + '<a href="/reports/daily">আদায়ের হিসাব দেখুন <span aria-hidden="true">→</span></a></section>' +
+    '<section class="desk-queue"><h2>অপেক্ষমাণ কার্যক্রম</h2>' + tasks.map(([label,count,href]) =>
       '<a href="' + href + '"><span>' + label + '</span><strong>' + money.format(count) + '</strong></a>').join('') + '</section></div>' +
-    '<section class="desk-actions"><h2>দ্রুত কাজ</h2><ul>' + actions.map(([label,href]) =>
-      '<li><a href="' + href + '">' + label + ' <span aria-hidden="true">→</span></a></li>').join('') + '</ul></section>');
+    '<section class="desk-actions"><h2>কার্যক্রমের শর্টকাট</h2><ul>' + actions.map(([label,href]) =>
+      '<li><a href="' + href + '">' + label + ' <span aria-hidden="true">→</span></a></li>').join('') + '</ul></section>', {dashboard: true});
 }
 
 async function officeSearch(request,response,url){
@@ -520,7 +550,16 @@ async function officeSummary(session, date) {
     'CROSS JOIN LATERAL (SELECT coalesce(sum(i.principal_bdt+i.profit_bdt),0) AS amount FROM vidyanidhi.loan_installments i WHERE (i.society_id,i.application_id)=(d.society_id,d.application_id) '+
     "AND i.due_on<'"+date+"'::date) due CROSS JOIN LATERAL (SELECT coalesce(sum(p.amount_bdt),0) AS amount FROM vidyanidhi.loan_receipt_postings p "+
     "WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='repayment') paid WHERE actor.role='admin' AND d.settled_at IS NULL)",
-    "SELECT json_build_object('cash',(SELECT balance FROM balances WHERE account_code='cash_on_hand'),'bank',(SELECT balance FROM balances WHERE account_code='bank_balance'),'overdue',(SELECT balance FROM arrears),'total', coalesce(sum(c.amount_bdt)::text, '0.00'),",
+    ', daily_collections AS (SELECT (c.recorded_at AT TIME ZONE \'Asia/Dhaka\')::date AS day, sum(c.amount_bdt) AS amount',
+    'FROM actor JOIN vidyanidhi.member_assignments a USING (society_id)',
+    'JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id)',
+    "WHERE (actor.role IN ('admin','manager') OR (actor.role='credit_officer' AND a.officer_id=actor.id))",
+    "AND c.recorded_at >= (('" + date + "'::date - 6)::timestamp AT TIME ZONE 'Asia/Dhaka')",
+    "AND c.recorded_at < (('" + date + "'::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka') GROUP BY 1)",
+    "SELECT json_build_object('cash',(SELECT balance FROM balances WHERE account_code='cash_on_hand'),'bank',(SELECT balance FROM balances WHERE account_code='bank_balance'),'overdue',(SELECT balance FROM arrears),",
+    "'total', coalesce((SELECT amount::text FROM daily_collections WHERE day='" + date + "'::date), '0.00'),",
+    "'weekly', (SELECT json_agg(json_build_object('day', days.day, 'amount', coalesce(d.amount,0)) ORDER BY days.day)",
+    "FROM (SELECT '" + date + "'::date - i AS day FROM generate_series(0,6) AS offsets(i)) days LEFT JOIN daily_collections d ON d.day=days.day),",
     "'pending', (SELECT count(*) FROM actor pending_actor JOIN vidyanidhi.member_assignments pa USING (society_id)",
     'JOIN vidyanidhi.member_collections pc ON (pc.society_id,pc.assignment_id)=(pa.society_id,pa.id)',
     "WHERE (pending_actor.role IN ('admin','manager') OR pa.officer_id=pending_actor.id) AND NOT EXISTS",
@@ -528,12 +567,7 @@ async function officeSummary(session, date) {
     "'loans', (SELECT count(*) FROM actor JOIN vidyanidhi.loan_applications l USING (society_id)",
     "WHERE actor.role = 'manager' AND l.decision IS NULL),",
     "'incomplete', (SELECT count(*) FROM actor JOIN vidyanidhi.members m USING (society_id)",
-    "WHERE actor.role = 'admin' AND m.status='active' AND " + memberIncompleteSql + "))",
-    'FROM actor JOIN vidyanidhi.member_assignments a USING (society_id)',
-    'JOIN vidyanidhi.member_collections c ON c.society_id = a.society_id AND c.assignment_id = a.id',
-    "WHERE (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND a.officer_id = actor.id))",
-    "AND c.recorded_at >= ('" + date + "'::timestamp AT TIME ZONE 'Asia/Dhaka')",
-    "AND c.recorded_at < (('" + date + "'::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka');",
+    "WHERE actor.role = 'admin' AND m.status='active' AND " + memberIncompleteSql + "));",
   ].join(' ')));
 }
 
