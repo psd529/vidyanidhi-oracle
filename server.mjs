@@ -6,6 +6,9 @@ import { promisify } from 'node:util';
 const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const sessions = new Map();
+const photoTransfers = new Map();
+const phonePhotoScript = "const form=document.getElementById('phone-photo');\nform.addEventListener('submit',async event=>{\n  const input=form.elements.photo,file=input.files[0];\n  if(!file || file.size<=500000)return;\n  event.preventDefault();\n  if(file.size>20000000){document.getElementById('phone-error').textContent='ছবি ২০ মেগাবাইটের মধ্যে রাখুন।';return;}\n  const button=form.querySelector('button');\n  button.disabled=true;\n  let bitmap;\n  try{\n    bitmap=await createImageBitmap(file);\n    const ratio=Math.min(1,900/Math.max(bitmap.width,bitmap.height));\n    const canvas=document.createElement('canvas');\n    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));\n    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));\n    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);\n    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.75));\n    if(!blob || blob.size>500000)throw Error('Image too large');\n    const files=new DataTransfer();\n    files.items.add(new File([blob],'portrait.jpg',{type:'image/jpeg'}));\n    input.files=files.files;\n    form.submit();\n  }catch{\n    document.getElementById('phone-error').textContent='ছবির আকার কমানো যায়নি। ছোট ছবি বেছে আবার চেষ্টা করুন।';\n  }finally{bitmap?.close();button.disabled=false;}\n});";
+const phonePhotoHash = createHash('sha256').update(phonePhotoScript).digest('base64');
 const sessionAgeSeconds = 1800;
 const cookieName = '__Host-vidyanidhi';
 const cookieFlags = '; Path=/; HttpOnly; Secure; SameSite=Strict';
@@ -507,7 +510,7 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
   response.writeHead(status, {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "'",
+    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "'",
     'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
@@ -722,12 +725,14 @@ async function officerBulkMembers(request,response,url) {
   const ids=fields?[...new Set(fields.getAll('member'))]:[];
   if (fields && (!ids.length || ids.length>100 || !ids.every(validRecordId))) return page(400,'<p role="alert">১ থেকে ১০০ জন সদস্য বাছুন।</p><p><a href="'+route+'">আবার বাছুন</a></p>');
   const term=(url.searchParams.get('q')??'').replace(/\u0000/g,'').trim().slice(0,100);
+  const area=memberContactText(url.searchParams.get('area'),80);
+  const areas=fields?[]:JSON.parse(await query("SELECT coalesce(json_agg(area ORDER BY area),'[]') FROM (SELECT DISTINCT area FROM vidyanidhi.members WHERE status='active' AND area IS NOT NULL AND society_id="+singleSociety+') areas;'));
   const roster=JSON.parse(await query(
     "SELECT coalesce(json_agg(r),'[]') FROM (SELECT m.id::text,m.full_name,m.member_number,a.officer_id::text,o.username AS officer "+
     'FROM vidyanidhi.members m LEFT JOIN vidyanidhi.member_assignments a ON (a.society_id,a.member_id)=(m.society_id,m.id) AND a.released_at IS NULL '+
     'LEFT JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(a.society_id,a.officer_id) WHERE m.society_id='+singleSociety+" AND m.status='active' "+
     (fields?'AND m.id IN ('+ids.join(',')+') ':'AND a.officer_id IS DISTINCT FROM '+id+' AND (strpos(lower(m.full_name),lower('+sqlText(term)+'))>0 OR strpos(lower(m.member_number),lower('+sqlText(term)+'))>0 OR strpos(lower(coalesce(m.current_address,\'\')),lower('+sqlText(term)+'))>0) ')+
-    'ORDER BY m.full_name,m.id LIMIT 100) r;'));
+    (!fields && area?'AND m.area='+sqlText(area)+' ':'')+'ORDER BY m.full_name,m.id LIMIT 100) r;'));
   const label=row=>escapeHtml(row.full_name)+' · '+escapeHtml(row.member_number)+(row.officer?' · বর্তমান কর্মকর্তা '+escapeHtml(row.officer):'');
   if (fields) {
     if (roster.length!==ids.length) return page(409,'<p role="alert">সদস্য তালিকা বদলেছে। আবার বাছুন।</p>');
@@ -741,22 +746,87 @@ async function officerBulkMembers(request,response,url) {
       ids.map(member=>'<input type="hidden" name="member" value="'+member+'">').join('')+
       '<button name="action" value="confirm">নির্বাচিত সদস্যদের অধীনে দিন</button></form><p><a href="'+route+'">আবার বাছুন</a></p>');
   }
-  return page(200,'<form method="get"><input type="hidden" name="id" value="'+id+'"><label>নাম, সদস্য নম্বর বা ঠিকানা<input type="search" name="q" maxlength="100" value="'+escapeHtml(term)+'"></label><button>খুঁজুন</button></form>'+
+  return page(200,'<form method="get"><input type="hidden" name="id" value="'+id+'"><label>নাম, সদস্য নম্বর বা ঠিকানা<input type="search" name="q" maxlength="100" value="'+escapeHtml(term)+'"></label><label>এলাকা<select name="area"><option value="">সব এলাকা</option>'+areas.map(value=>'<option'+(value===area?' selected':'')+'>'+escapeHtml(value)+'</option>').join('')+'</select></label><button>খুঁজুন</button></form>'+
     (roster.length?'<form method="post" action="'+route+'"><p>প্রথম ১০০টি ফল থেকে সদস্য বাছুন।</p>'+roster.map(row=>
       '<label><input type="checkbox" name="member" value="'+escapeHtml(row.id)+'"> '+label(row)+'</label>').join('')+
       '<button name="action" value="review">নির্বাচন যাচাই করুন</button></form>':'<p>যোগ করার মতো সদস্য পাওয়া যায়নি।</p>'));
 }
 
-async function readProfilePhoto(request) {
+function photoQrButton(kind,id) {
+  return '<form method="post" action="/photo-transfer/start"><input type="hidden" name="kind" value="'+kind+'">'+
+    '<input type="hidden" name="id" value="'+id+'"><button>মোবাইল দিয়ে ছবি তুলুন · QR</button></form>';
+}
+
+function transferredPhoto(request,session,kind,id) {
+  const url=new URL(request.url,'http://localhost');
+  const token=url.searchParams.get('transfer');
+  const transfer=photoTransfers.get(token);
+  if (!transfer || transfer.session!==session || transfer.kind!==kind || transfer.id!==id || transfer.expires<=Date.now() || !transfer.photo) return null;
+  photoTransfers.delete(token);
+  return {photo:transfer.photo,type:transfer.type};
+}
+
+async function photoTransfer(request,response,url) {
+  const session=activeSession(request);
+  if (url.pathname==='/photo-transfer/start') {
+    if (!session) return redirect(response,'/login');
+    if (request.method!=='POST' || !isFormPost(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    const access=await officerAccess(session);
+    const fields=await readForm(request);
+    const kind=fields?.get('kind'), id=fields?.get('id');
+    if (!access || access.temporary || session.temporary || !validRecordId(id) || !['member','officer'].includes(kind) ||
+      (kind==='officer'?access.role!=='admin' && String(session.accountId)!==id:!access.canRegister))
+      return send(response,403,render('<p>ছবি যোগ করার অনুমতি নেই।</p>'));
+    for (const [key,item] of photoTransfers) if (item.expires<=Date.now() || item.session===session) photoTransfers.delete(key);
+    if (photoTransfers.size>=100) return send(response,429,render('<p>একটু পরে আবার চেষ্টা করুন।</p>'));
+    const key=randomBytes(24).toString('hex');
+    photoTransfers.set(key,{session,kind,id,expires:Date.now()+5*60*1000});
+    setTimeout(()=>photoTransfers.delete(key),5*60*1000).unref();
+    return redirect(response,'/photo-transfer?key='+key);
+  }
+  const key=url.searchParams.get('key');
+  const transfer=photoTransfers.get(key);
+  if (!transfer || transfer.expires<=Date.now() || transfer.session.expiresAt<=Date.now()) return send(response,404,render('<p>ছবি পাঠানোর লিংকের মেয়াদ শেষ। আবার QR খুলুন।</p>'));
+  const phone='/photo-transfer/phone?key='+key;
+  if (url.pathname==='/photo-transfer/phone') {
+    if (transfer.photo || transfer.uploading) return send(response,409,render('<p>এই QR দিয়ে ছবি ইতিমধ্যে পাঠানো হয়েছে বা পাঠানো হচ্ছে।</p>'));
+    if (request.method==='GET') return send(response,200,render('<h1>প্রোফাইলের ছবি তুলুন</h1><form id="phone-photo" method="post" enctype="multipart/form-data" action="'+phone+'">'+
+      '<label>পেছনের ক্যামেরা দিয়ে ছবি তুলুন<input type="file" name="photo" accept="image/jpeg,image/png" capture="environment" required></label><button>অফিসে ছবি পাঠান</button></form><p id="phone-error" role="alert"></p><script>'+phonePhotoScript+'</script>'));
+    if (!sameOrigin(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    transfer.uploading=true;
+    try {
+      const {photo,type,status}=await readProfilePhoto(request);
+      if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+phone+'">আবার চেষ্টা করুন</a>'));
+      if (transfer.expires<=Date.now() || photoTransfers.get(key)!==transfer) return send(response,409,render('<p>আবার QR খুলুন।</p>'));
+      transfer.photo=photo; transfer.type=type;
+      return send(response,200,render('<p>ছবি পাঠানো হয়েছে। অফিসের কম্পিউটারে ফিরে পূর্বরূপ দেখে সংরক্ষণ করুন।</p>'));
+    } finally { transfer.uploading=false; }
+  }
+  if (transfer.session!==session) return send(response,403,render('<p>যে অফিস সেশন থেকে QR খুলেছেন, সেখানে ফিরে যান।</p>'));
+  if (url.pathname==='/photo-transfer/image') return transfer.photo?send(response,200,transfer.photo,transfer.type):send(response,404,'');
+  if (url.pathname==='/photo-transfer/qr') {
+    const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN||'https://130.210.88.84';
+    const png=await promisify(execFile)('/usr/bin/qrencode',['-s','6','-m','3','-o','-',origin+phone],{encoding:'buffer',timeout:2000});
+    return send(response,200,png.stdout,'image/png');
+  }
+  const route=(transfer.kind==='member'?'/members/profile?id=':'/admin/officer?id=')+transfer.id;
+  const body=transfer.photo?'<img src="/photo-transfer/image?key='+key+'" alt="পাঠানো ছবির পূর্বরূপ" width="160">'+
+    '<form method="post" action="'+route+'&amp;transfer='+key+'"><button>এই ছবি সংরক্ষণ করুন</button></form>':
+    '<img src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="220">'+
+    '<p>মোবাইলে QR স্ক্যান করে ছবি পাঠান। QR পাঁচ মিনিট কার্যকর।</p><p><a href="/photo-transfer?key='+key+'">ছবি এসেছে কি না দেখুন</a></p>';
+  return send(response,200,render('<h1>মোবাইল থেকে প্রোফাইল ছবি</h1>'+body+'<p><a href="'+route+'">প্রোফাইলে ফিরুন</a></p>'));
+}
+
+async function readProfilePhoto(request, maxBytes=500000) {
   const boundary = /^multipart\/form-data; boundary=([A-Za-z0-9'()+_,.\/:=?-]{1,70})$/.exec(request.headers['content-type'] ?? '')?.[1];
   if (!boundary) return {status:400};
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size <= 502000) chunks.push(chunk);
+    if (size <= maxBytes+2000) chunks.push(chunk);
   }
-  if (size > 502000) return {status:413};
+  if (size > maxBytes+2000) return {status:413};
   const data = Buffer.concat(chunks);
   const start = data.indexOf('\r\n\r\n');
   const closingBoundary = Buffer.from('\r\n--' + boundary + '--');
@@ -769,7 +839,7 @@ async function readProfilePhoto(request) {
     photo.subarray(12,16).toString('ascii') === 'IHDR';
   const type = jpeg ? 'image/jpeg' : png ? 'image/png' : null;
   if (start < 0 || !header.startsWith('--'+boundary+'\r\nContent-Disposition: form-data; name="photo";') ||
-    !data.subarray(-trailer.length).equals(trailer) || !type || photo.length > 500000) {
+    !data.subarray(-trailer.length).equals(trailer) || !type || photo.length > maxBytes) {
     return {status:400};
   }
   return {photo,type};
@@ -795,7 +865,7 @@ async function officerProfile(request,response,url) {
   }
   if (request.method==='POST') {
     if (!sameOrigin(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
-    const {photo,type,status}=await readProfilePhoto(request);
+    const {photo,type,status}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'officer',id)??{status:409}):await readProfilePhoto(request);
     if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
     const saved=await query("UPDATE vidyanidhi.staff_accounts SET photo_type="+sqlText(type)+",photo_bytes=decode('"+photo.toString('base64')+"','base64')"+editableScope.slice(0,-1)+' RETURNING id;');
     return saved?redirect(response,route):send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি।</p>'));
@@ -818,7 +888,7 @@ async function officerProfile(request,response,url) {
   return send(response,200,renderWorkspace('কর্মকর্তার প্রোফাইল','officers',access.role,
     '<div class="member-profile"><header class="member-identity">'+(officer.photo?'<img class="member-photo" src="'+photoPath+'" width="96" height="96" alt="কর্মকর্তার ছবি">':'<span class="member-photo" aria-hidden="true">'+escapeHtml(officer.email.slice(0,1).toUpperCase())+'</span>')+'<div><h2>'+escapeHtml(officer.email)+'</h2><p>'+
     officeRoles[officer.role]+' · '+(officer.enabled?'সক্রিয়':'অ্যাকাউন্ট বন্ধ')+'</p></div></header>'+
-    '<details class="profile-panel"><summary>কর্মকর্তার ছবি '+(officer.photo?'বদলান':'যোগ করুন')+'</summary><form method="post" enctype="multipart/form-data" action="'+route+'"><label>JPG বা PNG · সর্বোচ্চ ৫০০ কিলোবাইট<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি সংরক্ষণ করুন</button></form></details>'+
+    '<details class="profile-panel"><summary>কর্মকর্তার ছবি '+(officer.photo?'বদলান':'যোগ করুন')+'</summary><form method="post" enctype="multipart/form-data" action="'+route+'"><label>JPG বা PNG · সর্বোচ্চ ৫০০ কিলোবাইট<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি সংরক্ষণ করুন</button></form>'+photoQrButton('officer',id)+'</details>'+
     '<dl class="profile-metrics">'+[['অধীন সদস্য',number.format(officer.count)],['আজকের আদায়','৳'+number.format(officer.total)],['আজকের রসিদ',number.format(officer.receipts)]].map(([label,value])=>
       '<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+
     (access.role==='admin' && ['manager','credit_officer'].includes(officer.role)?'<p><a class="profile-link" href="/admin/officer/members?id='+id+'">অধীনে সদস্য যোগ করুন</a></p>':'')+
@@ -923,7 +993,7 @@ const requiredMemberProfileGroups = [
 const memberIncompleteSql = '('+requiredMemberProfileGroups.flatMap(([,fields])=>fields)
   .map(field=>"coalesce(m."+field+"::text,'')=''").join(' OR ')+')';
 
-function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false, former = false) {
+function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false, former = false, registrationNotice = '') {
   const list = rows.slice(0,50).map(row => {
     const id=escapeHtml(row.id);
     return '<li><div><a class="member-list-name" href="/members/profile?id='+id+'">'+escapeHtml(row.full_name)+'</a>'+
@@ -934,12 +1004,14 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
       (row.status==='active' && (role==='admin' || role==='credit_officer')?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</div></li>';
   }).join('');
   const draftValue=(name,fallback='')=>escapeHtml(draft.get(name)??fallback);
-  const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form class="member-registration" action="/members" method="post"><fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
+  const createForm = canCreate ? '<details' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form class="member-registration" action="/members" method="post"><fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required>' +
+    '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'">'+
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required>' +
     '<label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" value="'+draftValue('birth_on')+'" required>' +
     '<label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+draftValue('joined_on',localReportDate.format(new Date()))+'" required></div></fieldset>' +
     '<fieldset><legend>ঠিকানা ও যোগাযোগ</legend><div class="member-fields"><label for="member-address">বর্তমান ঠিকানা</label><input id="member-address" name="current_address" maxlength="180" value="'+draftValue('current_address')+'" required>' +
+    '<label for="member-area">এলাকা (ঐচ্ছিক)</label><input id="member-area" name="area" maxlength="80" value="'+draftValue('area')+'">'+
     '<label for="member-permanent">স্থায়ী ঠিকানা</label><input id="member-permanent" name="permanent_address" maxlength="180" value="'+draftValue('permanent_address')+'" required>' +
     '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" value="'+draftValue('mobile')+'" inputmode="tel" maxlength="20" required>' +
     '</div></fieldset><fieldset><legend>নমিনির তথ্য</legend><div class="member-fields"><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required>' +
@@ -959,11 +1031,13 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   const pageLink = value => escapeHtml(new URLSearchParams({...filterParams(unassigned,incomplete),page:String(value)}));
   return renderWorkspace(former?'নিষ্ক্রিয়, স্থগিত ও বন্ধ সদস্য':incomplete?'তথ্য বাকি এমন সদস্য':unassigned?'বরাদ্দ হয়নি এমন সদস্য':mine?'আমার বরাদ্দকৃত সদস্য':canCollect?'আমার সদস্য':'সদস্য তালিকা','members',role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
+    (registrationNotice?'<p role="status">'+registrationNotice+'</p>':'')+
     filters + '<form class="member-list-search" action="/members" method="get">'+
     (mine?'<input type="hidden" name="mine" value="1">':'')+(unassigned?'<input type="hidden" name="unassigned" value="1">':'')+
     (incomplete?'<input type="hidden" name="incomplete" value="1">':'')+(former?'<input type="hidden" name="former" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+
     '<input type="search" id="member-search" name="q" value="'+escapeHtml(term)+'" maxlength="100"><button type="submit">খুঁজুন</button></form>'+
     (canCreate || role==='admin'?'<div class="member-list-tools">'+createForm+
+      (canCreate?'<a href="/members/nid">NID ছবি দিয়ে শুরু</a>':'')+
       (role==='admin'?'<a href="/members/import">পুরোনো সদস্য যোগ করুন</a>':'')+'</div>':'')+
     (list?'<ul class="member-list">'+list+'</ul>':'<p>কোনো সদস্য পাওয়া যায়নি।</p>')+
     (page>1 || rows.length>50?'<nav class="member-list-pagination" aria-label="সদস্য তালিকার পৃষ্ঠা">'+
@@ -1103,8 +1177,9 @@ async function memberProfile(request,response,url) {
     if (!fields) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
     const entry=memberRegistrationDetails(fields);
     if (!entry) return send(response,400,render('<p>জন্মতারিখ, যোগদানের তারিখ ও দুইটি ঠিকানা যাচাই করুন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
-    const result=await query('UPDATE vidyanidhi.members SET (birth_on,joined_on,current_address,permanent_address)=('+
-      entry.map((value,index)=>sqlText(value)+(index<2?'::date':'')).join(',')+') WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
+    const area=memberContactText(fields.get('area'),80);
+    const result=await query('UPDATE vidyanidhi.members SET (birth_on,joined_on,current_address,permanent_address,area)=('+
+      entry.map((value,index)=>sqlText(value)+(index<2?'::date':'')).concat(area?sqlText(area):'NULL').join(',')+') WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
     if (!result) return send(response,404,render('<p>সদস্য পাওয়া যায়নি অথবা অনুমতি বদলেছে।</p>'));
     return redirect(response,path+'&identity_saved=1');
   }
@@ -1125,14 +1200,14 @@ async function memberProfile(request,response,url) {
   }
   if (request.method === 'POST') {
     if (!access.canRegister || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
-    const {photo,type,status}=await readProfilePhoto(request);
+    const {photo,type,status}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'member',id)??{status:409}):await readProfilePhoto(request);
     if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     const result = await query("UPDATE vidyanidhi.members SET photo_type='" + type + "',photo_bytes=decode('" +
       photo.toString('base64') + "','base64') WHERE (society_id,id) IN (SELECT m.society_id,m.id " +
       scope + editPolicy + ' FOR SHARE OF a) RETURNING id;');
     return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.status,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
     "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
@@ -1164,20 +1239,20 @@ async function memberProfile(request,response,url) {
   const form = canEdit ? '<details class="profile-panel"><summary>' + (member.photo ? 'ছবি বদলান' : 'ছবি যোগ করুন') +
     '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
-    '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
+    '<button type="submit">ছবি সংরক্ষণ করুন</button></form>'+photoQrButton('member',id)+'</details>' : '';
   const dateLabel=new Intl.DateTimeFormat('bn-BD',{dateStyle:'medium',timeZone:'Asia/Dhaka'});
   const memberDate=value=>value?dateLabel.format(new Date(value+'T00:00:00Z')):'তথ্য বাকি';
   const identity = access.role==='credit_officer'?'':'<section class="profile-panel"><h3>নিবন্ধনের তথ্য</h3><dl>'+
     '<dt>জন্মতারিখ</dt><dd>'+memberDate(member.birth_on)+'</dd><dt>যোগদানের তারিখ</dt><dd>'+memberDate(member.joined_on)+'</dd>'+
     '<dt>বর্তমান ঠিকানা</dt><dd>'+escapeHtml(member.current_address??'তথ্য বাকি')+'</dd>'+
-    '<dt>স্থায়ী ঠিকানা</dt><dd>'+escapeHtml(member.permanent_address??'তথ্য বাকি')+'</dd></dl>'+
+    '<dt>স্থায়ী ঠিকানা</dt><dd>'+escapeHtml(member.permanent_address??'তথ্য বাকি')+'</dd><dt>এলাকা</dt><dd>'+escapeHtml(member.area??'দেওয়া হয়নি')+'</dd></dl>'+
     (url.searchParams.get('identity_saved')==='1'?'<p role="status">নিবন্ধনের তথ্য সংরক্ষিত হয়েছে।</p>':'')+
     (canEdit?'<details><summary>তারিখ ও ঠিকানা বদলান</summary><form method="post" action="/members/identity?id='+id+'">'+
       '<label>জন্মতারিখ<input name="birth_on" type="date" value="'+escapeHtml(member.birth_on??'')+'" required></label>'+
       '<label>যোগদানের তারিখ<input name="joined_on" type="date" value="'+escapeHtml(member.joined_on??'')+'" required></label>'+
       '<label>বর্তমান ঠিকানা<input name="current_address" value="'+escapeHtml(member.current_address??'')+'" maxlength="180" required></label>'+
       '<label>স্থায়ী ঠিকানা<input name="permanent_address" value="'+escapeHtml(member.permanent_address??'')+'" maxlength="180" required></label>'+
-      '<button>তারিখ ও ঠিকানা সংরক্ষণ করুন</button></form></details>':'')+'</section>';
+      '<label>এলাকা (ঐচ্ছিক)<input name="area" maxlength="80" value="'+escapeHtml(member.area??'')+'"></label><button>তারিখ ও ঠিকানা সংরক্ষণ করুন</button></form></details>':'')+'</section>';
   const registered=url.searchParams.get('created')==='1' && !member.photo && canEdit?
     '<p role="status">সদস্য নিবন্ধিত হয়েছে। এখন সদস্যের ছবি যোগ করুন।</p>':'';
   const contact = access.role === 'credit_officer' ? '' :
@@ -1264,6 +1339,57 @@ function memberRegistrationDetails(fields) {
     [birth,joined,address,permanent]:null;
 }
 
+let nidReads=0;
+const latinDigits=value=>value.replace(/[০-৯]/g,digit=>String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
+function normalizeNid(value){
+  const number=latinDigits((value??'').trim()).replace(/[ -]/g,'');
+  return /^(?:[0-9]{10}|[0-9]{13}|[0-9]{17})$/.test(number)?number:number===''?'':null;
+}
+function nidDraft(raw){
+  const values=new URLSearchParams();
+  const name=raw.match(/^(?:নাম|Name)\s*[:：]\s*(.+)$/imu)?.[1]?.trim();
+  const number=normalizeNid(raw.match(/(?:NID(?: No\.?| Number)?|আইডি নং|জাতীয় পরিচয়পত্র নং)\s*[:：]?\s*([০-৯0-9][০-৯0-9 -]*)/iu)?.[1]);
+  const birth=latinDigits(raw).match(/(?:Date of Birth|জন্ম তারিখ|জন্মতারিখ)\s*[:：]?\s*(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,4})/iu);
+  if (name && name.length<=100) values.set('name',name);
+  if (number) values.set('nid',number);
+  if (birth){
+    const [,first,month,last]=birth;
+    const day=first.length===4?last:first, year=first.length===4?first:last;
+    const date=reportDate(year+'-'+month.padStart(2,'0')+'-'+day.padStart(2,'0'));
+    if (date) values.set('birth_on',date);
+  }
+  return values;
+}
+async function memberNid(request,response) {
+  const session=activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (!access.canRegister) return send(response,403,render('<p>সদস্য নিবন্ধনের অনুমতি প্রয়োজন।</p>'));
+  const form='<form method="post" enctype="multipart/form-data" action="/members/nid"><label>NID-এর সামনের ছবি · JPG বা PNG<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি থেকে তথ্য পড়ুন</button></form>'+
+    '<p><a href="/members?register=1">হাতে তথ্য লিখুন</a></p>';
+  const page=(status,message='')=>send(response,status,renderWorkspace('NID ছবি দিয়ে নিবন্ধন','members',access.role,message+form));
+  if (request.method==='GET') return page(200);
+  if (!sameOrigin(request)) return page(403,'<p role="alert">অনুমোদন যাচাই করা যায়নি।</p>');
+  if (nidReads>=2) return page(429,'<p role="alert">এখন ছবি পড়া হচ্ছে। একটু পরে আবার চেষ্টা করুন।</p>');
+  nidReads++;
+  try {
+    const {photo,status}=await readProfilePhoto(request,4000000);
+    if (status) return page(status,'<p role="alert">৪ মেগাবাইটের মধ্যে JPG বা PNG ছবি দিন।</p>');
+    const raw=await new Promise((resolve,reject)=>{
+      const child=execFile('/usr/bin/tesseract',['stdin','stdout','-l','ben+eng','--psm','11'],{timeout:10000,maxBuffer:65536,env:{...process.env,OMP_THREAD_LIMIT:'1'}},
+        (error,stdout)=>error?reject(error):resolve(stdout));
+      child.stdin.on('error',reject); child.stdin.end(photo);
+    });
+    const draft=nidDraft(raw);
+    return send(response,200,memberPage([], '',true,'',1,false,access.role,false,false,draft,false,false,false,
+      draft.size?'ছবি থেকে পাওয়া তথ্য মিলিয়ে নিন এবং ফাঁকা ঘর পূরণ করুন।':'ছবির তথ্য পড়া যায়নি। ঘরগুলো হাতে পূরণ করুন।'));
+  } catch {
+    return page(422,'<p role="alert">ছবিটি পড়া যায়নি। পরিষ্কার ছবি দিন বা হাতে লিখুন।</p>');
+  } finally { nidReads--; }
+}
+
 async function createMember(request, response, session, access) {
   if (!access.canRegister) return send(response, 403, render('<p>সদস্য যোগ করতে অ্যাডমিনের অনুমতি প্রয়োজন।</p>'));
   if (!isFormPost(request)) return send(response, 403, memberPage([], '', true, 'অনুমোদন যাচাই করা যায়নি।', 1, false, access.role));
@@ -1271,6 +1397,9 @@ async function createMember(request, response, session, access) {
   if (!fields) return send(response, 413, memberPage([], '', true, 'ফর্মের তথ্য অনেক বড়।', 1, false, access.role));
   const name = fields.get('name')?.trim().normalize('NFC') ?? '';
   const number = fields.get('number')?.trim().normalize('NFC') ?? '';
+  const nid=normalizeNid(fields.get('nid'));
+  const area=memberContactText(fields.get('area'),80);
+  if (nid===null) return send(response,400,memberPage([], '', true, 'NID নম্বর ১০, ১৩ বা ১৭ অঙ্কে দিন।', 1, false, access.role, false, false, fields));
   if (!name || name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) ||
       !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(number)) {
     return send(response, 400, memberPage([], '', true, 'সঠিক সদস্য নম্বর ও পূর্ণ নাম দিন।', 1, false, access.role, false, false, fields));
@@ -1288,14 +1417,14 @@ async function createMember(request, response, session, access) {
   const result = await query(
     'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id = ' +
     session.accountId + " AND (role = 'admin' OR (role = 'manager' AND can_register_members)) AND society_id = " + singleSociety + ' FOR SHARE), ' +
-    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by) ' +
-    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).concat(registration.map((value,index)=>sqlText(value)+(index<2?'::date':''))).join(', ') + ', ' + session.accountId + ' FROM actor ' +
-    'ON CONFLICT (society_id, member_number) DO NOTHING RETURNING id) ' +
+    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by, national_id, area) ' +
+    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).concat(registration.map((value,index)=>sqlText(value)+(index<2?'::date':''))).join(', ') + ', ' + session.accountId + ', '+(nid?sqlText(nid):'NULL')+','+(area?sqlText(area):'NULL')+' FROM actor ' +
+    'ON CONFLICT DO NOTHING RETURNING id) ' +
     "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN (SELECT id::text FROM created) " +
     "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
   );
   if (result === 'forbidden') return send(response, 403, render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
-  if (result === 'duplicate') return send(response, 409, memberPage([], '', true, 'এই সদস্য নম্বরটি ব্যবহৃত হয়েছে।', 1, false, access.role, false, false, fields));
+  if (result === 'duplicate') return send(response, 409, memberPage([], '', true, 'এই সদস্য নম্বর বা NID আগে ব্যবহার হয়েছে।', 1, false, access.role, false, false, fields));
   if (!validRecordId(result)) throw new Error('Member creation did not return an ID');
   return redirect(response, '/members/profile?id=' + result + '&created=1');
 }
@@ -1333,7 +1462,7 @@ async function members(request, response, url) {
     "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0) " +
     'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
   ));
-  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.canCollect && (access.role==='credit_officer'||mine), access.role, access.canAssign && !mine, mine, undefined, unassigned, incomplete, former));
+  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.canCollect && (access.role==='credit_officer'||mine), access.role, access.canAssign && !mine, mine, undefined, unassigned, incomplete, former, url.searchParams.has('register') && access.canRegister?'সদস্যের তথ্য হাতে লিখুন।':''));
 }
 
 
@@ -3503,8 +3632,12 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if ((url.pathname === '/members/profile' && ['GET','POST'].includes(request.method)) ||
         (url.pathname === '/members/photo' && request.method === 'GET') ||
         (['/members/contact','/members/identity','/members/status'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
+    if (['/photo-transfer','/photo-transfer/qr','/photo-transfer/image'].includes(url.pathname) && request.method==='GET' ||
+        url.pathname==='/photo-transfer/start' && request.method==='POST' ||
+        url.pathname==='/photo-transfer/phone' && ['GET','POST'].includes(request.method)) return await photoTransfer(request,response,url);
     if (url.pathname === '/admin/officer/members' && ['GET','POST'].includes(request.method)) return await officerBulkMembers(request,response,url);
     if ((url.pathname === '/admin/officer' && ['GET','POST'].includes(request.method)) || (url.pathname==='/admin/officer/photo' && request.method==='GET')) return await officerProfile(request,response,url);
+    if (url.pathname === '/members/nid' && ['GET','POST'].includes(request.method)) return await memberNid(request,response);
     if (url.pathname === '/members/import' && ['GET','POST'].includes(request.method)) {
       return await importMemberNames(request, response);
     }
