@@ -453,7 +453,7 @@ function renderWorkspace(title, active, role, content) {
 </html>`;
 }
 
-function officeDashboard(role, date, summary) {
+function officeDashboard(role, date, summary, accountId) {
   const money = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
   const day = new Intl.DateTimeFormat('bn-BD', {dateStyle: 'long', timeZone: 'Asia/Dhaka'});
   const officer = role === 'credit_officer';
@@ -462,6 +462,7 @@ function officeDashboard(role, date, summary) {
   if (role === 'manager') tasks.push(['পর্যালোচনার অপেক্ষায় ঋণ', summary.loans, '/loans']);
   const actions = [['সদস্য খুঁজুন', '/members'], ['দৈনিক রিপোর্ট', '/reports/daily']];
   if (role === 'manager') actions.push(['আমার বরাদ্দকৃত সদস্য', '/members?mine=1']);
+  if (accountId) actions.push(['আমার প্রোফাইল', '/admin/officer?id='+escapeHtml(accountId)]);
   if (!officer) actions.push(['হিসাব সমাপনী', '/reports/closing']);
   return renderWorkspace('অফিস ডেস্ক', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time></p>' +
@@ -746,6 +747,34 @@ async function officerBulkMembers(request,response,url) {
       '<button name="action" value="review">নির্বাচন যাচাই করুন</button></form>':'<p>যোগ করার মতো সদস্য পাওয়া যায়নি।</p>'));
 }
 
+async function readProfilePhoto(request) {
+  const boundary = /^multipart\/form-data; boundary=([A-Za-z0-9'()+_,.\/:=?-]{1,70})$/.exec(request.headers['content-type'] ?? '')?.[1];
+  if (!boundary) return {status:400};
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size <= 502000) chunks.push(chunk);
+  }
+  if (size > 502000) return {status:413};
+  const data = Buffer.concat(chunks);
+  const start = data.indexOf('\r\n\r\n');
+  const closingBoundary = Buffer.from('\r\n--' + boundary + '--');
+  const trailer = data.subarray(-2).equals(Buffer.from('\r\n')) ? Buffer.concat([closingBoundary,Buffer.from('\r\n')]) : closingBoundary;
+  const header = data.subarray(0,start).toString('ascii');
+  const photo = data.subarray(start+4,data.length-trailer.length);
+  const jpeg = photo.length >= 4 && photo[0] === 255 && photo[1] === 216 && photo[2] === 255 &&
+    photo.at(-2) === 255 && photo.at(-1) === 217;
+  const png = photo.length >= 24 && photo.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')) &&
+    photo.subarray(12,16).toString('ascii') === 'IHDR';
+  const type = jpeg ? 'image/jpeg' : png ? 'image/png' : null;
+  if (start < 0 || !header.startsWith('--'+boundary+'\r\nContent-Disposition: form-data; name="photo";') ||
+    !data.subarray(-trailer.length).equals(trailer) || !type || photo.length > 500000) {
+    return {status:400};
+  }
+  return {photo,type};
+}
+
 async function officerProfile(request,response,url) {
   const session=activeSession(request);
   if (!session) return redirect(response,'/login');
@@ -755,15 +784,31 @@ async function officerProfile(request,response,url) {
   const id=url.searchParams.get('id');
   if (!validRecordId(id)) return send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি।</p>'));
   if (access.role!=='admin' && String(session.accountId)!==id) return send(response,403,render('<p>এই প্রোফাইল দেখার অনুমতি নেই।</p>'));
+  const route='/admin/officer?id='+id;
+  const photoPath='/admin/officer/photo?id='+id;
+  const editableScope=' WHERE society_id='+singleSociety+' AND id='+id+' AND EXISTS (SELECT 1 FROM vidyanidhi.staff_accounts actor WHERE actor.society_id='+singleSociety+
+    ' AND actor.id='+session.accountId+" AND actor.enabled AND NOT actor.password_change_required AND (actor.role='admin' OR actor.id="+id+'));';
+  if (url.pathname==='/admin/officer/photo') {
+    const row=await query("SELECT photo_type,encode(photo_bytes,'base64') FROM vidyanidhi.staff_accounts"+editableScope);
+    const [type,encoded]=row.split('|');
+    return encoded?send(response,200,Buffer.from(encoded,'base64'),type):send(response,404,'');
+  }
+  if (request.method==='POST') {
+    if (!sameOrigin(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    const {photo,type,status}=await readProfilePhoto(request);
+    if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
+    const saved=await query("UPDATE vidyanidhi.staff_accounts SET photo_type="+sqlText(type)+",photo_bytes=decode('"+photo.toString('base64')+"','base64')"+editableScope.slice(0,-1)+' RETURNING id;');
+    return saved?redirect(response,route):send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি।</p>'));
+  }
   const result=await query([
-    'WITH officer AS (SELECT id,society_id,username,role,enabled FROM vidyanidhi.staff_accounts WHERE id='+id+' AND society_id='+singleSociety+'),',
+    'WITH officer AS (SELECT id,society_id,username,role,enabled,photo_bytes IS NOT NULL AS has_photo FROM vidyanidhi.staff_accounts WHERE id='+id+' AND society_id='+singleSociety+'),',
     'current_members AS (SELECT m.id,m.full_name,m.member_number FROM officer o JOIN vidyanidhi.member_assignments a ON (a.society_id,a.officer_id)=(o.society_id,o.id)',
     'JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id) WHERE a.released_at IS NULL),',
     'today AS (SELECT count(*) AS receipts,coalesce(sum(c.amount_bdt),0)::text AS total FROM officer o',
     'JOIN vidyanidhi.member_assignments a ON (a.society_id,a.officer_id)=(o.society_id,o.id)',
     'JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id)',
     "WHERE (c.recorded_at AT TIME ZONE 'Asia/Dhaka')::date=(now() AT TIME ZONE 'Asia/Dhaka')::date)",
-    "SELECT json_build_object('email',o.username,'role',o.role,'enabled',o.enabled,'count',(SELECT count(*) FROM current_members),",
+    "SELECT json_build_object('email',o.username,'role',o.role,'enabled',o.enabled,'photo',o.has_photo,'count',(SELECT count(*) FROM current_members),",
     "'total',today.total,'receipts',today.receipts,'members',(SELECT coalesce(json_agg(r),'[]') FROM",
     '(SELECT * FROM current_members ORDER BY full_name,id LIMIT 100) r)) FROM officer o CROSS JOIN today;',
   ].join(' '));
@@ -771,8 +816,9 @@ async function officerProfile(request,response,url) {
   const officer=JSON.parse(result);
   const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   return send(response,200,renderWorkspace('কর্মকর্তার প্রোফাইল','officers',access.role,
-    '<div class="member-profile"><header class="member-identity"><div><h2>'+escapeHtml(officer.email)+'</h2><p>'+
+    '<div class="member-profile"><header class="member-identity">'+(officer.photo?'<img class="member-photo" src="'+photoPath+'" width="96" height="96" alt="কর্মকর্তার ছবি">':'<span class="member-photo" aria-hidden="true">'+escapeHtml(officer.email.slice(0,1).toUpperCase())+'</span>')+'<div><h2>'+escapeHtml(officer.email)+'</h2><p>'+
     officeRoles[officer.role]+' · '+(officer.enabled?'সক্রিয়':'অ্যাকাউন্ট বন্ধ')+'</p></div></header>'+
+    '<details class="profile-panel"><summary>কর্মকর্তার ছবি '+(officer.photo?'বদলান':'যোগ করুন')+'</summary><form method="post" enctype="multipart/form-data" action="'+route+'"><label>JPG বা PNG · সর্বোচ্চ ৫০০ কিলোবাইট<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি সংরক্ষণ করুন</button></form></details>'+
     '<dl class="profile-metrics">'+[['অধীন সদস্য',number.format(officer.count)],['আজকের আদায়','৳'+number.format(officer.total)],['আজকের রসিদ',number.format(officer.receipts)]].map(([label,value])=>
       '<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+
     (access.role==='admin' && ['manager','credit_officer'].includes(officer.role)?'<p><a class="profile-link" href="/admin/officer/members?id='+id+'">অধীনে সদস্য যোগ করুন</a></p>':'')+
@@ -1079,29 +1125,8 @@ async function memberProfile(request,response,url) {
   }
   if (request.method === 'POST') {
     if (!access.canRegister || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
-    const boundary = /^multipart\/form-data; boundary=([A-Za-z0-9'()+_,.\/:=?-]{1,70})$/.exec(request.headers['content-type'] ?? '')?.[1];
-    if (!boundary) return send(response,400,render('<p>ছবির ফাইল বাছুন।</p>'));
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of request) {
-      size += chunk.length;
-      if (size <= 502000) chunks.push(chunk);
-    }
-    if (size > 502000) return send(response,413,render('<p>ছবি সর্বোচ্চ ৫০০ কিলোবাইট হতে পারবে।</p>'));
-    const data = Buffer.concat(chunks);
-    const start = data.indexOf('\r\n\r\n');
-    const trailer = Buffer.from('\r\n--' + boundary + '--\r\n');
-    const header = data.subarray(0,start).toString('ascii');
-    const photo = data.subarray(start+4,data.length-trailer.length);
-    const jpeg = photo.length >= 4 && photo[0] === 255 && photo[1] === 216 && photo[2] === 255 &&
-      photo.at(-2) === 255 && photo.at(-1) === 217;
-    const png = photo.length >= 24 && photo.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')) &&
-      photo.subarray(12,16).toString('ascii') === 'IHDR';
-    const type = jpeg ? 'image/jpeg' : png ? 'image/png' : null;
-    if (start < 0 || !header.startsWith('--'+boundary+'\r\nContent-Disposition: form-data; name="photo";') ||
-        !data.subarray(-trailer.length).equals(trailer) || !type || photo.length > 500000) {
-      return send(response,400,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="' + path + '">প্রোফাইলে ফিরুন</a>'));
-    }
+    const {photo,type,status}=await readProfilePhoto(request);
+    if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     const result = await query("UPDATE vidyanidhi.members SET photo_type='" + type + "',photo_bytes=decode('" +
       photo.toString('base64') + "','base64') WHERE (society_id,id) IN (SELECT m.society_id,m.id " +
       scope + editPolicy + ' FOR SHARE OF a) RETURNING id;');
@@ -3479,7 +3504,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
         (url.pathname === '/members/photo' && request.method === 'GET') ||
         (['/members/contact','/members/identity','/members/status'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
     if (url.pathname === '/admin/officer/members' && ['GET','POST'].includes(request.method)) return await officerBulkMembers(request,response,url);
-    if (url.pathname === '/admin/officer' && request.method === 'GET') return await officerProfile(request,response,url);
+    if ((url.pathname === '/admin/officer' && ['GET','POST'].includes(request.method)) || (url.pathname==='/admin/officer/photo' && request.method==='GET')) return await officerProfile(request,response,url);
     if (url.pathname === '/members/import' && ['GET','POST'].includes(request.method)) {
       return await importMemberNames(request, response);
     }
@@ -3532,7 +3557,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (!access) return redirect(response, '/login');
       if (session.temporary || access.temporary) return redirect(response, '/password/change');
       const date = localReportDate.format(new Date());
-      return send(response, 200, officeDashboard(access.role, date, await officeSummary(session, date)));
+      return send(response, 200, officeDashboard(access.role, date, await officeSummary(session, date), session.accountId));
     }
     return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
   } catch {
