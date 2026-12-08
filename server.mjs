@@ -445,7 +445,7 @@ async function officeSummary(session, date) {
     "'loans', (SELECT count(*) FROM actor JOIN vidyanidhi.loan_applications l USING (society_id)",
     "WHERE actor.role = 'manager' AND l.decision IS NULL),",
     "'incomplete', (SELECT count(*) FROM actor JOIN vidyanidhi.members m USING (society_id)",
-    "WHERE actor.role = 'admin' AND " + memberIncompleteSql + "))",
+    "WHERE actor.role = 'admin' AND m.status='active' AND " + memberIncompleteSql + "))",
     'FROM actor JOIN vidyanidhi.member_assignments a USING (society_id)',
     'JOIN vidyanidhi.member_collections c ON c.society_id = a.society_id AND c.assignment_id = a.id',
     "WHERE (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND a.officer_id = actor.id))",
@@ -745,6 +745,7 @@ function sqlText(value) {
   return "convert_from(decode('" + Buffer.from(value).toString('base64') + "','base64'),'UTF8')";
 }
 
+const memberStatuses = {active:'সক্রিয়',inactive:'নিষ্ক্রিয়',suspended:'স্থগিত',closed:'সদস্যপদ বন্ধ'};
 const requiredMemberProfileGroups = [
   ['নিবন্ধনের তথ্য',['birth_on','joined_on','current_address','permanent_address']],
   ['যোগাযোগ ও নমিনির তথ্য',['mobile','nominee_name','nominee_relationship','nominee_mobile']],
@@ -753,15 +754,15 @@ const requiredMemberProfileGroups = [
 const memberIncompleteSql = '('+requiredMemberProfileGroups.flatMap(([,fields])=>fields)
   .map(field=>"coalesce(m."+field+"::text,'')=''").join(' OR ')+')';
 
-function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false) {
+function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false, former = false) {
   const list = rows.slice(0,50).map(row => {
     const id=escapeHtml(row.id);
     return '<li><div><a class="member-list-name" href="/members/profile?id='+id+'">'+escapeHtml(row.full_name)+'</a>'+
-      '<bdi class="member-list-number">'+escapeHtml(row.member_number)+'</bdi></div><div class="member-row-actions">'+
+      '<bdi class="member-list-number">'+escapeHtml(row.member_number)+'</bdi>'+(row.status!=='active'?'<span class="member-list-number">'+memberStatuses[row.status]+'</span>':'')+'</div><div class="member-row-actions">'+
       (canCollect?'<a href="/members/collection?id='+id+'">আদায় নিন</a>':'')+
       '<a href="/members/savings?id='+id+'">সঞ্চয়</a>'+
-      (canAssign?'<a href="/members/assignment?id='+id+'">দায়িত্ব বণ্টন</a>':'')+
-      (role==='admin' || role==='credit_officer'?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</div></li>';
+      (canAssign && row.status==='active'?'<a href="/members/assignment?id='+id+'">দায়িত্ব বণ্টন</a>':'')+
+      (row.status==='active' && (role==='admin' || role==='credit_officer')?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</div></li>';
   }).join('');
   const draftValue=(name,fallback='')=>escapeHtml(draft.get(name)??fallback);
   const createForm = canCreate ? '<details' + (error ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form class="member-registration" action="/members" method="post"><fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
@@ -777,20 +778,21 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required>' +
     '</div></fieldset><button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
   const filterParams = (showUnassigned,showIncomplete) => ({
-    q:term,...(mine?{mine:'1'}:{}),...(showUnassigned?{unassigned:'1'}:{}),...(showIncomplete?{incomplete:'1'}:{}),
+    q:term,...(former?{former:'1'}:{}),...(mine?{mine:'1'}:{}),...(showUnassigned?{unassigned:'1'}:{}),...(showIncomplete?{incomplete:'1'}:{}),
   });
   const filterUrl = (showUnassigned,showIncomplete) =>
     '/members?'+escapeHtml(new URLSearchParams(filterParams(showUnassigned,showIncomplete)));
   const filters = role==='admin'?'<nav class="member-list-pagination" aria-label="সদস্য তালিকার ফিল্টার">'+
     '<a class="profile-link" href="'+filterUrl(!unassigned,incomplete)+'">'+(unassigned?'বরাদ্দ ফিল্টার সরান':'বরাদ্দ হয়নি')+'</a>'+
-    '<a class="profile-link" href="'+filterUrl(unassigned,!incomplete)+'">'+(incomplete?'তথ্য ফিল্টার সরান':'তথ্য বাকি')+'</a></nav>':role === 'manager' ? '<p><a class="profile-link" href="'+(mine?'/members':'/members?mine=1')+'">'+
+    '<a class="profile-link" href="'+filterUrl(unassigned,!incomplete)+'">'+(incomplete?'তথ্য ফিল্টার সরান':'তথ্য বাকি')+'</a>'+
+    '<a class="profile-link" href="/members'+(former?'':'?former=1')+'">'+(former?'সক্রিয় সদস্য':'নিষ্ক্রিয়, স্থগিত ও বন্ধ সদস্য')+'</a></nav>':role === 'manager' ? '<p><a class="profile-link" href="'+(mine?'/members':'/members?mine=1')+'">'+
     (mine?'সব সদস্য দেখুন':'আমার বরাদ্দকৃত সদস্য দেখুন')+'</a></p>' : '';
   const pageLink = value => escapeHtml(new URLSearchParams({...filterParams(unassigned,incomplete),page:String(value)}));
-  return renderWorkspace(incomplete?'তথ্য বাকি এমন সদস্য':unassigned?'বরাদ্দ হয়নি এমন সদস্য':mine?'আমার বরাদ্দকৃত সদস্য':canCollect?'আমার সদস্য':'সদস্য তালিকা','members',role,
+  return renderWorkspace(former?'নিষ্ক্রিয়, স্থগিত ও বন্ধ সদস্য':incomplete?'তথ্য বাকি এমন সদস্য':unassigned?'বরাদ্দ হয়নি এমন সদস্য':mine?'আমার বরাদ্দকৃত সদস্য':canCollect?'আমার সদস্য':'সদস্য তালিকা','members',role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
     filters + '<form class="member-list-search" action="/members" method="get">'+
     (mine?'<input type="hidden" name="mine" value="1">':'')+(unassigned?'<input type="hidden" name="unassigned" value="1">':'')+
-    (incomplete?'<input type="hidden" name="incomplete" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+
+    (incomplete?'<input type="hidden" name="incomplete" value="1">':'')+(former?'<input type="hidden" name="former" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+
     '<input type="search" id="member-search" name="q" value="'+escapeHtml(term)+'" maxlength="100"><button type="submit">খুঁজুন</button></form>'+
     (canCreate || role==='admin'?'<div class="member-list-tools">'+createForm+
       (role==='admin'?'<a href="/members/import">পুরোনো সদস্য যোগ করুন</a>':'')+'</div>':'')+
@@ -904,6 +906,22 @@ async function memberProfile(request,response,url) {
   const ownAssignment = 'EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id)=(m.society_id,m.id) AND own.officer_id=a.id AND own.released_at IS NULL)';
   const managedMember = '((NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments active WHERE (active.society_id,active.member_id)=(m.society_id,m.id) AND active.released_at IS NULL) AND m.registered_by=a.id) OR ' + ownAssignment + ')';
   const editPolicy = " AND (a.role='admin' OR (a.role='manager' AND a.can_register_members AND " + managedMember + '))';
+  if (url.pathname === '/members/status') {
+    if (access.role!=='admin' || !isFormPost(request)) return send(response,403,render('<p>শুধু অ্যাডমিন সদস্যের অবস্থা বদলাতে পারবেন।</p>'));
+    const fields=await readForm(request);
+    const next=fields?.get('status');
+    if (!Object.hasOwn(memberStatuses,next)) return send(response,400,render('<p>সঠিক সদস্য অবস্থা বেছে নিন।</p>'));
+    const changed=await query(
+      'WITH actor AS MATERIALIZED (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+      " AND society_id="+singleSociety+" AND role='admin' AND enabled AND NOT password_change_required FOR SHARE),"+
+      ' prior AS MATERIALIZED (SELECT m.society_id,m.id,m.status,actor.id AS actor_id FROM vidyanidhi.members m JOIN actor USING (society_id) WHERE m.id='+id+' FOR UPDATE OF m),'+
+      ' changed AS (UPDATE vidyanidhi.members m SET status='+sqlText(next)+' FROM prior p WHERE (m.society_id,m.id)=(p.society_id,p.id) AND m.status<>'+sqlText(next)+
+      ' RETURNING p.society_id,p.actor_id,p.id,p.status,m.status AS new_status),'+
+      " audit AS (INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,actor_id,'member_status_changed',id||':'||status||':'||new_status FROM changed) "+
+      'SELECT id FROM prior;');
+    if (!changed) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
+    return redirect(response,path+'&status_saved=1');
+  }
   if (url.pathname === '/members/photo') {
     const photo = await query("SELECT m.photo_type,encode(m.photo_bytes,'base64') " + scope + ' AND m.photo_bytes IS NOT NULL;');
     if (!photo) return send(response,404,'');
@@ -966,7 +984,7 @@ async function memberProfile(request,response,url) {
       scope + editPolicy + ' FOR SHARE OF a) RETURNING id;');
     return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.status,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
     "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
@@ -1037,8 +1055,8 @@ async function memberProfile(request,response,url) {
     ['/members/savings?id=', 'সঞ্চয় হিসাব'],
     ['/members/savings?id=', 'প্রিন্টযোগ্য বিবরণী', '&amp;view=statement'],
   ];
-  if (access.canAssign) profileLinks.push(['/members/assignment?id=', 'দায়িত্ব বণ্টন']);
-  if (access.role === 'admin' || access.role === 'credit_officer') profileLinks.push(['/loans/new?id=', 'ঋণ আবেদন করুন']);
+  if (access.canAssign && member.status==='active') profileLinks.push(['/members/assignment?id=', 'দায়িত্ব বণ্টন']);
+  if (member.status==='active' && (access.role === 'admin' || access.role === 'credit_officer')) profileLinks.push(['/loans/new?id=', 'ঋণ আবেদন করুন']);
   const links = '<nav class="profile-actions" aria-label="সদস্যের কাজ">' +
     profileLinks.map(([base,label,suffix=''],index) =>
       '<a'+(index===0?' class="profile-primary"':'')+' href="' + base + id + suffix + '">' + label + '</a>').join('') + '</nav>';
@@ -1051,17 +1069,23 @@ async function memberProfile(request,response,url) {
   const activity = receipts || withdrawals ? '<div class="profile-grid">' +
     (receipts ? '<section class="profile-panel"><h3>সাম্প্রতিক আদায়ের রসিদ</h3><ul>' + receipts + '</ul></section>' : '') +
     (withdrawals ? '<section class="profile-panel"><h3>সাম্প্রতিক সঞ্চয় উত্তোলন</h3><ul>' + withdrawals + '</ul></section>' : '') + '</div>' : '';
-  const hasDetails=Boolean(form || identity || contact);
+  const statusForm=access.role==='admin'?'<details class="profile-panel"><summary>সদস্যের অবস্থা বদলান</summary>'+
+    '<form action="/members/status?id='+id+'" method="post"><label for="membership-status">সদস্যের অবস্থা</label>'+
+    '<select id="membership-status" name="status">'+Object.entries(memberStatuses).map(([value,label])=>
+      '<option value="'+value+'"'+(value===member.status?' selected':'')+'>'+label+'</option>').join('')+
+    '</select><button>অবস্থা সংরক্ষণ করুন</button></form></details>':'';
+  const hasDetails=Boolean(form || identity || contact || statusForm);
   const missingGroups = canEdit ? requiredMemberProfileGroups
     .filter(([,fields])=>fields.some(field=>!member[field])).map(([label])=>label) : [];
-  const editing=url.searchParams.has('created') || url.searchParams.has('identity_saved') || url.searchParams.has('contact_saved');
+  const editing=url.searchParams.has('created') || url.searchParams.has('identity_saved') || url.searchParams.has('contact_saved') || url.searchParams.has('status_saved');
   const details=hasDetails?'<details class="profile-panel profile-details"'+(editing?' open':'')+'><summary>ছবি ও সদস্যের তথ্য'+
     (missingGroups.length?' · তথ্য বাকি':'')+'</summary>'+
     (missingGroups.length?'<p class="profile-incomplete">'+missingGroups.join(' এবং ')+' পূরণ করুন।</p>':'')+
-    '<div class="profile-detail-grid">'+form+identity+contact+'</div></details>':'';
+    '<div class="profile-detail-grid">'+form+identity+contact+statusForm+'</div></details>':'';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
-    registered + '<div class="member-profile"><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
+    registered + (url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'') + '<div class="member-profile"><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
     '</h2><p>সদস্য নম্বর ' + escapeHtml(member.member_number) + '</p>' +
+    (member.status!=='active'?'<p>সদস্যের অবস্থা: '+memberStatuses[member.status]+'</p>':'') +
     (member.officer ? '<p>দায়িত্বপ্রাপ্ত অফিসার ' + escapeHtml(member.officer) + '</p>' : '') + '</div></div>' +
     '<dl class="profile-metrics">' + metrics.map(([label,value]) => '<div><dt>' + escapeHtml(label) + '</dt><dd>' +
       escapeHtml(value) + '</dd></div>').join('') + '</dl>' + links +
@@ -1140,12 +1164,13 @@ async function members(request, response, url) {
   const termSql = sqlText(term);
   const mine = access.role==='manager' && url.searchParams.get('mine')==='1';
   const unassigned = access.role==='admin' && url.searchParams.get('unassigned')==='1';
+  const former = access.role==='admin' && url.searchParams.get('former')==='1';
   const incomplete = access.role==='admin' && url.searchParams.get('incomplete')==='1';
   const rawPage = url.searchParams.get('page') ?? '1';
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
   const rows = JSON.parse(await query(
     "SELECT coalesce(json_agg(m ORDER BY m.full_name, m.id), '[]'::json) FROM (" +
-    'SELECT m.id::text AS id, m.member_number, m.full_name FROM vidyanidhi.members AS m ' +
+    'SELECT m.id::text AS id, m.member_number, m.full_name, m.status FROM vidyanidhi.members AS m ' +
     'JOIN vidyanidhi.staff_accounts AS actor ON actor.society_id = m.society_id ' +
     'WHERE actor.id = ' + session.accountId + ' AND actor.enabled AND NOT actor.password_change_required ' +
     'AND actor.society_id = ' + singleSociety +
@@ -1153,13 +1178,14 @@ async function members(request, response, url) {
     'SELECT 1 FROM vidyanidhi.member_assignments AS a WHERE a.society_id = m.society_id ' +
     'AND a.member_id = m.id AND a.officer_id = actor.id AND a.released_at IS NULL))) ' +
      (mine ? 'AND EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id,own.officer_id)=(m.society_id,m.id,actor.id) AND own.released_at IS NULL) ' : '') +
+    (former ? "AND m.status<>'active' " : access.role==='admin' ? "AND m.status='active' " : '')+
     (unassigned ? 'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments current_assignment WHERE (current_assignment.society_id,current_assignment.member_id)=(m.society_id,m.id) AND current_assignment.released_at IS NULL) ' : '') +
     (incomplete ? 'AND '+memberIncompleteSql+' ' : '')+
     'AND (strpos(lower(normalize(m.full_name)), lower(normalize(' + termSql + '))) > 0 ' +
     "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0) " +
     'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
   ));
-  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.canCollect && (access.role==='credit_officer'||mine), access.role, access.canAssign && !mine, mine, undefined, unassigned, incomplete));
+  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.canCollect && (access.role==='credit_officer'||mine), access.role, access.canAssign && !mine, mine, undefined, unassigned, incomplete, former));
 }
 
 
@@ -1201,7 +1227,7 @@ async function saveAssignment(session, memberId, officerId) {
     '    SELECT society_id, role INTO society, actor_role FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId +
       " AND enabled AND NOT password_change_required AND (role = 'admin' OR (role = 'manager' AND can_manage_assignments)) AND society_id = " + singleSociety + ' FOR SHARE;',
     "    IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
-    '    PERFORM 1 FROM vidyanidhi.members WHERE id = ' + memberId + ' AND society_id = society FOR UPDATE;',
+    '    PERFORM 1 FROM vidyanidhi.members WHERE id = ' + memberId + " AND society_id = society AND status='active' FOR UPDATE;",
     '    IF NOT FOUND THEN RETURN; END IF;',
     '    SELECT role INTO target_role FROM vidyanidhi.staff_accounts WHERE id = ' + officerId +
       " AND society_id = society AND enabled AND NOT password_change_required AND ((actor_role = 'admin' AND role IN ('manager','credit_officer')) OR (role='credit_officer' AND supervising_manager_id = " + session.accountId + ")) FOR SHARE;",
@@ -1293,7 +1319,7 @@ function normalizedAmount(value, allowZero = false) {
   return amount;
 }
 
-function collectionPage(member, records = [], requestId = randomUUID(), message = '', failed = false, role = 'credit_officer') {
+function collectionPage(member, records = [], requestId = randomUUID(), message = '', failed = false, role = 'credit_officer', purpose = 'regular') {
   const history = records.length ? '<h3>সাম্প্রতিক আদায়</h3><ul>' + records.map(item =>
     '<li><a href="/print/receipt?id=' + escapeHtml(item.id) + '">রসিদ ' + escapeHtml(item.id) + '</a> · ৳' + escapeHtml(item.amount) + ' · ' + escapeHtml(item.day) + '</li>').join('') +
     '</ul>' : '<p>এখনো কোনো আদায় দেখা যাচ্ছে না।</p>';
@@ -1302,6 +1328,8 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
     (message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
     '<form action="/members/collection?id=' + escapeHtml(member.id) + '" method="post">' +
     '<input type="hidden" name="request_id" value="' + escapeHtml(requestId) + '">' +
+    (member.fund_due?'<label for="collection-purpose">আদায়ের খাত</label><select id="collection-purpose" name="purpose">'+
+      '<option value="regular">কিস্তি / সঞ্চয়</option><option value="fund"'+(purpose==='fund'?' selected':'')+'>আপৎকালীন তহবিল</option></select>':'')+
     '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" maxlength="15" required>' +
     '<button type="submit">আদায় সংরক্ষণ করুন</button></form>' + history +
     '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
@@ -1325,13 +1353,14 @@ async function memberCollection(request, response, url) {
   const fields = request.method === 'POST' ? await readForm(request) : null;
   if (request.method === 'POST' && !fields) return send(response, 413, render('<p>ফর্মের তথ্য অনেক বড়।</p>'));
   const requestId = fields?.get('request_id');
+  const purpose = fields?.get('purpose') ?? 'regular';
   const amount = fields && normalizedAmount(fields.get('amount'));
   const validRequest = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId ?? '');
   let status = 200;
   let message = '';
 
   if (request.method === 'POST') {
-    if (!amount || !validRequest) {
+    if (!amount || !validRequest || !['regular','fund'].includes(purpose)) {
       status = 400;
       message = 'টাকার পরিমাণ সঠিকভাবে লিখুন। দশমিকের পরে সর্বোচ্চ দুই ঘর দিন।';
     } else {
@@ -1339,16 +1368,16 @@ async function memberCollection(request, response, url) {
       try {
         receipt = await query(
           'SELECT vidyanidhi.record_member_collection(actor.society_id, actor.id, ' +
-          memberId + ", '" + requestId + "'::uuid, " + amount + ') FROM (' +
+          memberId + ", '" + requestId + "'::uuid, " + amount + ','+sqlText(purpose)+') FROM (' +
           'SELECT society_id, id FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId +
           " AND enabled AND NOT password_change_required AND (role = 'credit_officer' OR (role='manager' AND can_collect_members)) AND society_id = " + singleSociety + ' FOR SHARE) actor;'
         );
       } catch (error) {
         if (error.databaseCode === '42501') return send(response, 403, render('<p>এই সদস্য এখন আপনার দায়িত্বে নেই।</p>'));
         if (error.databaseCode === '23514') return send(response, 409, render('<p>দিনের হিসাব বন্ধ হয়েছে। নতুন আদায় নেওয়া যাচ্ছে না।</p>'));
-        if (error.databaseCode !== '22023') throw error;
+        if (!['22023','P0001'].includes(error.databaseCode)) throw error;
         status = 409;
-        message = 'এই ফর্ম থেকে ভিন্ন তথ্য দিয়ে আগে আদায় হয়েছে। নতুন ফর্মে আবার দিন।';
+        message = error.databaseCode==='P0001'?'আপৎকালীন তহবিলের বকেয়া বা আদায়ের পরিমাণ যাচাই করুন।':'এই ফর্ম থেকে ভিন্ন তথ্য দিয়ে আগে আদায় হয়েছে। নতুন ফর্মে আবার দিন।';
       }
       if (status === 200) {
         if (!validRecordId(receipt)) return send(response, 403, render('<p>অনুমতি যাচাই করা যায়নি।</p>'));
@@ -1358,7 +1387,9 @@ async function memberCollection(request, response, url) {
   }
 
   const member = await query(
-    'SELECT row_to_json(m) FROM (SELECT m.id::text, m.full_name, m.member_number FROM vidyanidhi.members m ' +
+    'SELECT row_to_json(m) FROM (SELECT m.id::text, m.full_name, m.member_number, EXISTS ('+
+    'SELECT 1 FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id) '+
+    "AND d.emergency_fund_bdt>(SELECT coalesce(sum(p.amount_bdt),0) FROM vidyanidhi.loan_receipt_postings p WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='fund')) AS fund_due FROM vidyanidhi.members m "+
     'JOIN vidyanidhi.member_assignments a ON a.society_id = m.society_id AND a.member_id = m.id ' +
     'WHERE m.id = ' + memberId + ' AND m.society_id = ' + singleSociety + ' AND a.released_at IS NULL ' +
     'AND a.officer_id = ' + session.accountId + ') m;'
@@ -1366,18 +1397,26 @@ async function memberCollection(request, response, url) {
   if (!member) return send(response, 404, render('<p>আপনার দায়িত্বে এই সদস্য পাওয়া যায়নি।</p>'));
   const records = JSON.parse(await query(
     "SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC), '[]'::json) FROM (" +
-    "SELECT c.id::text, c.amount_bdt::text AS amount, EXISTS (SELECT 1 FROM vidyanidhi.savings_receipt_postings p WHERE (p.society_id,p.collection_id)=(c.society_id,c.id)) AS savings_posted, to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day, c.recorded_at " +
+    "SELECT c.id::text, c.amount_bdt::text AS amount, EXISTS (SELECT 1 FROM vidyanidhi.savings_receipt_postings p WHERE (p.society_id,p.collection_id)=(c.society_id,c.id)) AS savings_posted, l.purpose AS loan_purpose,l.amount_bdt::text AS loan_amount, to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day, c.recorded_at " +
     'FROM vidyanidhi.member_collections c JOIN vidyanidhi.member_assignments a ON a.society_id = c.society_id AND a.id = c.assignment_id ' +
+    'LEFT JOIN vidyanidhi.loan_receipt_postings l ON (l.society_id,l.collection_id)=(c.society_id,c.id) '+
     'WHERE a.member_id = ' + memberId + ' AND a.officer_id = ' + session.accountId + ' AND a.society_id = ' + singleSociety +
     ' ORDER BY c.recorded_at DESC LIMIT 12) r;'
   ));
   const receipt = url.searchParams.get('receipt');
   if (status === 200 && validRecordId(receipt)) {
     const saved = records.find(record => record.id === receipt);
-    if (saved) message = (saved.savings_posted ? 'সঞ্চয়ে জমা হয়েছে।' : 'আদায় সংরক্ষণ হয়েছে।') + ' রসিদ নম্বর ' + escapeHtml(saved.id) + '।';
+    if (saved) {
+      const money=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+      const loan=Number(saved.loan_amount);
+      const breakdown = saved.loan_purpose==='fund'?'আপৎকালীন তহবিলে জমা হয়েছে।':
+        loan>0?'কিস্তিতে ৳'+money.format(loan)+(saved.savings_posted?' এবং সঞ্চয়ে ৳'+money.format((Math.round(Number(saved.amount)*100)-Math.round(loan*100))/100):'')+' জমা হয়েছে।':
+        saved.savings_posted?'সঞ্চয়ে জমা হয়েছে।':'আদায় সংরক্ষণ হয়েছে।';
+      message=breakdown+' রসিদ নম্বর '+escapeHtml(saved.id)+'।';
+    }
   }
   return send(response, status, collectionPage(JSON.parse(member), records,
-    status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400, access.role));
+    status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400, access.role, purpose));
 }
 
 
@@ -2910,6 +2949,7 @@ async function loanRoutes(request, response, url) {
 
 
 const auditLabels = {
+  member_status_changed: 'সদস্যের অবস্থা পরিবর্তন',
   collection_recorded: 'আদায় নথিভুক্ত', savings_posted: 'সঞ্চয় পোস্ট',
   loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
   loan_second_approved: 'ঋণের দ্বিতীয় অনুমোদন', loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
@@ -3285,7 +3325,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     const url = new URL(request.url, 'http://localhost');
     if ((url.pathname === '/members/profile' && ['GET','POST'].includes(request.method)) ||
         (url.pathname === '/members/photo' && request.method === 'GET') ||
-        (['/members/contact','/members/identity'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
+        (['/members/contact','/members/identity','/members/status'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
     if (url.pathname === '/members/import' && ['GET','POST'].includes(request.method)) {
       return await importMemberNames(request, response);
     }
