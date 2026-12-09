@@ -167,7 +167,7 @@ const officeNavigation = [
   ['office', '/office', 'ড্যাশবোর্ড / দৈনিক কার্যক্রম'],
   ['members', '/members', 'সদস্য'],
   ['loans', '/loans', 'ঋণ আবেদন'],
-  ['loan-approval', '/loans/second', 'দ্বিতীয় ঋণ অনুমোদন'],
+  ['loan-approval', '/loans/second', 'বড় ঋণের অ্যাডমিন অনুমোদন'],
   ['collection', '/collection', 'দৈনিক আদায় এন্ট্রি'],
   ['reports', '/reports/daily', 'দৈনিক আদায়'],
   ['arrears', '/reports/loan-arrears', 'ঋণের বকেয়া'],
@@ -1005,13 +1005,15 @@ function adminNavigation(active) {
     const current=key===section&&active!=='loan-approval';
     return '<a href="'+href+'"'+(current?' aria-current="page"':'')+
       '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span><span class="nav-caption">'+label+'</span></a>'+
-      (loanSection?'<a class="admin-nav-subitem" href="/loans/second"'+(active==='loan-approval'?' aria-current="page"':'')+'>দ্বিতীয় ঋণ অনুমোদন</a>'+
+      (loanSection?'<a class="admin-nav-subitem" href="/loans/second"'+(active==='loan-approval'?' aria-current="page"':'')+'>বড় ঋণের অ্যাডমিন অনুমোদন</a>'+
         '<a class="admin-nav-subitem" href="/collection">দৈনিক আদায়</a>':'');
   }).join('');
 }
 
 const needsSecondLoanApprovalSql = "l.decision='approved' AND l.legacy_reference IS NULL " +
   "AND vidyanidhi.requires_second_loan_approval(l.requested_bdt) " +
+  "AND EXISTS(SELECT 1 FROM vidyanidhi.members m2 WHERE (m2.society_id,m2.id)=(l.society_id,l.member_id) AND m2.status='active') " +
+  "AND NOT EXISTS(SELECT 1 FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.application_id)=(l.society_id,l.id)) " +
   "AND NOT EXISTS(SELECT 1 FROM vidyanidhi.loan_second_approvals s WHERE (s.society_id,s.application_id)=(l.society_id,l.id))";
 
 function cashClosingPendingSql(day) {
@@ -1077,7 +1079,7 @@ function adminMasterPage(date, data, accountId, settings) {
   const closingStatus=data.closed?'বন্ধ':closingPending?number.format(closingPending)+'টি রসিদ পোস্ট বাকি':'বাকি';
   const pending=[
     ['৳','gold','ম্যানেজারের ঋণ পর্যালোচনার অপেক্ষায়',number.format(data.loan_pending)+'টি','/loans?pending=1'],
-    ['✓','green','অ্যাডমিনের দ্বিতীয় ঋণ অনুমোদন',number.format(data.second_pending)+'টি','/loans/second'],
+    ['✓','green','বড় ঋণের অ্যাডমিন অনুমোদন',number.format(data.second_pending)+'টি','/loans/second'],
     ['▤','gold','আজকের ক্যাশ সমাপনী',closingStatus,closingLink],
   ];
   const memberChanges=['♙','red','আজ সদস্য বাতিল / অবস্থা পরিবর্তন',number.format(data.member_changes)+'টি','/reports/audit?kind=member&amp;day='+date];
@@ -4508,15 +4510,30 @@ function loanOrdinal(value) {
   return ['', '১ম', '২য়', '৩য়', '৪র্থ'][Number(value)] || new Intl.NumberFormat('bn-BD').format(value)+'তম';
 }
 
+function loanWorkflowStatus(loan) {
+  if(loan.disbursed_on) return ['approved',loan.legacy_reference?'পুরোনো ঋণ নথিভুক্ত':'ঋণ বিতরণ হয়েছে'];
+  if(loan.decision==='rejected') return ['rejected',loanLabels.rejected];
+  if(loan.member_status!=='active') return ['pending','সদস্য সক্রিয় নেই'];
+  if(!loan.decision) return ['pending','ম্যানেজারের সিদ্ধান্তের অপেক্ষায়'];
+  if(loan.needs_second && !loan.second_approved) return ['pending','অ্যাডমিনের দ্বিতীয় অনুমোদন বাকি'];
+  if(loan.has_active_loan) return ['pending','আগের ঋণ পরিশোধ বাকি'];
+  return ['approved','অনুমোদিত · বিতরণ বাকি'];
+}
+
+const loanWorkflowFields = "m.status AS member_status,v.legacy_reference,d.disbursed_on::text,d.journal_id::text, " +
+  "vidyanidhi.requires_second_loan_approval(v.requested_bdt) AS needs_second,(a2.application_id IS NOT NULL) AS second_approved, " +
+  "EXISTS(SELECT 1 FROM vidyanidhi.disbursed_loans active WHERE (active.society_id,active.member_id)=(v.society_id,v.member_id) AND active.settled_at IS NULL AND active.application_id<>v.id) AS has_active_loan";
+const loanWorkflowJoins = ' LEFT JOIN vidyanidhi.disbursed_loans d ON (d.society_id,d.application_id)=(v.society_id,v.id) ' +
+  'LEFT JOIN vidyanidhi.loan_second_approvals a2 ON (a2.society_id,a2.application_id)=(v.society_id,v.id) ';
+
 function loanEntry(row, role, accountId) {
-  const decision = row.decision ?? 'pending';
   const bn = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const profile = '/members/profile?id='+escapeHtml(row.member_id);
   const details = '/loans/review?id='+escapeHtml(row.id);
   const photo = row.has_photo ? '<img class="directory-photo" src="/members/photo?id='+escapeHtml(row.member_id)+'" alt="" width="36" height="36">' :
     '<span class="directory-photo" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(row.full_name)[Symbol.iterator]().next().value?.segment ?? '')+'</span>';
-  const canDecide = role==='manager' && decision==='pending' && row.submitter_id!==accountId;
-  const status = decision==='pending' ? 'অনুমোদনের জন্য অপেক্ষমাণ (Pending)' : loanLabels[decision];
+  const canDecide = role==='manager' && !row.decision && row.submitter_id!==accountId;
+  const [statusClass,status] = loanWorkflowStatus(row);
   const term = row.installments ? bn.format(row.installments)+' কিস্তি' : 'নীতিমালা অনুযায়ী ১১২ কিস্তি';
   const previous = Number(row.cycle_no)>1 ? 'আগের ঋণ '+(row.prior_settled?'পরিশোধিত':'চক্র '+loanOrdinal(Number(row.cycle_no)-1)) : 'প্রথম আবেদন';
   const officer = escapeHtml(officeRoles[row.submitter_role] || '')+' '+escapeHtml(row.submitted_by_name);
@@ -4525,9 +4542,9 @@ function loanEntry(row, role, accountId) {
     '<td data-label="ঋণ চক্র">'+loanOrdinal(row.cycle_no)+' ঋণ<small>'+previous+'</small></td>'+
     '<td class="amount" data-label="পরিমাণ ও মেয়াদ">৳'+bn.format(Number(row.amount))+'<small>'+term+'</small></td>'+
     '<td data-label="তদন্ত ও সুপারিশ">'+officer+'<small>'+escapeHtml(row.purpose)+'</small></td>'+
-    '<td data-label="স্ট্যাটাস"><span class="loan-status loan-status-'+escapeHtml(decision)+'">'+status+'</span></td>'+
+    '<td data-label="স্ট্যাটাস"><span class="loan-status loan-status-'+statusClass+'">'+status+'</span></td>'+
     '<td data-label="অ্যাকশন"><div class="directory-actions">'+
-    (canDecide?'<a class="directory-primary" href="'+details+'&amp;decision=approved#loan-decision">অনুমোদন করুন</a>':'')+
+    (canDecide&&row.member_status==='active'?'<a class="directory-primary" href="'+details+'&amp;decision=approved#loan-decision">অনুমোদন করুন</a>':'')+
     '<a href="'+details+'">◎ বিস্তারিত</a>'+
     (canDecide?'<a href="'+details+'&amp;decision=rejected#loan-decision">বাতিল</a>':'')+'</div></td></tr>';
 }
@@ -4545,8 +4562,7 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
   const nav = navLink('▦','ড্যাশবোর্ড','Dashboard','/office')+navLink('♧','সদস্য তালিকা','Member List','/members')+
     navLink('৳','ঋণ ব্যবস্থাপনা','Loan Management','/loans',true)+
     '<details class="approval-subnav" open><summary>ঋণ আবেদন ও অনুমোদন</summary>'+
-    navLink('','ঋণ আবেদন','Applications','/loans')+
-    (role==='admin'?navLink('','দ্বিতীয় ঋণ অনুমোদন','Second Approval','/loans/second'):'')+'</details>'+
+    navLink('','ঋণ আবেদন','Applications','/loans')+'</details>'+
     navLink('▤','দৈনিক আদায়','Collection','/collection')+navLink('◫','রিপোর্ট ও হিসাব','Reports',role==='credit_officer'?'/reports/daily':'/reports/cashbook')+
     navLink('⚙','সেটিংস','Settings',role==='admin'?'/admin/officers':'/admin/officer?id='+accountId);
   const stat = (icon,style,label,value) => '<div><span class="directory-stat-icon '+style+'" aria-hidden="true">'+icon+'</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
@@ -4752,6 +4768,7 @@ async function secondLoanApproval(request,response) {
       return redirect(response,'/loans/second');
     } catch (error) {
       if (error.databaseCode === '22023') return send(response,409,render('<p>ম্যানেজারের অনুমোদন ও আলাদা অ্যাডমিন প্রয়োজন।</p>'));
+      if (error.databaseCode === '55000') return send(response,409,render('<p>সদস্য সক্রিয় থাকতে হবে এবং ঋণ বিতরণের আগে দ্বিতীয় অনুমোদন দিতে হবে।</p><p><a href="/loans/second">অনুমোদনের তালিকায় ফিরুন</a></p>'));
       if (error.databaseCode === '42501') return send(response,403,render('<p>দ্বিতীয় অনুমোদনের অনুমতি নেই।</p>'));
       throw error;
     }
@@ -4771,8 +4788,9 @@ async function secondLoanApproval(request,response) {
     (row.independent ? '<form method="post" action="/loans/second"><input type="hidden" name="id" value="' +
       escapeHtml(row.id) + '"><button type="submit">দ্বিতীয় অনুমোদন দিন</button></form>' :
       '<p>এই আবেদন অন্য একজন অ্যাডমিন অনুমোদন করবেন।</p>') + '</li>').join('');
-  return send(response,200,renderWorkspace('দ্বিতীয় ঋণ অনুমোদন','loan-approval','admin',
-    list ? '<ul class="items">' + list + '</ul>' : '<p>দ্বিতীয় অনুমোদনের অপেক্ষায় কোনো আবেদন নেই।</p>'));
+  return send(response,200,renderWorkspace('বড় ঋণের অ্যাডমিন অনুমোদন','loan-approval','admin',
+    '<p>যেকোনো ঋণ চক্রে ৳৬০,০০০ বা তার বেশি আবেদন ম্যানেজারের অনুমোদনের পর এখানে আসে।</p>'+
+    (list ? '<ul class="items">' + list + '</ul>' : '<p>অ্যাডমিন অনুমোদনের অপেক্ষায় কোনো আবেদন নেই।</p>')));
 }
 
 async function loanRoutes(request, response, url) {
@@ -4807,12 +4825,12 @@ async function loanRoutes(request, response, url) {
       cycle?'AND v.cycle_no='+cycle:'',
       pending?'AND v.decision IS NULL':'',
       'ORDER BY v.decision IS NOT NULL,v.id DESC LIMIT '+directoryPageSize+' OFFSET '+((page-1)*directoryPageSize)+'),',
-      'details AS (SELECT v.id::text,v.id AS sort_id,v.cycle_no,v.total_count,v.requested_bdt::text AS amount,v.decision,v.purpose,',
+      'details AS (SELECT v.id::text,v.id AS sort_id,v.cycle_no,v.total_count,v.requested_bdt::text AS amount,v.decision,v.purpose,'+loanWorkflowFields+',',
       'm.id::text AS member_id,m.photo_bytes IS NOT NULL AS has_photo,m.full_name,m.member_number,left(m.mobile,5) AS mobile_prefix,',
       's.id::text AS submitter_id,s.role AS submitter_role,coalesce(s.display_name,s.username) AS submitted_by_name,',
       '(SELECT count(*) FROM vidyanidhi.loan_installments i WHERE (i.society_id,i.application_id)=(v.society_id,v.id)) AS installments,',
       'coalesce((SELECT d.settled_at<=v.submitted_at FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(v.society_id,v.member_id) AND d.application_id<v.id ORDER BY d.application_id DESC LIMIT 1),false) AS prior_settled',
-      'FROM filtered v JOIN vidyanidhi.members m ON (m.society_id,m.id)=(v.society_id,v.member_id) JOIN vidyanidhi.staff_accounts s ON (s.society_id,s.id)=(v.society_id,v.submitted_by))',
+      'FROM filtered v JOIN vidyanidhi.members m ON (m.society_id,m.id)=(v.society_id,v.member_id) JOIN vidyanidhi.staff_accounts s ON (s.society_id,s.id)=(v.society_id,v.submitted_by)'+loanWorkflowJoins+')',
       "SELECT json_build_object('pending',count(*) FILTER(WHERE decision IS NULL),",
       "'approved',count(*) FILTER(WHERE decision='approved' AND legacy_reference IS NULL AND date_trunc('month',decided_at AT TIME ZONE 'Asia/Dhaka')=date_trunc('month',current_timestamp AT TIME ZONE 'Asia/Dhaka')),",
       "'max_cycle',coalesce(max(cycle_no),0),'cycles',coalesce(json_agg(DISTINCT cycle_no),'[]'::json),",
@@ -4859,6 +4877,8 @@ async function loanRoutes(request, response, url) {
       renderWorkspace('নতুন ঋণ আবেদন', 'loans', access.role,
         '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
         loanNotice(message) + (access.loanLimit?'<p>নতুন আবেদনের সর্বোচ্চ সীমা ৳'+profileCurrency.format(Number(access.loanLimit))+'</p>':'')+
+        (access.role==='manager'?'<p>এই আবেদন অন্য একজন ম্যানেজার পর্যালোচনা করবেন।</p>':
+          access.role==='admin'?'<p>৳৬০,০০০ বা তার বেশি ঋণে আবেদনকারী ছাড়া অন্য একজন অ্যাডমিনের অনুমোদন লাগে। একজনই অ্যাডমিন থাকলে দায়িত্বপ্রাপ্ত অফিসারের মাধ্যমে আবেদন জমা দিন।</p>':'')+
         '<form method="post" action="/loans/new?id=' + id + '">' +
         '<input type="hidden" name="request_id" value="' + escapeHtml(key) + '">' +
         '<label for="loan-amount">আবেদনের পরিমাণ (৳)</label><input id="loan-amount" name="amount" inputmode="decimal" maxlength="15" value="' +
@@ -4891,34 +4911,22 @@ async function loanRoutes(request, response, url) {
     }
   }
 
-  if (access.role !== 'manager') {
-    if (request.method!=='GET') return send(response,403,render('<p>শুধু ম্যানেজার আবেদন পর্যালোচনা করবেন।</p>'));
-    const details = await query([
-      'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,l.decision,l.decision_note',
-      'FROM vidyanidhi.loan_applications l JOIN vidyanidhi.members m ON (m.society_id,m.id)=(l.society_id,l.member_id)',
-      'JOIN vidyanidhi.staff_accounts a ON a.society_id=l.society_id AND a.id='+session.accountId,
-      'WHERE l.society_id='+singleSociety+' AND l.id='+id+' AND a.enabled AND NOT a.password_change_required',
-      "AND (a.role='admin' OR (a.role='credit_officer' AND EXISTS(SELECT 1 FROM vidyanidhi.member_assignments x WHERE (x.society_id,x.member_id,x.officer_id)=(l.society_id,l.member_id,a.id) AND x.released_at IS NULL)))) r;"
-    ].join(' '));
-    if (!details) return send(response,404,render('<p>ঋণের আবেদন পাওয়া যায়নি।</p>'));
-    const loan = JSON.parse(details);
-    return send(response,200,renderWorkspace('ঋণ আবেদনের বিস্তারিত','loans',access.role,
-      '<p><strong>'+escapeHtml(loan.full_name)+'</strong> · '+escapeHtml(loan.member_number)+' · ৳'+escapeHtml(loan.amount)+'</p>'+
-      '<p>উদ্দেশ্য: '+escapeHtml(loan.purpose)+'</p><p>'+loanLabels[loan.decision ?? 'pending']+'</p>'+
-      (loan.decision_note?'<p>মন্তব্য: '+escapeHtml(loan.decision_note)+'</p>':'')+'<a href="/loans">আবেদনের তালিকায় ফিরুন</a>'));
-  }
+  if (access.role!=='manager' && request.method!=='GET') return send(response,403,render('<p>শুধু ম্যানেজার আবেদন পর্যালোচনা করবেন।</p>'));
   const result = await query(
-    'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,l.requested_bdt::text AS amount,l.purpose,l.decision,l.decision_note,(l.submitted_by=actor.id) AS own_submission,d.journal_id::text,d.disbursed_on::text,d.legacy_opening_on::text,vidyanidhi.requires_second_loan_approval(l.requested_bdt) AS needs_second,' +
-    '(a2.application_id IS NOT NULL) AS second_approved ' +
-    'FROM vidyanidhi.loan_applications l JOIN vidyanidhi.members m ON (m.society_id,m.id)=(l.society_id,l.member_id) ' +
-    'LEFT JOIN vidyanidhi.disbursed_loans d ON (d.society_id,d.application_id)=(l.society_id,l.id) ' +
-    'LEFT JOIN vidyanidhi.loan_second_approvals a2 ON (a2.society_id,a2.application_id)=(l.society_id,l.id) ' +
-    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=l.society_id AND actor.id=' + session.accountId +
-    " WHERE l.id=" + id + ' AND l.society_id=' + singleSociety +
-    " AND actor.enabled AND NOT actor.password_change_required AND actor.role='manager') r;"
+    'SELECT row_to_json(r) FROM (SELECT m.full_name,m.member_number,v.requested_bdt::text AS amount,v.purpose,v.decision,v.decision_note,(v.submitted_by=actor.id) AS own_submission,' +
+    loanWorkflowFields+' FROM vidyanidhi.loan_applications v JOIN vidyanidhi.members m ON (m.society_id,m.id)=(v.society_id,v.member_id) ' +
+    loanWorkflowJoins+'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=v.society_id AND actor.id=' + session.accountId +
+    ' WHERE v.id=' + id + ' AND v.society_id=' + singleSociety +
+    " AND actor.enabled AND NOT actor.password_change_required AND (actor.role IN ('admin','manager') OR " +
+    "(actor.role='credit_officer' AND EXISTS(SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id,a.member_id,a.officer_id)=(v.society_id,v.member_id,actor.id) AND a.released_at IS NULL)))) r;"
   );
   if (!result) return send(response, 404, render('<p>ঋণের আবেদন পাওয়া যায়নি।</p>'));
   const item = JSON.parse(result);
+  const [stage,status] = loanWorkflowStatus(item);
+  const summary='<p><strong>'+escapeHtml(item.full_name)+'</strong> · '+escapeHtml(item.member_number)+' · ৳'+escapeHtml(item.amount)+'</p>'+
+    '<p>উদ্দেশ্য: '+escapeHtml(item.purpose)+'</p><p>'+status+'</p>';
+  if (access.role!=='manager') return send(response,200,renderWorkspace('ঋণ আবেদনের বিস্তারিত','loans',access.role,summary+
+    (item.decision_note?'<p>মন্তব্য: '+escapeHtml(item.decision_note)+'</p>':'')+'<a href="/loans">আবেদনের তালিকায় ফিরুন</a>'));
   const today = localReportDate.format(new Date());
   if (request.method === 'GET' && url.searchParams.get('view') === 'schedule' && item.journal_id) {
     const rows = JSON.parse(await query([
@@ -4950,14 +4958,13 @@ async function loanRoutes(request, response, url) {
       '<th scope="col">জমা</th><th scope="col">বাকি</th><th scope="col">অবস্থা</th></tr></thead><tbody>' +
       schedule + '</tbody></table></div>', '/loans/review?id=' + id);
   }
-  const disbursement = item.journal_id ? '<p>' + (item.legacy_opening_on ? 'পুরোনো ঋণের বিতরণের তারিখ · ' : 'বিতরণ হয়েছে · ') + escapeHtml(item.disbursed_on) +
-    ' · <a href="/print/voucher?id=' + escapeHtml(item.journal_id) + '">ভাউচার</a> · <a href="/loans/review?id=' +
-    id + '&amp;view=schedule">সংরক্ষিত কিস্তি</a></p>' : item.decision === 'approved' ?
-    (item.needs_second && !item.second_approved ? '<p>অ্যাডমিনের দ্বিতীয় অনুমোদন বাকি।</p>' :
+  const disbursement = item.disbursed_on ? '<p>বিতরণের তারিখ · ' + escapeHtml(item.disbursed_on) +
+    (item.journal_id?' · <a href="/print/voucher?id=' + escapeHtml(item.journal_id) + '">ভাউচার</a> · <a href="/loans/review?id=' +
+    id + '&amp;view=schedule">সংরক্ষিত কিস্তি</a>':'')+'</p>' : stage==='approved' ?
     '<details><summary>নগদ বিতরণ</summary><form method="post" action="/loans/review?id=' + id + '">' +
     '<input type="hidden" name="action" value="disburse"><input type="hidden" name="day" value="' + today + '">' +
     '<p>৳' + escapeHtml(item.amount) + ' নগদ বিতরণ হলে আজকের ক্যাশবুকে পোস্ট করুন।</p>' +
-    '<button type="submit">বিতরণ খাতায় পোস্ট করুন</button></form></details>') : '';
+    '<button type="submit">বিতরণ খাতায় পোস্ট করুন</button></form></details>' : '';
   const plannedDay = reportDate(url.searchParams.get('disbursement'));
   if (request.method === 'GET' && url.searchParams.get('view') === 'preview') {
     if (url.searchParams.has('disbursement') && (!plannedDay || plannedDay > '9998-12-31')) {
@@ -4969,13 +4976,12 @@ async function loanRoutes(request, response, url) {
   const payments = item.journal_id ? await loanPaymentPanel(session,id,today) : '';
   const requestedDecision = url.searchParams.get('decision');
   const page = (status, message = '') => send(response, status, renderWorkspace('ঋণ আবেদন পর্যালোচনা', 'loans', access.role,
-    '<p><strong>' + escapeHtml(item.full_name) + '</strong> · ' + escapeHtml(item.member_number) + ' · ৳' + escapeHtml(item.amount) + '</p>' +
-    '<p>উদ্দেশ্য: ' + escapeHtml(item.purpose) + '</p><p>' + loanLabels[item.decision ?? 'pending'] + '</p>' + loanNotice(message) +
+    summary + loanNotice(message) +
     (item.decision ? (item.decision_note ? '<p>মন্তব্য: ' + escapeHtml(item.decision_note) + '</p>' : '') : item.own_submission ?
       '<p>এই আবেদন অন্য একজন ম্যানেজার পর্যালোচনা করবেন।</p>' :
       '<form id="loan-decision" method="post" action="/loans/review?id=' + id + '">' +
       '<label for="decision">সিদ্ধান্ত</label><select id="decision" name="decision" required><option value="">বাছুন</option>' +
-      '<option value="approved"'+(requestedDecision==='approved'?' selected':'')+'>অনুমোদন</option>'+
+      (item.member_status==='active'?'<option value="approved"'+(requestedDecision==='approved'?' selected':'')+'>অনুমোদন</option>':'')+
       '<option value="rejected"'+(requestedDecision==='rejected'?' selected':'')+'>নাকচ</option></select>' +
       '<label for="decision-note">মন্তব্য (নাকচ করলে কারণ লিখুন)</label>' +
       '<textarea name="note" id="decision-note" rows="3" maxlength="300"></textarea>' +
@@ -5027,6 +5033,7 @@ async function loanRoutes(request, response, url) {
     return redirect(response, '/loans/review?id=' + id);
   } catch (error) {
     if (error.databaseCode === '42501') return page(403, 'এই আবেদন পর্যালোচনার অনুমতি নেই।');
+    if (error.databaseCode === '55000') return page(409, 'সদস্য সক্রিয় হলে আবেদন অনুমোদন করা যাবে।');
     if (error.databaseCode === '23505') return page(409, 'এই আবেদনে ইতিমধ্যে সিদ্ধান্ত হয়েছে।');
     if (error.databaseCode === '22023') return page(400, 'আবেদন ও সিদ্ধান্তের তথ্য আবার যাচাই করুন।');
     throw error;
