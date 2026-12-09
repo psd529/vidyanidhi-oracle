@@ -690,6 +690,15 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .admin-quick a:first-child { background:#008565; }
     .admin-quick a:hover { filter:brightness(1.12); }
     .admin-settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.8rem; }
+    .admin-configuration { margin-bottom:1rem; }
+    .admin-configuration .settings-line { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.6rem 1rem; padding:.7rem 0; border-bottom:1px solid var(--admin-border); }
+    .admin-configuration form,.admin-configuration label { margin:0; }
+    .admin-configuration .settings-cap { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; }
+    .admin-configuration .settings-cap input { width:9rem; margin:0; }
+    .admin-configuration .settings-cap button { margin:0; }
+    .admin-configuration .permission-switch button { color:#14594b; min-height:2.5rem; }
+    .admin-configuration .permission-switch button:hover { color:#0b4538; text-decoration:underline; }
+    .admin-configuration > small { margin-top:.6rem; }
     .permissions-page { --directory-line:#29605f; color:#e9f4fa; background:linear-gradient(135deg,#103d3c,#0d2030 78%); }
     .permissions-page .topbar,.permissions-page .brand,.permissions-page .desktop-navigation { background:linear-gradient(115deg,#134c49,#102b37); color:#f1fbff; border-color:#29605f; }
     .permissions-page main,.permissions-page .admin-header-date,.permissions-page .desk-identity { color:#f1fbff; }
@@ -987,6 +996,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
 }
 
 const adminDashboardPath = '/office/admin-dashboard';
+const adminSettingsPath = adminDashboardPath+'?view=settings';
 
 function adminNavigation(active) {
   const items = [
@@ -996,7 +1006,7 @@ function adminNavigation(active) {
     ['loans','৳','ঋণ অনুমোদন ও চক্র','/loans'],
     ['reports','▣','দৈনিক আদায় ও অডিট','/reports/daily'],
     ['cashbook','▤','ক্যাশ ও ব্যাংক লেজার','/reports/cashbook'],
-    ['admin-settings','⚙','সেটিংস ও কনফিগারেশন',adminDashboardPath+'?view=settings'],
+    ['admin-settings','⚙','সেটিংস ও কনফিগারেশন',adminSettingsPath],
   ];
   const section = active==='loan-approval'||active==='arrears'?'loans':active==='audit'?'reports':active;
   if(!items.some(([key])=>key===section)) return '';
@@ -1064,8 +1074,7 @@ async function adminDashboardData(session,date) {
   ].join(' ')) || 'null');
 }
 
-function adminMasterPage(date, data, accountId, settings) {
-  const target=adminDashboardPath+(settings?'?view=settings':'');
+function adminMasterPage(date, data, accountId) {
   const avatar=(id,hasPhoto,name)=>hasPhoto?'<img class="desk-avatar" src="/admin/officer/photo?id='+escapeHtml(id)+'" alt="">':
     '<span class="desk-avatar" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(name)[Symbol.iterator]().next().value?.segment || '●')+'</span>';
   const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:1});
@@ -1100,12 +1109,11 @@ function adminMasterPage(date, data, accountId, settings) {
   }).join('');
   const channels=[['▯','','মোবাইল ব্রাউজার আদায়',data.mobile],['▣','green','ডেস্কটপ এন্ট্রি',data.desktop],...(Number(data.unknown)>0?[['?','gold','মাধ্যম নথিভুক্ত নেই',data.unknown]]:[])];
   const operatorName=data.display_name || 'অ্যাডমিন';
-  const deskSession='<a href="'+target+'" aria-label="ড্যাশবোর্ড রিফ্রেশ করুন">⟳</a>'+
+  const deskSession='<a href="'+adminDashboardPath+'" aria-label="ড্যাশবোর্ড রিফ্রেশ করুন">⟳</a>'+
     '<details class="desk-header-pop"><summary aria-label="অপেক্ষমাণ কাজ">🔔</summary><div>'+pending.map(([, ,label,value,href])=>'<a href="'+href+'">'+label+' <b>'+value+'</b></a>').join('')+
     '<form method="post" action="/logout"><button>লগ আউট</button></form></div></details>'+
     '<a class="desk-identity" href="/admin/officer?id='+escapeHtml(accountId)+'">'+avatar(accountId,data.has_photo,operatorName)+
     '<span><strong>'+escapeHtml(operatorName)+'</strong><small>অ্যাডমিন</small></span></a>';
-  const settingsLinks=[['অফিসার ও পারমিশন','/admin/officers'],['সমিতির ক্যালেন্ডার','/office/calendar'],['প্রারম্ভিক হিসাব','/reports/opening-balances'],['দৈনিক, মাসিক ও বার্ষিক সমাপনী','/reports/closing'],['অডিট লগ','/reports/audit'],['অফিস ডেস্ক','/office?view=desk']];
   const panels='<div class="admin-columns"><section class="admin-card"><h2>অফিসারভিত্তিক আদায় ও সদস্য বিভাজন<small>(Officer Performance)</small></h2>'+
     (performance?'<ul class="admin-list">'+performance+'</ul>':'<p>সক্রিয় ম্যানেজার বা ক্রেডিট অফিসার নেই।</p>')+'</section>'+
     '<section class="admin-card"><h2>কালেকশন চ্যানেল মনিটরিং</h2><ul class="admin-list">'+channels.map(([glyph,style,label,amount])=>
@@ -1116,9 +1124,72 @@ function adminMasterPage(date, data, accountId, settings) {
     '<nav class="admin-card admin-quick" aria-label="অ্যাডমিনের দ্রুত কাজ"><a href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>'+
     '<a href="'+closingLink+'">'+(data.closed?'▣ আজকের সমাপনী দেখুন':closingPending?'▣ সমাপনীতে পোস্ট বাকি রসিদ দেখুন':'▣ আজকের কালেকশন লক করুন')+'</a>'+
     '<a href="/reports/audit?download=csv">↓ অডিট রিপোর্ট ডাউনলোড</a></nav></div></div>';
-  return renderWorkspace(settings?'সেটিংস ও কনফিগারেশন':'অ্যাডমিন ড্যাশবোর্ড — সামগ্রিক মনিটরিং ও নিয়ন্ত্রণ (Admin Master Dashboard)',
-    settings?'admin-settings':'admin-dashboard','admin',settings?'<div class="admin-settings-grid">'+settingsLinks.map(([label,href])=>'<a class="admin-card" href="'+href+'">'+label+'</a>').join('')+'</div>':kpis+panels,
+  return renderWorkspace('অ্যাডমিন ড্যাশবোর্ড — সামগ্রিক মনিটরিং ও নিয়ন্ত্রণ (Admin Master Dashboard)',
+    'admin-dashboard','admin',kpis+panels,
     {directory:{action:'',admin:true},deskSession});
+}
+
+function officeSettingsControls(settings, action, extraClass, limitValue=settings.loan_application_limit ?? '') {
+  const toggle=(kind,label,on)=>permissionToggle(action,'office','',kind,label,on);
+  return '<section class="'+extraClass+'" id="office-configuration"><h2>অফিসের কনফিগারেশন</h2>'+
+    '<div class="settings-line"><div>১টি পিসি মাল্টি-অফিসার মোড<small>কর্মকর্তা বদলের শর্টকাট এবং অনুমতিপ্রাপ্ত ম্যানেজার বা অ্যাডমিনের অন্য অফিসারের হয়ে আদায় এন্ট্রি।</small></div>'+
+    toggle('shared_pc','মাল্টি-অফিসার মোড',settings.shared_pc_mode)+'</div>'+
+    '<div class="settings-line"><div>মোবাইল QR দিয়ে ছবি ও NID সিঙ্ক<small>অফিসের সুইচ চালু থাকলে কর্মকর্তার নিজের QR অনুমতিও প্রযোজ্য হবে।</small></div>'+
+    toggle('photo_sync','মোবাইল QR সিঙ্ক',settings.mobile_photo_sync)+'</div>'+
+    '<div class="settings-line"><label for="loan-cap">নতুন ঋণ আবেদনের সর্বোচ্চ সীমা (৳)</label>'+
+    '<form class="settings-cap" action="'+action+'" method="post"><input type="hidden" name="permission_scope" value="office"><input type="hidden" name="permission_kind" value="loan_limit">'+
+    '<input id="loan-cap" name="limit" inputmode="decimal" maxlength="15" value="'+escapeHtml(limitValue)+'" placeholder="সীমা নেই">'+
+    '<button>সীমা সংরক্ষণ</button></form></div><small>সীমা সরাতে ঘর খালি করে সংরক্ষণ করুন। এই সীমা নতুন আবেদনে প্রযোজ্য।</small></section>';
+}
+
+async function saveOfficeSettings(session, fields) {
+  if (fields.get('permission_scope')!=='office') return 400;
+  const kind=fields.get('permission_kind');
+  const switches={shared_pc:'shared_pc_mode',photo_sync:'mobile_photo_sync'};
+  const allowed=fields.get('allowed');
+  let setting;
+  if (Object.hasOwn(switches,kind) && ['0','1'].includes(allowed)) {
+    setting=switches[kind]+'='+(allowed==='1');
+  } else if (kind==='loan_limit' && fields.has('limit')) {
+    const input=fields.get('limit').trim();
+    const amount=input?normalizedAmount(input):'NULL';
+    if (amount) setting='loan_application_limit='+amount;
+  }
+  if (!setting) return 400;
+  const saved=await query('WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+    " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE) '+
+    'UPDATE vidyanidhi.societies s SET '+setting+' FROM actor WHERE s.id=actor.society_id RETURNING s.id;');
+  return saved?200:403;
+}
+
+async function adminSettings(request,response,url,session) {
+  let status=200, message='', limitValue;
+  if(request.method==='POST') {
+    if (!isFormPost(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    const fields=await readForm(request);
+    if(!fields) return send(response,413,render('<p>ফর্মের তথ্য অনেক বড়।</p>'));
+    status=await saveOfficeSettings(session,fields);
+    if(status===200) return redirect(response,adminSettingsPath+'&saved=1#office-configuration');
+    message=status===400?'সঠিক সুইচ বাছুন অথবা শূন্যের বেশি একটি ঋণসীমা দিন।':'সেটিংস সংরক্ষণের অনুমতি যাচাই করা যায়নি।';
+    limitValue=fields.get('limit')?.slice(0,15);
+  }
+  const raw=await query("SELECT json_build_object('display_name',a.display_name,'has_photo',a.photo_bytes IS NOT NULL,"+
+    "'shared_pc_mode',s.shared_pc_mode,'mobile_photo_sync',s.mobile_photo_sync,'loan_application_limit',s.loan_application_limit::text) "+
+    'FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id WHERE a.id='+session.accountId+
+    " AND a.role='admin' AND a.enabled AND NOT a.password_change_required AND a.society_id="+singleSociety+';');
+  if(!raw)return send(response,403,render('<p>সেটিংস দেখার অনুমতি যাচাই করা যায়নি।</p>'));
+  const settings=JSON.parse(raw);
+  const deskSession='<a class="desk-identity" href="/admin/officer?id='+session.accountId+'">'+
+    (settings.has_photo?'<img src="/admin/officer/photo?id='+session.accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">অ</span>')+
+    '<span><strong>'+escapeHtml(settings.display_name || 'অ্যাডমিন')+'</strong><small>অ্যাডমিন</small></span></a>'+
+    '<form method="post" action="/logout"><button>লগ আউট</button></form>';
+  const links=[['অফিসার ও পারমিশন',officerPermissionsPath],['সমিতির ক্যালেন্ডার','/office/calendar'],['প্রারম্ভিক হিসাব','/reports/opening-balances'],
+    ['দৈনিক, মাসিক ও বার্ষিক সমাপনী','/reports/closing'],['অডিট লগ','/reports/audit'],['অফিস ডেস্ক','/office?view=desk']];
+  return send(response,status,renderWorkspace('সেটিংস ও কনফিগারেশন','admin-settings','admin',
+    (message?'<p role="alert">'+message+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">সেটিংস সংরক্ষণ হয়েছে।</p>':'')+
+    officeSettingsControls(settings,adminSettingsPath,'admin-card admin-configuration',limitValue)+
+    '<div class="admin-settings-grid">'+links.map(([label,href])=>'<a class="admin-card" href="'+href+'">'+label+'</a>').join('')+'</div>',
+    {directory:{action:'',admin:true},deskSession}));
 }
 
 async function adminMaster(request,response,url) {
@@ -1128,10 +1199,11 @@ async function adminMaster(request,response,url) {
   if(!access)return redirect(response,'/login');
   if(session.temporary || access.temporary)return redirect(response,'/password/change');
   if(access.role!=='admin')return send(response,403,render('<p>অ্যাডমিন ড্যাশবোর্ড শুধু অ্যাডমিনের জন্য।</p><a href="/office">অফিস ডেস্কে ফিরুন</a>'));
+  if(url.searchParams.get('view')==='settings')return await adminSettings(request,response,url,session);
   const date=localReportDate.format(new Date());
   const dashboard=await adminDashboardData(session,date);
   if(!dashboard)return send(response,403,render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
-  return send(response,200,adminMasterPage(date,dashboard,session.accountId,url.searchParams.get('view')==='settings'));
+  return send(response,200,adminMasterPage(date,dashboard,session.accountId));
 }
 
 function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
@@ -1449,15 +1521,18 @@ function canCollectFrom(request,access) {
 
 const officerPermissionsPath='/office/admin/officers-permissions';
 
-function officerPanel({error='',created='',password='',accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false} = {}) {
-  const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
-  const managerOptions=accounts.filter(account=>account.role==='manager' && account.enabled);
-  const selected=accounts.find(account=>account.id===edit);
-  const toggle=(scope,id,kind,label,on) => '<form method="post" action="'+officerPermissionsPath+'">'+
+function permissionToggle(action,scope,id,kind,label,on) {
+  return '<form method="post" action="'+action+'">'+
     '<input type="hidden" name="permission_scope" value="'+scope+'"><input type="hidden" name="target" value="'+id+'">'+
     '<input type="hidden" name="permission_kind" value="'+kind+'"><input type="hidden" name="allowed" value="'+(on?'0':'1')+'">'+
     '<span class="permission-switch'+(on?' is-on':'')+'"><button type="submit" role="switch" aria-checked="'+Boolean(on)+'" aria-label="'+escapeHtml(label)+
     '"><span class="desk-mode-indicator" aria-hidden="true"></span>'+escapeHtml(label)+'</button></span></form>';
+}
+
+function officerPanel({error='',created='',password='',accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false} = {}) {
+  const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const managerOptions=accounts.filter(account=>account.role==='manager' && account.enabled);
+  const selected=accounts.find(account=>account.id===edit);
   const status=(label,on)=>'<span class="permission-switch'+(on?' is-on':'')+'"><span class="desk-mode-indicator" aria-hidden="true"></span>'+
     escapeHtml(label)+'<span class="skip-status"> · '+(on?'চালু':'বন্ধ')+'</span></span>';
   const collectionEnabled=account=>account.role==='credit_officer' || account.can_collect_members;
@@ -1477,7 +1552,7 @@ function officerPanel({error='',created='',password='',accounts=[],settings={},o
   const table='<div class="directory-frame"><div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+
     ['অফিসারের নাম','পদবি','সদস্য সংখ্যা','অ্যাক্সেস পারমিশন','স্ট্যাটাস','অ্যাকশন'].map(label=>'<th scope="col">'+label+'</th>').join('')+
     '</tr></thead><tbody>'+rows+'</tbody></table>'+(rows?'':'<p class="approval-empty">এখনও কর্মকর্তা যুক্ত হয়নি।</p>')+'</div></div>';
-  const switchEditor=(kind,label,value)=>toggle('staff',selected.id,kind,label,value);
+  const switchEditor=(kind,label,value)=>permissionToggle(officerPermissionsPath,'staff',selected.id,kind,label,value);
   const editor=selected?'<section class="permissions-editor" id="permission-editor"><h2>'+escapeHtml(staffLabel(selected))+' · পারমিশন</h2>'+
     '<div class="permission-editor-tools">'+switchEditor('desktop','ডেস্কটপ এন্ট্রি',selected.allow_desktop_collection)+
     switchEditor('mobile','মোবাইল কালেকশন',selected.allow_mobile_collection)+switchEditor('photo','মোবাইল QR ছবি সিঙ্ক',selected.allow_photo_sync)+
@@ -1488,14 +1563,8 @@ function officerPanel({error='',created='',password='',accounts=[],settings={},o
       '<label>তত্ত্বাবধায়ক ম্যানেজার<select name="scope_manager"><option value="">বরাদ্দ নেই</option>'+
       managerOptions.map(manager=>'<option value="'+manager.id+'"'+(manager.id===selected.supervising_manager_id?' selected':'')+'>'+escapeHtml(staffLabel(manager))+'</option>').join('')+
       '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>')+'</div>'+
-    '<p class="permission-note">ঋণ অনুমোদন ম্যানেজারের ভূমিকা অনুযায়ী হয়। আদায় সংশ্লিষ্ট কর্মকর্তার নিজের লগইন ও সদস্য বরাদ্দ অনুযায়ী নথিভুক্ত হয়।</p></section>':'';
-  const configuration=Object.hasOwn(settings,'shared_pc_mode')?'<section class="permissions-settings"><h2>১টি পিসি মাল্টি-ইউজার মোড ও সিঙ্ক্রোনাইজেশন সেটিংস</h2>'+
-    '<div class="settings-line"><span>একটি পিসিতে কর্মকর্তা বদলের শর্টকাট</span>'+toggle('office','','shared_pc','মাল্টি-অফিসার মোড',settings.shared_pc_mode)+'</div>'+
-    '<div class="settings-line"><span>মোবাইল QR দিয়ে ছবি ও NID সিঙ্ক</span>'+toggle('office','','photo_sync','মোবাইল QR সিঙ্ক',settings.mobile_photo_sync)+'</div>'+
-    '<div class="settings-line"><label for="loan-cap">নতুন ঋণ আবেদনের সর্বোচ্চ সীমা (৳)</label>'+
-    '<form class="settings-cap" action="'+officerPermissionsPath+'" method="post"><input type="hidden" name="permission_scope" value="office"><input type="hidden" name="permission_kind" value="loan_limit">'+
-    '<input id="loan-cap" name="limit" inputmode="decimal" maxlength="15" value="'+escapeHtml(settings.loan_application_limit || '')+'" placeholder="সীমা নেই">'+
-    '<button>সীমা সংরক্ষণ</button></form></div><small>ঘর খালি রাখলে সর্বোচ্চ সীমা প্রযোজ্য হবে না। আগের আবেদন ও ঋণের অঙ্ক বদলাবে না।</small></section>':'';
+    '<p class="permission-note">ঋণ অনুমোদন ম্যানেজারের ভূমিকা অনুযায়ী হয়। আদায়ে বরাদ্দপ্রাপ্ত অফিসার ও যিনি এন্ট্রি করেছেন, দুজনের পরিচয় নথিভুক্ত হয়।</p></section>':'';
+  const configuration=Object.hasOwn(settings,'shared_pc_mode')?officeSettingsControls(settings,adminSettingsPath,'permissions-settings'):'';
   const form='<details class="permissions-editor" id="new-officer"'+(error||add?' open':'')+'><summary>＋ নতুন অফিসার যুক্ত করুন</summary>'+
     '<form method="post" action="'+officerPermissionsPath+'" autocomplete="off"><label for="office-email">অফিসারের ইমেইল</label>'+
     '<input id="office-email" name="email" type="email" maxlength="254" required><label for="role">পদবি</label>'+
@@ -1816,10 +1885,14 @@ async function adminOfficers(request, response, url) {
     if (!fields) return send(response, 413, officerPanel({ error: 'ফর্মের তথ্য অনেক বড়।' }));
     if(fields.has('permission_scope')) {
       const scope=fields.get('permission_scope'), kind=fields.get('permission_kind'), target=fields.get('target');
+      if (scope==='office') {
+        const status=await saveOfficeSettings(session,fields);
+        if(status===200)return redirect(response,adminSettingsPath+'&saved=1#office-configuration');
+        return send(response,status,render('<p>সেটিংস সংরক্ষণ করা যায়নি।</p><p><a href="'+adminSettingsPath+'">কনফিগারেশনে ফিরুন</a></p>'));
+      }
       const allowed=fields.get('allowed');
       const staffColumns={desktop:'allow_desktop_collection',mobile:'allow_mobile_collection',photo:'allow_photo_sync',
         edit:'can_edit_members',collection:'can_collect_members',register:'can_register_members',assign:'can_manage_assignments',delete:'can_delete_members'};
-      const officeColumns={shared_pc:'shared_pc_mode',photo_sync:'mobile_photo_sync'};
       const actor='WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
         " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE) ';
       let update='';
@@ -1828,17 +1901,11 @@ async function adminOfficers(request, response, url) {
         update='UPDATE vidyanidhi.staff_accounts s SET '+staffColumns[kind]+'='+(allowed==='1')+
           ' FROM actor WHERE s.society_id=actor.society_id AND s.id='+target+
           (managerOnly?" AND s.role='manager'":" AND s.role IN ('manager','credit_officer')")+' RETURNING s.id;';
-      } else if(scope==='office' && Object.hasOwn(officeColumns,kind) && ['0','1'].includes(allowed)) {
-        update='UPDATE vidyanidhi.societies s SET '+officeColumns[kind]+'='+(allowed==='1')+' FROM actor WHERE s.id=actor.society_id RETURNING s.id;';
-      } else if(scope==='office' && kind==='loan_limit') {
-        const input=(fields.get('limit') || '').trim();
-        const amount=input?normalizedAmount(input):'NULL';
-        if(amount)update='UPDATE vidyanidhi.societies s SET loan_application_limit='+amount+' FROM actor WHERE s.id=actor.society_id RETURNING s.id;';
       }
       if(!update)return send(response,400,officerPanel({error:'সঠিক অনুমতি বা ঋণের সীমা দিন।'}));
       const saved=await query(actor+update);
       if(!saved)return send(response,403,officerPanel({error:'সেটিংস সংরক্ষণ করা যায়নি।'}));
-      return redirect(response,officerPermissionsPath+(scope==='staff'?'?edit='+target+'#permission-editor':''));
+      return redirect(response,officerPermissionsPath+'?edit='+target+'#permission-editor');
     }
     if (fields.has('assignment_manager') || fields.has('scope_officer')) {
       const settingPermission = fields.has('assignment_manager');
@@ -3195,7 +3262,9 @@ function collectionDeskPage(date, report, access, accountId, filters) {
   const staffRows = report.officers.map(row=>'<span>'+officerLabel(row)+' ('+bn.format(row.members)+' জন)</span>');
   const staff = staffRows.slice(0,2).join('')+(staffRows.length>2?'<details class="collection-staff-summary"><summary>আরও '+bn.format(staffRows.length-2)+' জন</summary>'+staffRows.slice(2).join('')+'</details>':'');
   const tile = (icon,label,value) => '<div><span class="directory-stat-icon" aria-hidden="true">'+icon+'</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
-  const summary = '<div class="collection-desk-banner">'+tile('▣','একটি পিসি · একাধিক কর্মকর্তা','<a href="/office">অফিসার মোড</a>')+
+  const modeStatus=access.sharedPc?'চালু':'বন্ধ';
+  const mode=role==='admin'?'<a href="'+adminSettingsPath+'#office-configuration">'+modeStatus+'</a>':modeStatus;
+  const summary = '<div class="collection-desk-banner">'+tile('▣','একটি পিসি · একাধিক কর্মকর্তা',mode)+
     tile('♧','অফিসার নির্বাচন',staff || 'কোনো কর্মকর্তা পাওয়া যায়নি')+
     tile('▤','মোবাইল থেকে আসা এন্ট্রি (Mobile Sync)',bn.format(report.mobile)+'টি এন্ট্রি')+
     tile('◫',entryDay?'আজকের মোট সংগ্রহ':'নির্বাচিত দিনের সংগ্রহ',taka(report.total)+' ('+bn.format(report.members)+' জন সদস্য)')+'</div>';
@@ -5511,7 +5580,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await members(request, response, url);
     }
     if (url.pathname==='/office/search' && request.method==='GET') return await officeSearch(request,response,url);
-    if (request.method==='GET' && url.pathname===adminDashboardPath) return await adminMaster(request,response,url);
+    if (url.pathname===adminDashboardPath && (request.method==='GET' || (request.method==='POST' && url.searchParams.get('view')==='settings'))) return await adminMaster(request,response,url);
     if (request.method === 'GET' && url.pathname === '/office') {
       const session = activeSession(request);
       if (!session) return redirect(response, '/login');
