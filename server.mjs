@@ -210,6 +210,7 @@ function workspaceMenu(role, active) {
 }
 
 function renderWorkspace(title, active, role, content, {dashboard = false} = {}) {
+  const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const links = workspaceMenu(role, active);
@@ -425,16 +426,16 @@ function renderWorkspace(title, active, role, content, {dashboard = false} = {})
 
     .desk-overview { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); gap:1rem; }
     .desk-balance,.desk-queue { border-radius:1rem; padding:clamp(1rem,3vw,1.6rem); }
-    .desk-balance { background:radial-gradient(ellipse at top right,#236550,transparent 70%),#102e27; color:#fff; }
+    .desk-balance { background:#fff; color:var(--ink); border:1px solid var(--line); box-shadow:0 2px 5px #17382a12; }
     .desk-balance h2,.desk-queue h2,.desk-actions h2 { margin:0 0 .65rem; font-size:1.1rem; }
     .desk-balance strong { display:block; font-size:clamp(2rem,5vw,3rem); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
     .desk-chart { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.4rem; padding:0; margin:1rem 0 .6rem; list-style:none; }
     .desk-chart li { display:grid; gap:.3rem; min-width:0; margin:0; text-align:center; font-size:.8rem; }
-    .desk-chart-track { display:flex; align-items:end; justify-content:center; height:3.3rem; border-bottom:1px solid #638a7b; }
-    .desk-chart-fill { width:65%; max-width:2.6rem; background:#9ad0b5; border-radius:.25rem .25rem 0 0; }
-    .desk-chart li:last-child .desk-chart-fill { background:#f4d58e; }
-    .desk-chart-label { color:#d3f3e4; }
-    .desk-balance a { display:inline-block; margin-top:.6rem; color:#d3f3e4; }
+    .desk-chart-track { display:flex; align-items:end; justify-content:center; height:3.3rem; border-bottom:1px solid #cbd8d1; }
+    .desk-chart-fill { width:65%; max-width:2.6rem; background:#20977b; border-radius:.25rem .25rem 0 0; }
+    .desk-chart li:last-child .desk-chart-fill { background:#168a70; }
+    .desk-chart-label { color:var(--muted); }
+    .desk-balance a { display:inline-block; margin-top:.6rem; color:var(--link); }
     .desk-queue { background:var(--paper); border:1px solid var(--line); }
     .desk-queue a { display:flex; align-items:center; justify-content:space-between; gap:.8rem; padding:.7rem 0; border-bottom:1px solid var(--line); text-decoration:none; }
     .desk-queue a:last-child { border-bottom:0; }
@@ -452,11 +453,16 @@ function renderWorkspace(title, active, role, content, {dashboard = false} = {})
     .desk-recent small { display:block; color:var(--muted); }
     .desk-recent strong { white-space:nowrap; font-variant-numeric:tabular-nums; }
     .desk-tasks { margin-top:1rem; }
-    .desk-mobile-sync { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.8rem; margin-top:1rem; padding:1rem 1.1rem; border:1px solid #c3dfd1; border-radius:.9rem; background:linear-gradient(100deg,#edf8f1,#fff); }
+    .desk-sync-row { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); gap:1rem; margin:0 0 1rem; }
+    .desk-mobile-sync { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.8rem; min-width:0; padding:1rem 1.1rem; border:1px solid #c3dfd1; border-radius:.9rem; background:linear-gradient(100deg,#edf8f1,#fff); }
     .desk-mobile-sync h2 { margin:0 0 .2rem; font-size:1.05rem; }
     .desk-mobile-sync p { margin:0; color:var(--muted); }
     .desk-mobile-sync form { margin:0; flex:none; }
     .desk-mobile-sync button { margin:0; }
+    .desk-desktop-mode { padding:1rem 1.1rem; border:1px solid var(--line); border-radius:.9rem; background:#fff; }
+    .desk-desktop-mode h2 { margin:0 0 .55rem; font-size:1.05rem; }
+    .desk-desktop-mode p { margin:.25rem 0; color:var(--muted); }
+    .desk-desktop-mode strong { color:var(--ink); }
     .desk-actions { margin-top:1.25rem; }
     .desk-actions ul { display:flex; flex-wrap:wrap; gap:.55rem; list-style:none; padding:0; margin:0; }
     .desk-actions li + li { margin:0; }
@@ -516,6 +522,10 @@ function renderWorkspace(title, active, role, content, {dashboard = false} = {})
     .collection-quick-panel h2 { margin:0 0 .2rem; font-size:1.2rem; }
     .collection-quick-panel > p { color:var(--muted); }
     .collection-quick-panel form { max-width:none; margin:0; }
+    .collection-split-preview { display:grid; gap:.45rem; margin-top:.75rem; }
+    .collection-split-preview span { display:flex; justify-content:space-between; gap:.5rem; padding:.55rem .7rem; border:1px solid var(--line); border-radius:.55rem; background:#f7faf8; }
+    .collection-desk-table { min-width:1050px; }
+    .collection-desk-table [data-collection-part] { display:inline-block; min-width:4.5rem; padding:.35rem .55rem; border:1px solid #cbd8d1; border-radius:.45rem; background:#f9fbfa; font-weight:650; }
     .collection-quick-panel button { width:100%; margin-top:1rem; }
     .collection-desk-banner { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; margin:0 0 1rem; padding:.85rem; border:1px solid var(--line); border-radius:.9rem; background:#fff; }
     .collection-desk-banner > div { padding:.45rem .85rem; border-inline-end:1px solid var(--line); }
@@ -576,28 +586,30 @@ function renderWorkspace(title, active, role, content, {dashboard = false} = {})
     @media screen {
       :root { background:#f1f5f2; color:#16332c; --navy:#102b25; --line:#dce7e0; --ink:#16332c; }
       body { background:#f5f7fa; }
-      .topbar { min-height:8.5rem; padding:1rem clamp(1.25rem,2.5vw,3rem); background:linear-gradient(105deg,#075b5c,#087965); }
-      .brand { gap:1rem; font-size:clamp(1.15rem,1.4vw,1.9rem); }
+      .topbar { min-height:4.25rem; padding:.55rem clamp(1rem,1.3vw,1.5rem); background:linear-gradient(105deg,#075b5c,#087965); }
+      .brand { gap:.65rem; font-size:clamp(1.05rem,1.25vw,1.4rem); }
+      .brand-mark { flex-basis:2.55rem; inline-size:2.55rem; block-size:2.55rem; }
       .brand .screen-motto { color:#f4d58e; font-size:.7em; }
       .skip:focus { outline-color:#f4d58e; }
       .session > span { background:#d8eee4; color:#174638; padding:.25rem .6rem; border-radius:.4rem; font-weight:700; }
-      .workspace { grid-template-columns:clamp(17rem,17.4vw,28rem) minmax(0,1fr); gap:0; width:100%; max-width:none; min-height:calc(100vh - 8.5rem); padding:0; align-items:stretch; }
+      .workspace { grid-template-columns:clamp(13rem,16.8vw,18rem) minmax(0,1fr); gap:0; width:100%; max-width:none; min-height:calc(100vh - 4.25rem); padding:0; align-items:stretch; }
       .desktop-navigation,.surface { box-shadow:0 8px 22px #143d2b0b; }
-      .desktop-navigation { position:sticky; top:8.5rem; align-self:start; min-height:calc(100vh - 8.5rem); border:0; border-radius:0; background:linear-gradient(180deg,#07535a,#073f49); padding:1rem clamp(.8rem,1.15vw,1.65rem); }
+      .desktop-navigation { position:sticky; top:4.25rem; align-self:start; min-height:calc(100vh - 4.25rem); border:0; border-radius:0; background:linear-gradient(180deg,#07535a,#073f49); padding:.8rem clamp(.65rem,.95vw,1rem); }
       .desktop-navigation::before { content:'▣  অফিস ডেস্ক'; display:block; padding:.7rem .65rem 1rem; margin:0 0 .6rem; border-bottom:1px solid #4c8584; color:#e1f1f2; font-size:clamp(1.05rem,1.25vw,1.3rem); font-weight:750; }
-      .desktop-navigation a,.desktop-navigation summary { color:#e1f1f2; font-size:clamp(1rem,1.12vw,1.2rem); font-weight:700; }
-      .desktop-navigation a { padding:.75rem .8rem; border-radius:.65rem; }
+      .desktop-navigation a,.desktop-navigation summary { color:#e1f1f2; font-size:clamp(.94rem,1vw,1.08rem); font-weight:700; }
+      .desktop-navigation a { padding:.62rem .7rem; border-radius:.65rem; }
       .desktop-navigation .nav-group > div { border-color:#4c8584; }
       .desktop-navigation a:hover,.desktop-navigation summary:hover,.desktop-navigation details[open] summary { background:#126c70; color:#fff; }
       .desktop-navigation a[aria-current="page"] { background:#128579; color:#fff; box-shadow:inset 4px 0 #5ce0c1; }
       .desktop-navigation :focus-visible { outline-color:#70e0c1; }
-      main { padding:clamp(1.25rem,2.2vw,2.5rem); }
-      h1 { font-size:clamp(1.8rem,2.2vw,2.65rem); }
+      main { padding:clamp(1rem,1.8vw,1.6rem); }
+      h1 { font-size:clamp(1.65rem,2vw,2.15rem); }
       .surface { border-radius:1rem; }
       .dashboard-surface { border:0; padding:0; background:none; box-shadow:none; }
       .desk-metrics { --profile-line:var(--line); --profile-muted:var(--muted); margin-block-end:1rem; }
       .desk-metrics div,.desk-metrics div:first-child { background:#fff; border-color:var(--line); border-block-start:3px solid #8ebca6; border-radius:1rem; }
       .desk-actions a { background:var(--paper); }
+      .desk-sync-row { grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); }
       main > h1 { letter-spacing:-.015em; margin-block-end:.75rem; }
       .surface input:not([type=checkbox]):not([type=radio]), .surface select, .surface textarea { border-color:#92ada0; }
       .surface [role=alert],.surface [role=status] { padding:.65rem .8rem; border-radius:.55rem; }
@@ -606,6 +618,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false} = {})
       .table-scroll { border:1px solid var(--line); border-radius:.65rem; }
       th { background:#edf5ef; }
       @media (max-width:720px) {
+        .desk-sync-row { grid-template-columns:minmax(0,1fr); }
         .workspace { grid-template-columns:minmax(0,1fr); padding:.8rem; gap:.8rem; }
         .topbar { min-height:0; padding:.85rem; }
         main { padding:0; }
@@ -644,7 +657,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false} = {})
   <a class="skip" href="#main-content">মূল অংশে যান</a>
   <header class="topbar">
     <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span><small class="screen-motto">${motto}</small>${societyName}</span></a>
-    <div class="session"><span>${officeRoles[role]}</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form></div>
+    <div class="session"><time class="workspace-date">${headerDate}</time><span>${officeRoles[role]}</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form></div>
   </header>
   ${printable ? printWatermark : ''}
   <div class="workspace">
@@ -690,12 +703,12 @@ function officeDashboard(role, date, summary, accountId, canCollect = false, can
   return renderWorkspace('দৈনিক কার্যক্রম', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time></p>' +
     '<dl class="dashboard-kpis" aria-label="আজকের সমিতির সারাংশ">'+metrics.map(([label,value,href])=>'<div><dt><a href="'+href+'">'+label+'</a></dt><dd>'+value+'</dd></div>').join('')+'<div class="dashboard-officer-card"><dt>অফিসারভিত্তিক আদায়</dt><dd>'+(officers?'<ul class="desk-officers">'+officers+'</ul>':'আজ কোনো আদায় নেই।')+'</dd></div></dl>'+
+    (canRegister?'<div class="desk-sync-row"><section class="desk-mobile-sync"><div><h2>মোবাইল কিউআর সিঙ্ক</h2><p>ফোনে QR স্ক্যান করে সদস্যের ছবি তুলুন অথবা দুই পাশের NID যুক্ত করুন।</p></div>'+photoQrButton('nid','')+'</section><section class="desk-desktop-mode"><h2>একটি PC · একাধিক কর্মকর্তা</h2><p>অ্যাডমিন আলাদা করে কর্মকর্তা যোগ করবেন।</p><p>তারপর সদস্যদের দায়িত্বপ্রাপ্ত কর্মকর্তার তালিকায় বরাদ্দ করবেন।</p><strong>'+(canCollect?'এই অ্যাকাউন্টে আদায় অনুমতি চালু':'এই অ্যাকাউন্টে আদায় অনুমতি নেই')+'</strong></section></div>':'')+
     '<div class="desk-overview"><section class="desk-balance"><h2>' + (officer ? 'আমার আদায়ের গত সাত দিন' : 'গত সাত দিনের আদায়') +
     '</h2><strong>৳' + money.format(weeklyTotal) + '</strong>' + weeklyChart + '<a href="/reports/daily">আদায়ের হিসাব দেখুন <span aria-hidden="true">→</span></a></section>' +
     '<section class="desk-queue"><h2>আজকের দ্রুত কাজ</h2>' + tasks.map(([label,count,href]) =>
       '<a href="' + href + '"><span>' + label + '</span><strong>' + money.format(count) + '</strong></a>').join('') + '</section></div>' +
     '<section class="desk-recent"><h2>সর্বশেষ ৫টি আদায়</h2>'+(recent?'<ul>'+recent+'</ul>':'<p>এখনও কোনো আদায় নেই।</p>')+'</section>'+
-    (canRegister?'<section class="desk-mobile-sync"><div><h2>মোবাইল দিয়ে NID ও ছবি যোগ</h2><p>ফোনে QR স্ক্যান করে সদস্যের ছবি তুলুন অথবা দুই পাশের NID আপলোড করুন।</p></div>'+photoQrButton('nid','')+'</section>':'')+
     '<section class="desk-actions"><h2>কার্যক্রমের শর্টকাট</h2><ul>' + actions.map(([label,href]) =>
       '<li><a href="' + href + '">' + label + ' <span aria-hidden="true">→</span></a></li>').join('') + '</ul></section>', {dashboard: true});
 }
@@ -2229,21 +2242,22 @@ function collectionDeskPage(date, rows, role, accountId, canCollect, term, notic
     const id=escapeHtml(row.id);
     const photo=row.has_photo?'<img class="directory-photo" src="/members/photo?id='+id+'" alt="" width="42" height="42">':'<span class="directory-photo" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(row.full_name)[Symbol.iterator]().next().value?.segment??'')+'</span>';
     const due=row.due?new Intl.NumberFormat('bn-BD').format(Number(row.due.number))+'/'+new Intl.NumberFormat('bn-BD').format(Number(row.due.count))+' · ৳'+money.format(Number(row.due.amount)):'ঋণ কিস্তি নেই';
-    const form=canCollect && row.officer_id===String(accountId)?'<form class="collection-entry-form" method="post" action="/members/collection?id='+id+'"><input type="hidden" name="request_id" value="'+randomUUID()+'"><input type="hidden" name="return_to" value="desk"><input type="hidden" name="purpose" value="regular"><label class="skip-label" for="collection-'+id+'">'+escapeHtml(row.full_name)+' আদায়ের পরিমাণ</label><input id="collection-'+id+'" name="amount" inputmode="decimal" maxlength="15" placeholder="৳ পরিমাণ" required><button type="submit">জমা</button></form>':'<a href="/members/profile?id='+id+'">প্রোফাইল</a>';
-    return '<tr><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a href="/members/profile?id='+id+'">'+escapeHtml(row.full_name)+'</a><small>ID: '+escapeHtml(row.member_number)+'</small></div></div></td><td data-label="দায়িত্বপ্রাপ্ত অফিসার">'+escapeHtml(row.officer_name)+'</td><td data-label="ঋণ চক্র">'+escapeHtml(due)+'</td><td class="amount" data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance)||0)+'</td><td class="amount" data-label="আজকের জমা">৳'+money.format(Number(row.today_total)||0)+'</td><td data-label="এন্ট্রি">'+form+'</td></tr>';
+    const dueAmount=Number(row.due?.amount)||0;
+    const form=canCollect && row.officer_id===String(accountId)?'<form class="collection-entry-form" method="post" action="/members/collection?id='+id+'"><input type="hidden" name="request_id" value="'+randomUUID()+'"><input type="hidden" name="return_to" value="desk"><input type="hidden" name="purpose" value="regular"><label class="skip-label" for="collection-'+id+'">'+escapeHtml(row.full_name)+' মোট আদায়ের পরিমাণ</label><input id="collection-'+id+'" name="amount" data-collection-total data-due="'+escapeHtml(dueAmount)+'" inputmode="decimal" maxlength="15" placeholder="মোট টাকা" required><button type="submit">জমা</button></form>':'<a href="/members/profile?id='+id+'">প্রোফাইল</a>';
+    return '<tr><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a href="/members/profile?id='+id+'">'+escapeHtml(row.full_name)+'</a><small>ID: '+escapeHtml(row.member_number)+'</small></div></div></td><td data-label="দায়িত্বপ্রাপ্ত অফিসার">'+escapeHtml(row.officer_name)+'</td><td data-label="ঋণ চক্র">'+escapeHtml(due)+'</td><td class="amount" data-label="কিস্তি আদায়"><output data-collection-part="installment">৳০</output></td><td class="amount" data-label="সঞ্চয় আদায়"><output data-collection-part="savings">৳০</output></td><td data-label="এন্ট্রি মাধ্যম"><span class="directory-pill">'+(canCollect&&row.officer_id===String(accountId)?'ডেস্কটপ এন্ট্রি':'অফিসার এন্ট্রি')+'</span></td><td data-label="কাজ">'+form+'</td></tr>';
   }).join('');
   const eligibleRows=rows.filter(row=>row.officer_id===String(accountId));
-  const memberOptions=eligibleRows.map(row=>'<option value="'+escapeHtml(row.id)+'">'+escapeHtml(row.member_number)+' · '+escapeHtml(row.full_name)+'</option>').join('');
-  const quickEntry=canCollect&&eligibleRows.length?'<section class="collection-quick-panel"><h2>দ্রুত আদায় ফরম</h2><p>শুধু আপনার বরাদ্দের সক্রিয় সদস্য বাছুন।</p><form method="post" action="/collection/quick"><input type="hidden" name="request_id" value="'+randomUUID()+'"><input type="hidden" name="purpose" value="regular"><label for="quick-member">সদস্য ID / নাম</label><select id="quick-member" name="member_id" required>'+memberOptions+'</select><label for="quick-collection-amount">আদায়ের পরিমাণ (৳)</label><input id="quick-collection-amount" name="amount" inputmode="decimal" maxlength="15" placeholder="যেমন ১৫০০" required><p class="member-meta">কিস্তির বকেয়া মিটিয়ে অবশিষ্ট অংশ সঞ্চয়ে জমা হবে। জমা হলে রসিদ তৈরি হবে।</p><button type="submit">জমা করুন</button></form></section>':'<section class="collection-quick-panel"><h2>দ্রুত আদায় ফরম</h2><p>'+ (canCollect?'এই তালিকায় আপনার নামে কোনো সক্রিয় সদস্য বরাদ্দ নেই।':'সরাসরি এন্ট্রির জন্য আদায় অনুমতি প্রয়োজন।')+'</p></section>';
+  const memberOptions=eligibleRows.map(row=>'<option value="'+escapeHtml(row.id)+'" data-due="'+escapeHtml(Number(row.due?.amount)||0)+'">'+escapeHtml(row.member_number)+' · '+escapeHtml(row.full_name)+'</option>').join('');
+  const quickEntry=canCollect&&eligibleRows.length?'<section class="collection-quick-panel"><h2>দ্রুত আদায় ফরম</h2><p>শুধু আপনার বরাদ্দের সক্রিয় সদস্য বাছুন।</p><form method="post" action="/collection/quick"><input type="hidden" name="request_id" value="'+randomUUID()+'"><input type="hidden" name="purpose" value="regular"><label for="quick-member">সদস্য ID / নাম</label><select id="quick-member" name="member_id" required>'+memberOptions+'</select><label for="quick-collection-amount">মোট আদায় (৳)</label><input id="quick-collection-amount" name="amount" data-collection-total data-due="'+escapeHtml(Number(eligibleRows[0]?.due?.amount)||0)+'" inputmode="decimal" maxlength="15" placeholder="যেমন ১৫০০" required><div class="collection-split-preview"><span>কিস্তি আদায় <output data-collection-part="installment">৳০</output></span><span>সঞ্চয় জমা <output data-collection-part="savings">৳০</output></span></div><p class="member-meta">মোট জমা থেকে বকেয়া কিস্তি পূরণ হবে; বাকি টাকা সঞ্চয়ে যাবে। কিস্তি না থাকলে পুরো টাকাই সঞ্চয়।</p><button type="submit">জমা করুন</button></form></section>':'<section class="collection-quick-panel"><h2>দ্রুত আদায় ফরম</h2><p>'+ (canCollect?'এই তালিকায় আপনার নামে কোনো সক্রিয় সদস্য বরাদ্দ নেই।':'সরাসরি এন্ট্রির জন্য আদায় অনুমতি প্রয়োজন।')+'</p></section>';
   const dateLabel=new Intl.DateTimeFormat('bn-BD',{dateStyle:'long',timeZone:'Asia/Dhaka'}).format(new Date(date+'T00:00:00Z'));
   return renderWorkspace('দৈনিক আদায় এন্ট্রি','collection',role,
     '<p class="desk-date"><time datetime="'+escapeHtml(date)+'">'+dateLabel+'</time> · শুধু বর্তমান দায়িত্বের সদস্যে আদায় নথিভুক্ত হবে।</p>'+
     (notice?'<p role="status">'+notice+'</p>':'')+
     '<div class="collection-desk-banner"><div><small>কম্পিউটার ডেস্ক এন্ট্রি</small><strong>সক্রিয়</strong></div><div><small>এই তালিকায় সদস্য</small><strong>'+new Intl.NumberFormat('bn-BD').format(rows.length)+(limited?' +':'')+' জন</strong></div><div><small>QR ছবি / NID সিঙ্ক</small><strong>'+(role==='admin'?'অ্যাডমিন নিয়ন্ত্রণ':'অ্যাডমিনের নিয়ন্ত্রণে')+'</strong></div><div><small>আজকের মোট সংগ্রহ</small><strong>৳'+money.format(total)+'</strong></div></div>'+
     '<div class="collection-desk-layout"><section class="collection-desk-table-panel"><div class="collection-desk-tools"><form method="get" action="/collection"><label for="collection-search">সদস্যের নাম বা নম্বর খুঁজুন</label><input id="collection-search" name="q" type="search" maxlength="100" value="'+escapeHtml(term)+'" placeholder="নাম বা সদস্য নম্বর"><button type="submit">খুঁজুন</button></form></div>'+
-    (lines?'<div class="directory-table-wrap"><table class="directory-table collection-desk-table"><thead><tr><th scope="col">সদস্য</th><th scope="col">দায়িত্বপ্রাপ্ত অফিসার</th><th scope="col">ঋণ চক্র / কিস্তি</th><th scope="col">সঞ্চয় স্থিতি</th><th scope="col">আজকের আদায়</th><th scope="col">দ্রুত এন্ট্রি</th></tr></thead><tbody>'+lines+'</tbody></table></div>':'<p>এই অনুসন্ধানে কোনো সক্রিয় দায়িত্বপ্রাপ্ত সদস্য নেই।</p>')+
+    (lines?'<div class="directory-table-wrap"><table class="directory-table collection-desk-table"><thead><tr><th scope="col">সদস্য</th><th scope="col">দায়িত্বপ্রাপ্ত অফিসার</th><th scope="col">ঋণ চক্র / কিস্তি</th><th scope="col">কিস্তি আদায় (৳)</th><th scope="col">সঞ্চয় আদায় (৳)</th><th scope="col">এন্ট্রি মাধ্যম</th><th scope="col">কাজ</th></tr></thead><tbody>'+lines+'</tbody></table></div>':'<p>এই অনুসন্ধানে কোনো সক্রিয় দায়িত্বপ্রাপ্ত সদস্য নেই।</p>')+
     (limited?'<p class="member-meta">প্রথম ১০০ জন দেখানো হয়েছে। নাম বা সদস্য নম্বর দিয়ে নির্দিষ্ট সদস্য খুঁজুন।</p>':'')+
-    '<p class="member-meta">আদায়ের অঙ্কে আগে বকেয়া কিস্তি পূরণ হবে; অতিরিক্ত অংশ সদস্যের সঞ্চয়ে যাবে। সংরক্ষণের পর রসিদ তৈরি হবে।</p></section>'+quickEntry+'</div>');
+    '<p class="member-meta">আদায়ের অঙ্কে আগে বকেয়া কিস্তি পূরণ হবে; অতিরিক্ত অংশ সদস্যের সঞ্চয়ে যাবে। সংরক্ষণের পর রসিদ তৈরি হবে।</p></section>'+quickEntry+'</div><script>'+allocationPreviewScript+'</script>');
 }
 
 async function collectionDesk(request,response,url) {
@@ -2944,7 +2958,7 @@ function openingLoanContracts(input, members, openingDay) {
   return {count:seen.size,missing:[...expected].filter(([member,principal])=>principal>0n&&!seen.has(member)).map(([member])=>member)};
 }
 
-const allocationPreviewScript = "const field=document.getElementById('amount');\nconst purpose=document.getElementById('collection-purpose');\nconst output=document.getElementById('allocation-preview');\nif(field&&output){\n const taka=n=>'৳'+new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2}).format(n/100);\n function update(){\n  const text=field.value.trim().replace(/[০-৯]/g,x=>String('০১২৩৪৫৬৭৮৯'.indexOf(x)));\n  if(!/^\\d{1,12}(?:\\.\\d{1,2})?$/.test(text)||Number(text)<=0){output.textContent='';return;}\n  const total=Math.round(Number(text)*100), due=Math.round(Number(output.dataset.due)*100);\n  const loan=due>0&&total>=due?due:0;\n  output.textContent=purpose?.value==='fund'?'সম্ভাব্য ভাগ · আপৎকালীন তহবিল '+taka(total):\n    'সম্ভাব্য ভাগ · কিস্তি '+taka(loan)+' · সঞ্চয় '+taka(total-loan);\n }\n field.addEventListener('input',update);purpose?.addEventListener('change',update);update();\n}";
+const allocationPreviewScript = "const taka=n=>'৳'+new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2}).format(n/100);\nconst digits=s=>s.trim().replace(/[০-৯]/g,x=>String('০১২৩৪৫৬৭৮৯'.indexOf(x)));\nfunction updateCollection(field){\n const text=digits(field.value), output=field.form?.querySelector('#allocation-preview'), purpose=field.form?.querySelector('[name=purpose]');\n const row=field.closest('tr'), quickMember=field.form?.querySelector('#quick-member');\n if(quickMember)field.dataset.due=quickMember.selectedOptions[0]?.dataset.due||'0';\n if(!/^\\d{1,12}(?:\\.\\d{1,2})?$/.test(text)||Number(text)<=0){if(output)output.textContent='';row?.querySelectorAll('[data-collection-part]').forEach(node=>node.textContent='৳০');return;}\n const total=Math.round(Number(text)*100), due=Math.round(Number(field.dataset.due||output?.dataset.due||'0')*100), fund=purpose?.value==='fund';\n const installment=!fund&&due>0&&total>=due?due:0, savings=fund?0:total-installment;\n row?.querySelector('[data-collection-part=installment]')&&(row.querySelector('[data-collection-part=installment]').textContent=taka(installment));\n row?.querySelector('[data-collection-part=savings]')&&(row.querySelector('[data-collection-part=savings]').textContent=taka(savings));\n field.form?.querySelectorAll('[data-collection-part]').forEach(node=>node.textContent=taka(node.dataset.collectionPart==='installment'?installment:savings));\n if(output)output.textContent=fund?'সম্ভাব্য ভাগ · আপৎকালীন তহবিল '+taka(total):'সম্ভাব্য ভাগ · কিস্তি '+taka(installment)+' · সঞ্চয় '+taka(savings);\n}\ndocument.querySelectorAll('[data-collection-total]').forEach(field=>{field.addEventListener('input',()=>updateCollection(field));field.addEventListener('change',()=>updateCollection(field));updateCollection(field);});\ndocument.getElementById('quick-member')?.addEventListener('change',()=>{const field=document.getElementById('quick-collection-amount');if(field)updateCollection(field);});\nconst field=document.getElementById('amount');if(field){field.addEventListener('input',()=>updateCollection(field));document.getElementById('collection-purpose')?.addEventListener('change',()=>updateCollection(field));updateCollection(field);}";
 const allocationPreviewHash = createHash('sha256').update(allocationPreviewScript).digest('base64');
 const openingImportScript = "for(const input of document.querySelectorAll('[data-opening-file]')){\n input.addEventListener('change',async()=>{\n  const file=input.files[0], status=document.getElementById(input.id+'-status');\n  if(!file)return;\n  if(file.size>400000){status.textContent='৪০০ কিলোবাইটের মধ্যে TSV ফাইল দিন।';return;}\n  try{\n   const text=(await file.text()).replace(/^\\uFEFF/,'');\n   const lines=text.split(/\\r?\\n/);\n   const header=input.dataset.openingHeader;\n   if(lines[0]!==header){status.textContent='এই অংশের TSV টেমপ্লেট ব্যবহার করুন।';return;}\n   const target=document.querySelector('textarea[name=\"'+input.dataset.openingFile+'\"]');\n   if(target.value.trim() && !window.confirm('এই ঘরের আগের সারিগুলো ফাইলের সারি দিয়ে বদলাবেন?'))return;\n   target.value=lines.slice(1).join('\\n').trim();\n   status.textContent='সারি যোগ হয়েছে। স্থিতি মিলিয়ে দেখুন।';\n  }catch{status.textContent='ফাইল পড়া যায়নি। আবার চেষ্টা করুন।';}\n  finally{input.value='';}\n });\n}";
 const openingImportHash = createHash('sha256').update(openingImportScript).digest('base64');
