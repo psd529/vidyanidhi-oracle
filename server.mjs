@@ -682,6 +682,44 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .admin-quick a:first-child { background:#008565; }
     .admin-quick a:hover { filter:brightness(1.12); }
     .admin-settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.8rem; }
+    .permissions-page { --directory-line:#29605f; color:#e9f4fa; background:linear-gradient(135deg,#103d3c,#0d2030 78%); }
+    .permissions-page .topbar,.permissions-page .brand,.permissions-page .desktop-navigation { background:linear-gradient(115deg,#134c49,#102b37); color:#f1fbff; border-color:#29605f; }
+    .permissions-page main,.permissions-page .admin-header-date,.permissions-page .desk-identity { color:#f1fbff; }
+    .permissions-page .desk-identity small,.permissions-page .permission-note,.permissions-page .workspace-date { color:#afc9cf; }
+    .permissions-page .admin-header-date { display:flex; justify-content:space-between; gap:.65rem; align-items:center; }
+    .permissions-page .admin-header-date small { font-size:.86rem; padding:.25rem .5rem; border:1px solid #37616a; border-radius:.4rem; }
+    .permissions-page .directory-heading { margin-bottom:.35rem; }
+    .permissions-page .desktop-navigation a[aria-current=page] { background:#17615d; }
+    .permissions-page .directory-frame,.permissions-settings,.permissions-editor { background:#102e38; border:1px solid #29605f; border-radius:.55rem; color:#f1fbff; }
+    .permissions-page .directory-table th { background:#184846; color:#f1fbff; }
+    .permissions-page .directory-table :is(th,td) { border-color:#29605f; }
+    .permissions-page .directory-table td { vertical-align:middle; }
+    .permissions-page .directory-table a,.permissions-page .permission-action { color:#f1fbff; }
+    .permissions-page .directory-table small { color:#b6ced6; }
+    .permission-switches { display:grid; gap:.24rem; }
+    .permission-switches form,.permissions-settings form,.permissions-editor form { margin:0; }
+    .permission-switch,.permission-form-button { display:inline-flex; align-items:center; gap:.42rem; }
+    .permission-switch .skip-status { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); }
+    .permission-switch .desk-mode-indicator { flex:none; }
+    .permission-switch button { display:inline-flex; align-items:center; gap:.45rem; background:transparent; padding:0; margin:0; color:#f1fbff; min-height:1.36rem; text-align:start; font-weight:400; }
+    .permission-switch button:hover { color:#9be3cf; }
+    .permission-switch.is-on .desk-mode-indicator { background:#16967e; justify-content:flex-end; }
+    .permission-status { color:#8ce5a8; background:#144637; border:1px solid #286e58; border-radius:.32rem; padding:.17rem .45rem; white-space:nowrap; }
+    .permission-status.off { color:#f7d899; background:#493c27; border-color:#725630; }
+    .permission-action { display:inline-block; margin:.15rem 0; padding:.22rem .46rem; border:1px solid #37616a; border-radius:.36rem; text-decoration:none; white-space:nowrap; }
+    .permissions-settings,.permissions-editor { margin-top:1rem; padding:1rem; }
+    .permissions-settings h2,.permissions-editor h2 { margin:0 0 .55rem; font-size:1.15rem; }
+    .permissions-settings { background:linear-gradient(115deg,#144641,#102e38); }
+    .permissions-settings .settings-line { display:flex; align-items:center; justify-content:space-between; gap:.65rem; margin:.42rem 0; }
+    .permissions-settings .settings-line form { flex:none; }
+    .permissions-settings .settings-cap { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; }
+    .permissions-settings .settings-cap input { width:8rem; }
+    .permissions-editor input,.permissions-editor select,.permissions-settings input { background:#0d242e; color:#f1fbff; border-color:#598187; }
+    .permissions-editor .permission-action,.permissions-settings .permission-action { color:#f1fbff; }
+    .permissions-editor .settings-line { margin:.45rem 0; }
+    .permissions-page .permission-note { margin:.25rem 0 .85rem; }
+    .permissions-page .permission-editor-tools { display:grid; gap:.45rem; }
+    @media(max-width:720px) { .permissions-settings .settings-line { flex-wrap:wrap; } .permissions-page .admin-header-date { width:100%; } }
     @media (max-width:960px) { .admin-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }.admin-columns { grid-template-columns:repeat(2,minmax(0,1fr)); }.admin-stack { grid-column:1/-1; } }
     @media (max-width:620px) { .admin-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }.admin-columns { grid-template-columns:1fr; }.admin-master .topbar { flex-wrap:wrap; } }
     .directory-page .nav-caption small { display:block; color:#c6dce7; font-weight:400; }
@@ -887,11 +925,11 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     }
   </style>
 </head>
-<body${dashboard ? ' class="office-dashboard"' : directory ? ' class="directory-page'+(directory.admin?' admin-master':'')+'"' : ''}>
+<body${dashboard ? ' class="office-dashboard"' : directory ? ' class="directory-page'+(directory.admin?' admin-master':'')+(directory.permissions?' permissions-page':'')+'"' : ''}>
   <a class="skip" href="#main-content">মূল অংশে যান</a>
   <header class="topbar">
     <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44">${directory ? '<span><span class="directory-brand-line">বিদ্যানিধি সঞ্চয় ও ঋণদান</span><span class="directory-brand-line">সমবায় সমিতি লিমিটেড</span></span>' : '<span><small class="screen-motto">'+motto+'</small>'+societyName+'</span>'}</a>
-    ${directory?.admin ? '<time class="admin-header-date">▣ '+headerDate+'</time>' : directory ? '<form class="directory-top-search" method="get" action="/office/search"><input name="q" type="search" maxlength="100" aria-label="সদস্য ও রসিদ অনুসন্ধান" placeholder="সদস্য ও রসিদ অনুসন্ধান"></form>' : ''}
+    ${directory?.permissions ? '<div class="admin-header-date"><strong>Admin Panel</strong><small>▣ '+headerDate+'</small></div>' : directory?.admin ? '<time class="admin-header-date">▣ '+headerDate+'</time>' : directory ? '<form class="directory-top-search" method="get" action="/office/search"><input name="q" type="search" maxlength="100" aria-label="সদস্য ও রসিদ অনুসন্ধান" placeholder="সদস্য ও রসিদ অনুসন্ধান"></form>' : ''}
     <div class="session">${directory?.admin ? '' : '<time class="workspace-date">'+headerDate+'</time>'}${deskSession || '<span>'+officeRoles[role]+'</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
   </header>
   ${printable ? printWatermark : ''}
@@ -952,7 +990,7 @@ function adminMasterPage(date, data, accountId, settings) {
   const target=adminDashboardPath+(settings?'?view=settings':'');
   const navItems=[
     ['▦','অ্যাডমিন ড্যাশবোর্ড',adminDashboardPath,!settings],
-    ['♙','অফিসার ও পারমিশন','/admin/officers'],
+    ['♙','অফিসার ও পারমিশন',officerPermissionsPath],
     ['♧','সদস্য ব্যবস্থাপনা','/members'],
     ['৳','ঋণ অনুমোদন ও চক্র','/loans'],
     ['▣','দৈনিক আদায় ও অডিট','/reports/daily'],
@@ -1005,7 +1043,7 @@ function adminMasterPage(date, data, accountId, settings) {
     '</ul><small>আজকের মোট আদায়ের টাকার ভাগ</small></section>'+
     '<div class="admin-stack"><section class="admin-card"><h2>অ্যাডমিন পেন্ডিং অনুমোদন<small>(Pending Approvals)</small></h2><ul class="admin-list">'+
     pending.map(([glyph,style,label,value,href])=>'<li>'+icon(glyph,style)+'<a href="'+href+'">'+label+'</a><b>'+value+'</b></li>').join('')+'</ul></section>'+
-    '<nav class="admin-card admin-quick" aria-label="অ্যাডমিনের দ্রুত কাজ"><a href="/admin/officers#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>'+
+    '<nav class="admin-card admin-quick" aria-label="অ্যাডমিনের দ্রুত কাজ"><a href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>'+
     '<a href="'+cashbook+'#daily-cash-closing">'+(data.closed?'▣ আজকের সমাপনী দেখুন':'▣ আজকের কালেকশন লক করুন')+'</a>'+
     '<a href="/reports/audit?download=csv">↓ অডিট রিপোর্ট ডাউনলোড</a></nav></div></div>';
   return renderWorkspace(settings?'সেটিংস ও কনফিগারেশন':'অ্যাডমিন ড্যাশবোর্ড — সামগ্রিক মনিটরিং ও নিয়ন্ত্রণ (Admin Master Dashboard)',
@@ -1026,7 +1064,7 @@ async function adminMaster(request,response,url) {
   return send(response,200,adminMasterPage(date,dashboard,session.accountId,url.searchParams.get('view')==='settings'));
 }
 
-function officeDashboard(role, date, summary, accountId, qrKey) {
+function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
   const money = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
   const day = new Intl.DateTimeFormat('bn-BD', {dateStyle: 'long', timeZone: 'Asia/Dhaka'});
   const weekday = new Intl.DateTimeFormat('bn-BD', {weekday: 'short', timeZone: 'Asia/Dhaka'});
@@ -1074,7 +1112,8 @@ function officeDashboard(role, date, summary, accountId, qrKey) {
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · অফিস ডেস্ক</p>' +
     '<dl class="dashboard-kpis" aria-label="আজকের সমিতির সারাংশ">'+metrics.map(([label,value,href,note])=>'<div><dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'<div class="dashboard-officer-card"><dt>অফিসারভিত্তিক আদায়</dt><dd>'+(officers?'<ul class="desk-officers">'+officers+'</ul>':'আজ কোনো আদায় নেই।')+'</dd></div></dl>'+
     '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল কিউআর সিঙ্ক (QR Sync for Phone)</h2>'+qr+'</section>'+
-    '<section class="desk-desktop-mode"><h2>১টি পিসি মাল্টি-অফিসার মোড</h2><div class="desk-modes">'+modes+'</div><p>একসঙ্গে কাজ করতে প্রত্যেকে আলাদা ব্রাউজার প্রোফাইলে সাইন ইন করুন।</p></section></div>'+
+    '<section class="desk-desktop-mode"><h2>১টি পিসি মাল্টি-অফিসার মোড</h2>'+
+    (sharedPc?'<div class="desk-modes">'+modes+'</div><p>একসঙ্গে কাজ করতে প্রত্যেকে আলাদা ব্রাউজার প্রোফাইলে সাইন ইন করুন।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন।</p>')+'</section></div>'+
     '<div class="desk-overview"><section class="desk-balance"><h2>' + (officer ? 'আমার আদায়ের গত সাত দিন' : 'গত সাত দিনের আদায়') +
     '</h2>' + weeklyChart + '<a href="/reports/daily">আদায়ের হিসাব দেখুন <span aria-hidden="true">→</span></a></section>' +
     '<section class="desk-queue"><h2>আজকের দ্রুত কাজ (Quick Tasks)</h2>'+taskLinks+'</section></div>' +
@@ -1282,6 +1321,10 @@ async function login(request, response, targetRole = '') {
     if (!(await verifyPassword(password, hash))) return send(response, 401, loginPage(loginError,targetRole));
 
     if (sessions.size >= 1000) return send(response, 503, loginPage(databaseUnavailable));
+    const signedIn=await query('INSERT INTO vidyanidhi.staff_login_history(society_id,staff_id,source) SELECT society_id,id,'+
+      sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
+      ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' RETURNING id;');
+    if (!signedIn) return send(response,401,loginPage(loginError,targetRole));
     const token = randomBytes(32).toString('hex');
     const temporary = changeRequired === 't';
     sessions.set(token, { accountId, temporary, expiresAt: Date.now() + sessionAgeSeconds * 1000 });
@@ -1319,45 +1362,88 @@ function activeSession(request) {
 }
 
 async function officerAccess(session) {
-  const record = await query('SELECT role, password_change_required, can_register_members, can_manage_assignments, can_collect_members, can_edit_members, can_delete_members FROM vidyanidhi.staff_accounts WHERE enabled AND id = ' +
-    session.accountId + ' AND society_id = ' + singleSociety + ';');
-  const [role, changeRequired, registration, assignment, collection, editing, deletion] = record.split('|');
-  return role ? { role, canEdit: role==='admin' || editing==='t', canDelete: role==='admin' || (role==='manager' && deletion==='t'), temporary: changeRequired === 't', canRegister: role === 'admin' || (role === 'manager' && registration === 't'), canAssign: role === 'admin' || (role === 'manager' && assignment === 't'), canCollect: role === 'credit_officer' || (role === 'manager' && collection === 't') } : null;
+  const record = await query('SELECT a.role,a.password_change_required,a.can_register_members,a.can_manage_assignments,a.can_collect_members,a.can_edit_members,a.can_delete_members,'+
+    'a.allow_desktop_collection,a.allow_mobile_collection,a.allow_photo_sync AND s.mobile_photo_sync,s.shared_pc_mode,s.loan_application_limit FROM vidyanidhi.staff_accounts a'+
+    ' JOIN vidyanidhi.societies s ON s.id=a.society_id WHERE a.enabled AND a.id='+session.accountId+' AND a.society_id='+singleSociety+';');
+  const [role,changeRequired,registration,assignment,collection,editing,deletion,desktop,mobile,photo,sharedPc,loanLimit] = record.split('|');
+  return role ? {role,canEdit:role==='admin'||editing==='t',canDelete:role==='admin'||(role==='manager'&&deletion==='t'),
+    temporary:changeRequired==='t',canRegister:role==='admin'||(role==='manager'&&registration==='t'),
+    canAssign:role==='admin'||(role==='manager'&&assignment==='t'),canCollect:role==='credit_officer'||(role==='manager'&&collection==='t'),
+    desktop:desktop==='t',mobile:mobile==='t',photoSync:photo==='t',sharedPc:sharedPc==='t',loanLimit:loanLimit || null} : null;
 }
 
-function officerPanel({ error = '', created = '', password = '', accounts = [] } = {}) {
-  const form = '<form id="new-officer" method="post" action="/admin/officers" autocomplete="off">' +
-    '<label for="office-email">অফিসারের ইমেইল</label><input id="office-email" name="email" type="email" maxlength="254" required>' +
-    '<label for="role">ভূমিকা</label><select id="role" name="role" required><option value="">ভূমিকা বেছে নিন</option>' +
-    '<option value="manager">ম্যানেজার</option><option value="credit_officer">ক্রেডিট অফিসার</option></select>' +
-    '<button type="submit">অ্যাকাউন্ট তৈরি করুন</button></form>';
-  const confirmation = created ? '<p role="status">অ্যাকাউন্ট তৈরি হয়েছে: <strong>' + escapeHtml(created) + '</strong></p>' +
-    '<label for="temporary-password">একবার দেখানো অস্থায়ী পাসওয়ার্ড</label><input id="temporary-password" value="' +
-    escapeHtml(password) + '" readonly autocomplete="off" spellcheck="false"><p>নিরাপদভাবে অফিসারকে দিন। প্রথমবার ঢুকে তিনি এটি বদলাবেন।</p>' : '';
-  const managers = accounts.filter(account => account.role === 'manager');
-  const assignmentControl = account => account.role === 'manager' ?
-    '<form method="post" action="/admin/officers"><input type="hidden" name="assignment_manager" value="' + escapeHtml(account.id) +
-    '"><button name="assignment_allowed" value="' + (account.can_manage_assignments ? '0' : '1') + '">' +
-    (account.can_manage_assignments ? 'বরাদ্দের অনুমতি বন্ধ করুন' : 'বরাদ্দের অনুমতি দিন') + '</button></form>' :
-    '<form method="post" action="/admin/officers"><input type="hidden" name="scope_officer" value="' + escapeHtml(account.id) +
-    '"><label>তত্ত্বাবধায়ক ম্যানেজার<select name="scope_manager"><option value="">বরাদ্দ নেই</option>' +
-    managers.map(manager => '<option value="' + escapeHtml(manager.id) + '"' +
-      (manager.id === account.supervising_manager_id ? ' selected' : '') + '>' + escapeHtml(manager.email) + '</option>').join('') +
-    '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>';
-  const memberPermission=(account,kind,label,allowed)=>
-    '<form method="post" action="/admin/officers"><input type="hidden" name="member_permission_staff" value="'+escapeHtml(account.id)+'">'+
-    '<input type="hidden" name="member_permission" value="'+kind+'"><button name="member_permission_allowed" value="'+(allowed?'0':'1')+'">'+
-    label+(allowed?' বন্ধ করুন':' দিন')+'</button></form>';
-  const roster = accounts.length ? '<h3>সাম্প্রতিক অ্যাকাউন্ট</h3><ul>' + accounts.map(account => '<li>' +
-    '<a href="/admin/officer?id='+escapeHtml(account.id)+'">'+escapeHtml(account.email)+'</a> · ' + escapeHtml(assignableRoles[account.role]) + (account.role === 'manager' ? '<form method="post" action="/admin/officers"><input type="hidden" name="registration_manager" value="' + escapeHtml(account.id) + '"><button name="registration_allowed" value="' + (account.can_register_members ? '0' : '1') + '">' + (account.can_register_members ? 'সদস্য নিবন্ধনের অনুমতি বন্ধ করুন' : 'সদস্য নিবন্ধনের অনুমতি দিন') + '</button></form>' : '') + assignmentControl(account) + (account.role==='manager'?
-    '<form method="post" action="/admin/officers"><input type="hidden" name="collection_manager" value="'+escapeHtml(account.id)+'">'+
-    '<button name="collection_allowed" value="'+(account.can_collect_members?'0':'1')+'">'+
-    (account.can_collect_members?'নিজের সদস্যের আদায় বন্ধ করুন':'নিজের সদস্যের আদায় অনুমতি দিন')+'</button></form>':'') +
-    memberPermission(account,'edit','সদস্য সম্পাদনার অনুমতি',account.can_edit_members)+
-    (account.role==='manager'?memberPermission(account,'delete','সদস্য স্থায়ীভাবে মুছার অনুমতি',account.can_delete_members):'')+'</li>').join('') + '</ul>' : '';
-  return renderWorkspace('অফিসার অ্যাকাউন্ট', 'officers', 'admin',
-    (error ? '<p role="alert">' + error + '</p>' : '') + confirmation +
-    (created ? '<p><a href="/admin/officers">আরেকটি অ্যাকাউন্ট তৈরি করুন</a></p>' : form + roster));
+function canCollectFrom(request,access) {
+  return access.canCollect && access[collectionDevice(request)];
+}
+
+const officerPermissionsPath='/office/admin/officers-permissions';
+
+function officerPanel({error='',created='',password='',accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false} = {}) {
+  const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const managerOptions=accounts.filter(account=>account.role==='manager' && account.enabled);
+  const selected=accounts.find(account=>account.id===edit);
+  const toggle=(scope,id,kind,label,on) => '<form method="post" action="'+officerPermissionsPath+'">'+
+    '<input type="hidden" name="permission_scope" value="'+scope+'"><input type="hidden" name="target" value="'+id+'">'+
+    '<input type="hidden" name="permission_kind" value="'+kind+'"><input type="hidden" name="allowed" value="'+(on?'0':'1')+'">'+
+    '<span class="permission-switch'+(on?' is-on':'')+'"><button type="submit" role="switch" aria-checked="'+Boolean(on)+'" aria-label="'+escapeHtml(label)+
+    '"><span class="desk-mode-indicator" aria-hidden="true"></span>'+escapeHtml(label)+'</button></span></form>';
+  const status=(label,on)=>'<span class="permission-switch'+(on?' is-on':'')+'"><span class="desk-mode-indicator" aria-hidden="true"></span>'+
+    escapeHtml(label)+'<span class="skip-status"> · '+(on?'চালু':'বন্ধ')+'</span></span>';
+  const collectionEnabled=account=>account.role==='credit_officer' || account.can_collect_members;
+  const switches=account=>status('ডেস্কটপ এন্ট্রি',collectionEnabled(account)&&account.allow_desktop_collection)+
+    status('মোবাইল কালেকশন',collectionEnabled(account)&&account.allow_mobile_collection)+
+    status('কিউআর ছবি / NID সিঙ্ক',settings.mobile_photo_sync&&account.allow_photo_sync&&(account.can_register_members||account.can_edit_members))+
+    status('ঋণ অনুমোদন',account.role==='manager')+
+    (account.role==='manager'?status('সদস্য বরাদ্দ',account.can_manage_assignments):'');
+  const actions=account=>'<a class="permission-action" href="'+officerPermissionsPath+'?edit='+account.id+'#permission-editor">✎ এডিট পারমিশন</a><br>'+
+    '<a class="permission-action" href="'+officerPermissionsPath+'?history='+account.id+'#permission-extra">◷ লগইন হিস্ট্রি</a> '+
+    '<a class="permission-action" href="'+officerPermissionsPath+'?device='+account.id+'#permission-extra">▯ মোবাইল QR</a>';
+  const rows=accounts.map(account=>'<tr><td data-label="অফিসারের নাম"><a href="/admin/officer?id='+account.id+'"><strong>'+
+    escapeHtml(staffLabel(account))+'</strong></a><small>'+escapeHtml(account.email)+'</small></td><td data-label="পদবি">'+officeRoles[account.role]+
+    '</td><td data-label="সদস্য সংখ্যা">'+number.format(account.member_count)+' জন সদস্য</td><td data-label="অ্যাক্সেস পারমিশন"><div class="permission-switches">'+
+    switches(account)+'</div></td><td data-label="স্ট্যাটাস"><span class="permission-status'+(account.enabled&&!account.password_change_required?'':' off')+'">'+
+    (account.enabled?(account.password_change_required?'পাসওয়ার্ড বদল বাকি':'সক্রিয় (Active)'):'নিষ্ক্রিয়')+'</span></td><td data-label="অ্যাকশন">'+actions(account)+'</td></tr>').join('');
+  const table='<div class="directory-frame"><div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+
+    ['অফিসারের নাম','পদবি','সদস্য সংখ্যা','অ্যাক্সেস পারমিশন','স্ট্যাটাস','অ্যাকশন'].map(label=>'<th scope="col">'+label+'</th>').join('')+
+    '</tr></thead><tbody>'+rows+'</tbody></table>'+(rows?'':'<p class="approval-empty">এখনও কর্মকর্তা যুক্ত হয়নি।</p>')+'</div></div>';
+  const switchEditor=(kind,label,value)=>toggle('staff',selected.id,kind,label,value);
+  const editor=selected?'<section class="permissions-editor" id="permission-editor"><h2>'+escapeHtml(staffLabel(selected))+' · পারমিশন</h2>'+
+    '<div class="permission-editor-tools">'+switchEditor('desktop','ডেস্কটপ এন্ট্রি',selected.allow_desktop_collection)+
+    switchEditor('mobile','মোবাইল কালেকশন',selected.allow_mobile_collection)+switchEditor('photo','মোবাইল QR ছবি সিঙ্ক',selected.allow_photo_sync)+
+    switchEditor('edit','সদস্য সম্পাদনা',selected.can_edit_members)+(selected.role==='manager'?
+      switchEditor('collection','বরাদ্দকৃত সদস্যের আদায়',selected.can_collect_members)+switchEditor('register','সদস্য নিবন্ধন ও NID সিঙ্ক',selected.can_register_members)+
+      switchEditor('assign','সদস্য বরাদ্দ',selected.can_manage_assignments)+switchEditor('delete','সদস্য স্থায়ীভাবে মুছার অনুমতি',selected.can_delete_members):
+      '<form method="post" action="'+officerPermissionsPath+'"><input type="hidden" name="scope_officer" value="'+selected.id+'">'+
+      '<label>তত্ত্বাবধায়ক ম্যানেজার<select name="scope_manager"><option value="">বরাদ্দ নেই</option>'+
+      managerOptions.map(manager=>'<option value="'+manager.id+'"'+(manager.id===selected.supervising_manager_id?' selected':'')+'>'+escapeHtml(staffLabel(manager))+'</option>').join('')+
+      '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>')+'</div>'+
+    '<p class="permission-note">ঋণ অনুমোদন ম্যানেজারের ভূমিকা অনুযায়ী হয়। আদায় সংশ্লিষ্ট কর্মকর্তার নিজের লগইন ও সদস্য বরাদ্দ অনুযায়ী নথিভুক্ত হয়।</p></section>':'';
+  const configuration=Object.hasOwn(settings,'shared_pc_mode')?'<section class="permissions-settings"><h2>১টি পিসি মাল্টি-ইউজার মোড ও সিঙ্ক্রোনাইজেশন সেটিংস</h2>'+
+    '<div class="settings-line"><span>একটি পিসিতে কর্মকর্তা বদলের শর্টকাট</span>'+toggle('office','','shared_pc','মাল্টি-অফিসার মোড',settings.shared_pc_mode)+'</div>'+
+    '<div class="settings-line"><span>মোবাইল QR দিয়ে ছবি ও NID সিঙ্ক</span>'+toggle('office','','photo_sync','মোবাইল QR সিঙ্ক',settings.mobile_photo_sync)+'</div>'+
+    '<div class="settings-line"><label for="loan-cap">নতুন ঋণ আবেদনের সর্বোচ্চ সীমা (৳)</label>'+
+    '<form class="settings-cap" action="'+officerPermissionsPath+'" method="post"><input type="hidden" name="permission_scope" value="office"><input type="hidden" name="permission_kind" value="loan_limit">'+
+    '<input id="loan-cap" name="limit" inputmode="decimal" maxlength="15" value="'+escapeHtml(settings.loan_application_limit || '')+'" placeholder="সীমা নেই">'+
+    '<button>সীমা সংরক্ষণ</button></form></div><small>ঘর খালি রাখলে সর্বোচ্চ সীমা প্রযোজ্য হবে না। আগের আবেদন ও ঋণের অঙ্ক বদলাবে না।</small></section>':'';
+  const form='<details class="permissions-editor" id="new-officer"'+(error||add?' open':'')+'><summary>＋ নতুন অফিসার যুক্ত করুন</summary>'+
+    '<form method="post" action="'+officerPermissionsPath+'" autocomplete="off"><label for="office-email">অফিসারের ইমেইল</label>'+
+    '<input id="office-email" name="email" type="email" maxlength="254" required><label for="role">পদবি</label>'+
+    '<select id="role" name="role" required><option value="">পদবি বেছে নিন</option><option value="manager">ম্যানেজার</option><option value="credit_officer">ক্রেডিট অফিসার</option></select>'+
+    '<button>অ্যাকাউন্ট তৈরি করুন</button></form></details>';
+  const confirmation=created?'<section class="permissions-editor"><p role="status">অ্যাকাউন্ট তৈরি হয়েছে: <strong>'+escapeHtml(created)+'</strong></p>'+
+    '<label for="temporary-password">একবার দেখানো অস্থায়ী পাসওয়ার্ড</label><input id="temporary-password" value="'+escapeHtml(password)+
+    '" readonly autocomplete="off" spellcheck="false"><p>নিরাপদভাবে অফিসারকে দিন। প্রথমবার সাইন ইন করে তিনি এটি বদলাবেন।</p><a class="permission-action" href="'+officerPermissionsPath+'">কর্মকর্তা তালিকায় ফিরুন</a></section>':'';
+  const navItems=[['♙','অফিসার ও পারমিশন',officerPermissionsPath],['▦','অ্যাডমিন ড্যাশবোর্ড',adminDashboardPath],['♧','সদস্য ব্যবস্থাপনা','/members'],
+    ['৳','ঋণ অনুমোদন ও চক্র','/loans'],['▣','দৈনিক আদায় ও অডিট','/reports/daily'],['▤','ক্যাশ ও ব্যাংক লেজার','/reports/cashbook'],['⚙','সেটিংস ও কনফিগারেশন',adminDashboardPath+'?view=settings']];
+  const nav=navItems.map(([icon,label,href])=>'<a href="'+href+'"'+(href===officerPermissionsPath?' aria-current="page"':'')+'><span aria-hidden="true" class="desk-nav-icon">'+icon+'</span>'+label+'</a>').join('');
+  const deskSession='<a class="desk-identity" href="/admin/officer?id='+accountId+'">'+
+    (operator.has_photo?'<img src="/admin/officer/photo?id='+accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">অ</span>')+
+    '<span><strong>'+escapeHtml(operator.display_name || 'অ্যাডমিন')+'</strong><small>অ্যাডমিন</small></span></a>'+
+    '<form method="post" action="/logout"><button>লগ আউট</button></form>';
+  return renderWorkspace('অফিসার ও পারমিশন কন্ট্রোল (Officer & Permissions Management)','officers','admin',
+    '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
+    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+(created?confirmation:table+editor+aux+configuration+form),
+    {directory:{nav,action:created?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
 }
 
 async function officerBulkMembers(request,response,url) {
@@ -1447,7 +1533,7 @@ async function photoTransfer(request,response,url) {
     const access=await officerAccess(session);
     const fields=await readForm(request);
     const kind=fields?.get('kind'), id=kind==='nid'?'':fields?.get('id');
-    if (!access || access.temporary || session.temporary || (kind!=='nid' && !validRecordId(id)) || !['member','officer','nid'].includes(kind) ||
+    if (!access || !access.photoSync || access.temporary || session.temporary || (kind!=='nid' && !validRecordId(id)) || !['member','officer','nid'].includes(kind) ||
       (kind==='officer'?access.role!=='admin' && String(session.accountId)!==id:!(access.canRegister || (kind==='member' && access.canEdit))))
       return send(response,403,render('<p>ছবি যোগ করার অনুমতি নেই।</p>'));
     const key=startPhotoTransfer(session,kind,id);
@@ -1457,6 +1543,13 @@ async function photoTransfer(request,response,url) {
   const key=url.searchParams.get('key');
   const transfer=photoTransfers.get(key);
   if (!transfer || transfer.expires<=Date.now() || transfer.session.expiresAt<=Date.now()) return send(response,404,render('<p>ছবি পাঠানোর লিংকের মেয়াদ শেষ। আবার QR খুলুন।</p>'));
+  const transferAccess=await officerAccess(transfer.session);
+  if(!transferAccess?.photoSync || transferAccess.temporary ||
+    (transfer.kind==='nid' && !transferAccess.canRegister) ||
+    (transfer.kind==='member' && !transferAccess.canRegister && !transferAccess.canEdit)) {
+    photoTransfers.delete(key);
+    return send(response,403,render('<p>QR ছবি সিঙ্কের অনুমতি নেই।</p>'));
+  }
   const phone='/photo-transfer/phone?key='+key;
   if (url.pathname==='/photo-transfer/phone') {
     const nid=transfer.kind==='nid';
@@ -1473,7 +1566,7 @@ async function photoTransfer(request,response,url) {
     try {
       const {photo,type,status}=await readProfilePhoto(request,nid?4000000:500000);
       if (status) return send(response,status,render('<p>'+(nid?'৪ মেগাবাইট':'৫০০ কিলোবাইট')+' এর মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a>'));
-      if (transfer.expires<=Date.now() || photoTransfers.get(key)!==transfer) return send(response,409,render('<p>আবার QR খুলুন।</p>'));
+      if (transfer.expires<=Date.now() || photoTransfers.get(key)!==transfer || !(await officerAccess(transfer.session))?.photoSync) return send(response,409,render('<p>QR সিঙ্ক এখন পাওয়া যাচ্ছে না।</p>'));
       if(nid && side==='back'){transfer.back=photo;transfer.backType=type;}
       else {transfer.photo=photo;transfer.type=type;}
       if(nid && side==='front') return redirect(response,phone+'&side=back');
@@ -1559,6 +1652,7 @@ async function officerProfile(request,response,url) {
       const saved=await query('UPDATE vidyanidhi.staff_accounts SET display_name='+sqlText(name)+editableScope.slice(0,-1)+' RETURNING id;');
       return saved?redirect(response,route):send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি।</p>'));
     }
+    if(url.searchParams.has('transfer')&&!access.photoSync)return send(response,403,render('<p>QR ছবি সিঙ্কের অনুমতি নেই।</p>'));
     const {photo,type,status}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'officer',id)??{status:409}):await readProfilePhoto(request);
     if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
     const saved=await query("UPDATE vidyanidhi.staff_accounts SET photo_type="+sqlText(type)+",photo_bytes=decode('"+photo.toString('base64')+"','base64')"+editableScope.slice(0,-1)+' RETURNING id;');
@@ -1592,7 +1686,7 @@ async function officerProfile(request,response,url) {
 }
 
 
-async function adminOfficers(request, response) {
+async function adminOfficers(request, response, url) {
   const session = activeSession(request);
   if (!session) return redirect(response, '/login');
   const access = await officerAccess(session);
@@ -1601,12 +1695,44 @@ async function adminOfficers(request, response) {
   if (access.role !== 'admin') return send(response, 403, render('<p>এই কাজ শুধু অ্যাডমিন করতে পারবেন।</p>'));
 
   if (request.method === 'GET') {
-    const accounts = JSON.parse(await query(
-      "SELECT coalesce(json_agg(recent), '[]'::json) FROM (" +
-      "SELECT id::text, username AS email, role, can_register_members, can_manage_assignments, can_collect_members, supervising_manager_id::text,can_edit_members,can_delete_members FROM vidyanidhi.staff_accounts WHERE society_id = " + singleSociety +
-      " AND role IN ('manager','credit_officer') ORDER BY id DESC) AS recent;"
-    ));
-    return send(response, 200, officerPanel({ accounts }));
+    const result=await query([
+      'WITH actor AS (SELECT id,society_id,display_name,photo_bytes IS NOT NULL AS has_photo FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+      " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
+      'officers AS (SELECT s.id::text,s.username AS email,s.display_name,s.role,s.enabled,s.password_change_required,s.can_register_members,s.can_manage_assignments,',
+      's.can_collect_members,s.supervising_manager_id::text,s.can_edit_members,s.can_delete_members,s.allow_desktop_collection,s.allow_mobile_collection,s.allow_photo_sync,',
+      "(SELECT count(*) FROM vidyanidhi.member_assignments a JOIN vidyanidhi.members m ON (a.society_id,a.member_id)=(m.society_id,m.id) WHERE (a.society_id,a.officer_id)=(s.society_id,s.id) AND a.released_at IS NULL AND m.status='active') AS member_count",
+      "FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.role IN ('manager','credit_officer'))",
+      "SELECT json_build_object('accounts',(SELECT coalesce(json_agg(o ORDER BY o.enabled DESC,o.role DESC,o.display_name NULLS LAST,o.id),'[]'::json) FROM officers o),",
+      "'operator',json_build_object('display_name',a.display_name,'has_photo',a.has_photo),",
+      "'settings',json_build_object('shared_pc_mode',s.shared_pc_mode,'mobile_photo_sync',s.mobile_photo_sync,'loan_application_limit',s.loan_application_limit::text))",
+      'FROM actor a JOIN vidyanidhi.societies s ON s.id=a.society_id;'
+    ].join(' '));
+    if (!result) return send(response,403,render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
+    const panel=JSON.parse(result);
+    const history=panel.accounts.find(item=>item.id===url.searchParams.get('history'));
+    const device=panel.accounts.find(item=>item.id===url.searchParams.get('device'));
+    let aux='';
+    if(history){
+      const logs=JSON.parse(await query([
+        "SELECT coalesce(json_agg(r ORDER BY r.signed_in_at DESC,r.id DESC),'[]'::json) FROM (SELECT h.id,h.signed_in_at,h.source",
+        'FROM vidyanidhi.staff_login_history h JOIN vidyanidhi.staff_accounts actor ON actor.society_id=h.society_id AND actor.id='+session.accountId,
+        "WHERE actor.role='admin' AND actor.enabled AND NOT actor.password_change_required AND h.staff_id="+history.id+' ORDER BY h.signed_in_at DESC,h.id DESC LIMIT 25) r;'
+      ].join(' ')));
+      const date=new Intl.DateTimeFormat('bn-BD',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dhaka'});
+      aux='<section id="permission-extra" class="permissions-editor"><h2>'+escapeHtml(staffLabel(history))+' · লগইন হিস্ট্রি</h2>'+
+        (logs.length?'<ul>'+logs.map(log=>'<li>'+date.format(new Date(log.signed_in_at))+' · '+(log.source==='mobile'?'মোবাইল':'ডেস্কটপ')+'</li>').join('')+'</ul>':'<p>লগইন হিস্ট্রি চালুর পর এই কর্মকর্তার কোনো সাইন ইন নথিভুক্ত হয়নি।</p>')+'</section>';
+    } else if(device) {
+      const loginPath='/login?role='+device.role;
+      if(url.searchParams.has('qr')) {
+        const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
+        const png=await promisify(execFile)('/usr/bin/qrencode',['-s','5','-m','4','-o','-',new URL(loginPath,origin).href],{encoding:'buffer',timeout:2000});
+        return send(response,200,png.stdout,'image/png');
+      }
+      aux='<section id="permission-extra" class="permissions-editor"><h2>'+escapeHtml(staffLabel(device))+' · মোবাইল লগইন</h2>'+
+        '<img width="140" height="140" src="'+officerPermissionsPath+'?device='+device.id+'&amp;qr=1" alt="মোবাইলে কর্মকর্তার লগইন খুলুন">'+
+        '<p>ফোনে QR স্ক্যান করে কর্মকর্তা নিজের ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করবেন।</p></section>';
+    }
+    return send(response,200,officerPanel({...panel,accountId:session.accountId,edit:url.searchParams.get('edit'),add:url.searchParams.has('add'),aux}));
   }
   if (!isFormPost(request)) return send(response, 403, officerPanel({ error: 'অনুমোদন যাচাই করা যায়নি।' }));
   if (checksInProgress >= 2) return send(response, 429, officerPanel({ error: 'একটু পরে আবার চেষ্টা করুন।' }));
@@ -1614,6 +1740,32 @@ async function adminOfficers(request, response) {
   try {
     const fields = await readForm(request);
     if (!fields) return send(response, 413, officerPanel({ error: 'ফর্মের তথ্য অনেক বড়।' }));
+    if(fields.has('permission_scope')) {
+      const scope=fields.get('permission_scope'), kind=fields.get('permission_kind'), target=fields.get('target');
+      const allowed=fields.get('allowed');
+      const staffColumns={desktop:'allow_desktop_collection',mobile:'allow_mobile_collection',photo:'allow_photo_sync',
+        edit:'can_edit_members',collection:'can_collect_members',register:'can_register_members',assign:'can_manage_assignments',delete:'can_delete_members'};
+      const officeColumns={shared_pc:'shared_pc_mode',photo_sync:'mobile_photo_sync'};
+      const actor='WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+        " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE) ';
+      let update='';
+      if(scope==='staff' && validRecordId(target) && Object.hasOwn(staffColumns,kind) && ['0','1'].includes(allowed)) {
+        const managerOnly=['collection','register','assign','delete'].includes(kind);
+        update='UPDATE vidyanidhi.staff_accounts s SET '+staffColumns[kind]+'='+(allowed==='1')+
+          ' FROM actor WHERE s.society_id=actor.society_id AND s.id='+target+
+          (managerOnly?" AND s.role='manager'":" AND s.role IN ('manager','credit_officer')")+' RETURNING s.id;';
+      } else if(scope==='office' && Object.hasOwn(officeColumns,kind) && ['0','1'].includes(allowed)) {
+        update='UPDATE vidyanidhi.societies s SET '+officeColumns[kind]+'='+(allowed==='1')+' FROM actor WHERE s.id=actor.society_id RETURNING s.id;';
+      } else if(scope==='office' && kind==='loan_limit') {
+        const input=(fields.get('limit') || '').trim();
+        const amount=input?normalizedAmount(input):'NULL';
+        if(amount)update='UPDATE vidyanidhi.societies s SET loan_application_limit='+amount+' FROM actor WHERE s.id=actor.society_id RETURNING s.id;';
+      }
+      if(!update)return send(response,400,officerPanel({error:'সঠিক অনুমতি বা ঋণের সীমা দিন।'}));
+      const saved=await query(actor+update);
+      if(!saved)return send(response,403,officerPanel({error:'সেটিংস সংরক্ষণ করা যায়নি।'}));
+      return redirect(response,officerPermissionsPath+(scope==='staff'?'?edit='+target+'#permission-editor':''));
+    }
     if (fields.has('assignment_manager') || fields.has('scope_officer')) {
       const settingPermission = fields.has('assignment_manager');
       const target = fields.get(settingPermission ? 'assignment_manager' : 'scope_officer');
@@ -1631,7 +1783,7 @@ async function adminOfficers(request, response) {
         target + ' AND staff.role=' + sqlText(settingPermission ? 'manager' : 'credit_officer') + managerCheck + ' RETURNING staff.id;'
       );
       if (!saved) return send(response, 403, officerPanel({error:'বরাদ্দের সেটিংস সংরক্ষণ করা যায়নি।'}));
-      return redirect(response, '/admin/officers');
+      return redirect(response, officerPermissionsPath+'?edit='+target+'#permission-editor');
     }
     if(fields.has('member_permission_staff')){
       const id=fields.get('member_permission_staff'), kind=fields.get('member_permission'), allowed=fields.get('member_permission_allowed');
@@ -2015,6 +2167,7 @@ async function memberProfile(request,response,url) {
   }
   if (request.method === 'POST') {
     if (!(access.canEdit || access.canRegister) || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
+    if(url.searchParams.has('transfer')&&!access.photoSync)return send(response,403,render('<p>QR ছবি সিঙ্কের অনুমতি নেই।</p>'));
     const {photo,type,status}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'member',id)??{status:409}):await readProfilePhoto(request);
     if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     const result = await query("UPDATE vidyanidhi.members SET photo_type='" + type + "',photo_bytes=decode('" +
@@ -2081,7 +2234,7 @@ async function memberProfile(request,response,url) {
   const form = canEdit ? '<details class="profile-panel"><summary>' + (member.photo ? 'ছবি বদলান' : 'ছবি যোগ করুন') +
     '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
-    '<button type="submit">ছবি সংরক্ষণ করুন</button></form>'+photoQrButton('member',id)+'</details>' : '';
+    '<button type="submit">ছবি সংরক্ষণ করুন</button></form>'+(access.photoSync?photoQrButton('member',id):'')+'</details>' : '';
   const identity = access.role==='credit_officer' && !canEdit?'':'<section class="profile-panel"><h3>নিবন্ধনের তথ্য</h3><dl>'+
     '<dt>জন্মতারিখ</dt><dd>'+memberDate(member.birth_on)+'</dd><dt>যোগদানের তারিখ</dt><dd>'+memberDate(member.joined_on)+'</dd>'+
     '<dt>বর্তমান ঠিকানা</dt><dd>'+escapeHtml(member.current_address??'তথ্য বাকি')+'</dd>'+
@@ -2126,7 +2279,7 @@ async function memberProfile(request,response,url) {
     ['ঋণ চক্র ইতিহাস',loanCount?loanOrdinal(loanCount)+' ঋণ':'চক্র নেই',completed[0]?loanOrdinal(completed[0].cycle_no)+' ঋণ পরিশোধিত':''],
   ];
   const profileLinks = [];
-  if (access.canCollect && member.own_assignment && member.status==='active') profileLinks.push(['/members/collection?id='+id,'＋ কিস্তি ও সঞ্চয় জমা','profile-primary']);
+  if (canCollectFrom(request,access) && member.own_assignment && member.status==='active') profileLinks.push(['/members/collection?id='+id,'＋ কিস্তি ও সঞ্চয় জমা','profile-primary']);
   if (member.status==='active' && (access.role==='admin' || member.own_assignment)) profileLinks.push(['/loans/new?id='+id,'নতুন ঋণ আবেদন ('+nextLoan+')']);
   profileLinks.push([path+'&amp;view=id-card','▣ আইডি কার্ড প্রিন্ট করুন']);
   if (canEdit) profileLinks.push([path+'&amp;tab=documents#documents','✎ প্রোফাইল এডিট']);
@@ -2256,13 +2409,14 @@ async function memberNid(request,response,url) {
   if (session.temporary || access.temporary) return redirect(response,'/password/change');
   if (!access.canRegister) return send(response,403,render('<p>সদস্য নিবন্ধনের অনুমতি প্রয়োজন।</p>'));
   const form='<form method="post" enctype="multipart/form-data" action="/members/nid"><label>NID-এর সামনের ছবি · JPG বা PNG<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি থেকে তথ্য পড়ুন</button></form>'+
-    photoQrButton('nid','')+'<p><a href="/members?register=1">হাতে তথ্য লিখুন</a></p>';
+    (access.photoSync?photoQrButton('nid',''):'')+'<p><a href="/members?register=1">হাতে তথ্য লিখুন</a></p>';
   const page=(status,message='')=>send(response,status,renderWorkspace('NID ছবি দিয়ে নিবন্ধন','members',access.role,message+form));
   if (request.method==='GET') return page(200);
   if (!sameOrigin(request)) return page(403,'<p role="alert">অনুমোদন যাচাই করা যায়নি।</p>');
   if (nidReads>=2) return page(429,'<p role="alert">এখন ছবি পড়া হচ্ছে। একটু পরে আবার চেষ্টা করুন।</p>');
   nidReads++;
   try {
+    if(url.searchParams.has('transfer')&&!access.photoSync)return page(403,'<p role="alert">QR ছবি সিঙ্কের অনুমতি নেই।</p>');
     const {photo,type,status,back,backType}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'nid','')??{status:409}):await readProfilePhoto(request,4000000);
     if (status===409) return page(409,'<p role="alert">ছবির লিংকের মেয়াদ শেষ বা ছবিটি ইতিমধ্যে ব্যবহার হয়েছে। নতুন QR খুলুন।</p>');
     if (status) return page(status,'<p role="alert">৪ মেগাবাইটের মধ্যে JPG বা PNG ছবি দিন।</p>');
@@ -2374,12 +2528,13 @@ function renderMemberDirectory(rows, access, options) {
     '</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
   const stats = stat('♧','এই তালিকায় মোট সদস্য',number.format(total)+' জন')+
     officers.map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(staffLabel(item)),number.format(item.member_count)+' জন সদস্য')).join('')+
-    stat('▣','মোবাইল QR সিঙ্ক',qrKey?'সক্রিয়':canRegister?'প্রস্তুত করুন':'অনুমতি নেই');
+    stat('▣','মোবাইল QR সিঙ্ক',qrKey?'সক্রিয়':canRegister&&access.photoSync?'প্রস্তুত করুন':'অনুমতি নেই');
   const qrLink = qrKey ? '/photo-transfer?key='+qrKey : '';
-  const qr = canRegister ? '<details class="directory-qr" open><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
+  const qr = canRegister && access.photoSync ? '<details class="directory-qr" open><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
     (qrKey?'<a href="'+qrLink+'"><img src="/photo-transfer/qr?key='+qrKey+'" alt="NID পাঠানোর QR"></a>':photoQrButton('nid',''))+
     '<span>ফোনে NID-এর দুই পাশ পাঠান। সদস্যের ছবি যোগ করতে তাঁর প্রোফাইল খুলুন।</span></div></details>' : '';
-  const action = canRegister ? (qrLink?'<a class="directory-primary" href="'+qrLink+'">▦ নতুন সদস্য (QR স্ক্যান করুন)</a>':photoQrButton('nid','')) : '';
+  const action = canRegister ? (qrLink?'<a class="directory-primary" href="'+qrLink+'">▦ নতুন সদস্য (QR স্ক্যান করুন)</a>':
+    '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>') : '';
   const statusFilters = [['','সকল'],['regular','নিয়মিত'],['overdue','বকেয়া'],['no_loan','ঋণহীন']];
   const tabs = statusFilters.map(([value,label]) => '<a href="'+href({loan:value})+'"'+((filters.loan||'')===value?' aria-current="true"':'')+'>'+label+'</a>').join('');
   const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">সকল কর্মকর্তা</option>'+
@@ -2511,9 +2666,9 @@ async function members(request, response, url) {
     const params=new URLSearchParams(Object.entries(filters).filter(([,value])=>value));
     return redirect(response,'/members'+(params.size?'?'+params:''));
   }
-  return send(response,200,renderMemberDirectory(rows,access,{
+  return send(response,200,renderMemberDirectory(rows,{...access,canCollect:canCollectFrom(request,access)},{
     page,filters,officers:officerOptions,operator,accountId:String(session.accountId),
-    qrKey:access.canRegister?startPhotoTransfer(session,'nid','',true):'',
+    qrKey:access.canRegister&&access.photoSync?startPhotoTransfer(session,'nid','',true):'',
   }));
 }
 
@@ -2678,7 +2833,7 @@ async function memberCollection(request, response, url) {
   const access = await officerAccess(session);
   if (!access) return redirect(response, '/login');
   if (session.temporary || access.temporary) return redirect(response, '/password/change');
-  if (!access.canCollect) return send(response, 403, render('<p>নিজের বরাদ্দকৃত সদস্যের আদায় নিতে অনুমতি প্রয়োজন।</p>'));
+  if (!canCollectFrom(request,access)) return send(response,403,render('<p>এই মাধ্যম থেকে আদায় নেওয়ার অনুমতি প্রয়োজন।</p>'));
 
   const memberId = url.searchParams.get('id');
   if (!validRecordId(memberId)) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
@@ -2997,7 +3152,7 @@ async function collectionDesk(request,response,url) {
     const saved=await query('SELECT c.id::text FROM vidyanidhi.member_collections c JOIN vidyanidhi.member_assignments a ON (a.society_id,a.id)=(c.society_id,c.assignment_id) JOIN vidyanidhi.staff_accounts actor ON actor.society_id=c.society_id AND actor.id='+session.accountId+' WHERE actor.enabled AND NOT actor.password_change_required AND c.id='+receipt+' AND c.society_id='+singleSociety+' AND (actor.role IN (\'admin\',\'manager\') OR a.officer_id=actor.id)');
     if(saved) notice='আদায় সংরক্ষিত। <a href="/print/receipt?id='+escapeHtml(receipt)+'">রসিদ দেখুন</a>';
   }
-  return send(response,200,collectionDeskPage(date,report,access,String(session.accountId),{today,officer,term,device:collectionDevice(request),notice}));
+  return send(response,200,collectionDeskPage(date,report,{...access,canCollect:canCollectFrom(request,access)},String(session.accountId),{today,officer,term,device:collectionDevice(request),notice}));
 }
 
 async function quickCollection(request,response) {
@@ -3006,7 +3161,7 @@ async function quickCollection(request,response) {
   const access=await officerAccess(session);
   if(!access)return redirect(response,'/login');
   if(session.temporary||access.temporary)return redirect(response,'/password/change');
-  if(!access.canCollect||request.method!=='POST'||!isFormPost(request))return send(response,403,render('<p>আদায়ের অনুমতি যাচাই করা যায়নি।</p>'));
+  if(!canCollectFrom(request,access)||request.method!=='POST'||!isFormPost(request))return send(response,403,render('<p>এই মাধ্যম থেকে আদায়ের অনুমতি যাচাই করা যায়নি।</p>'));
   const fields=await readForm(request);
   if(!fields)return send(response,413,render('<p>ফর্মের তথ্য অনেক বড়।</p>'));
   const memberId=fields.get('member_id');
@@ -4537,7 +4692,8 @@ async function loanRoutes(request, response, url) {
     const page = (status, message = '', key = randomUUID(), values = {}) => send(response, status,
       renderWorkspace('নতুন ঋণ আবেদন', 'loans', access.role,
         '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
-        loanNotice(message) + '<form method="post" action="/loans/new?id=' + id + '">' +
+        loanNotice(message) + (access.loanLimit?'<p>নতুন আবেদনের সর্বোচ্চ সীমা ৳'+profileCurrency.format(Number(access.loanLimit))+'</p>':'')+
+        '<form method="post" action="/loans/new?id=' + id + '">' +
         '<input type="hidden" name="request_id" value="' + escapeHtml(key) + '">' +
         '<label for="loan-amount">আবেদনের পরিমাণ (৳)</label><input id="loan-amount" name="amount" inputmode="decimal" maxlength="15" value="' +
         escapeHtml(values.amount ?? '') + '" required><label for="loan-purpose">ঋণের উদ্দেশ্য</label>' +
@@ -4564,6 +4720,7 @@ async function loanRoutes(request, response, url) {
       if (error.databaseCode === '42501') return page(403, 'এই সদস্যের জন্য আবেদন দেওয়ার অনুমতি নেই।');
       if (error.databaseCode === '23505') return page(409, 'এই ফর্ম থেকে আগে আবেদন জমা হয়েছে। নতুন আবেদন হলে আবার জমা দিন।', randomUUID(), values);
       if (error.databaseCode === '22023') return page(400, 'সদস্য ও আবেদনের তথ্য আবার যাচাই করুন।', key, values);
+      if (error.databaseCode === '23514') return page(409, 'আবেদনের অঙ্ক বা বর্তমান ঋণসীমা যাচাই করুন।', key, values);
       throw error;
     }
   }
@@ -5098,6 +5255,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     const logout = /^\/logout(?:\?next_role=(manager|credit_officer))?$/.exec(request.url);
     if (request.method === 'POST' && logout && sameOrigin(request)) {
       const session = activeSession(request);
+      if(logout[1]&&session&&!(await officerAccess(session))?.sharedPc)return redirect(response,'/office');
       if (session) {
         for (const [key,transfer] of photoTransfers) {
           if (transfer.session === session) photoTransfers.delete(key);
@@ -5107,10 +5265,10 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
       return redirect(response, '/login'+(logout[1]?'?role='+logout[1]:''));
     }
-    if (request.url === '/admin/officers' && ['GET', 'POST'].includes(request.method)) {
-      return await adminOfficers(request, response);
-    }
     const url = new URL(request.url, 'http://localhost');
+    if ([officerPermissionsPath,'/admin/officers'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
+      return await adminOfficers(request,response,url);
+    }
     if ((url.pathname === '/members/profile' && ['GET','POST'].includes(request.method)) ||
         (['/members/photo','/members/nid-image'].includes(url.pathname) && request.method === 'GET') ||
         (['/members/contact','/members/identity','/members/status','/members/basic','/members/delete'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
@@ -5179,8 +5337,8 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (access.role==='admin' && url.searchParams.get('view')!=='desk') return redirect(response,adminDashboardPath);
       const date = localReportDate.format(new Date());
       const summary=await officeSummary(session,date);
-      const qrKey=access.canRegister ? startPhotoTransfer(session,'nid','',true) : '';
-      return send(response, 200, officeDashboard(access.role,date,summary,session.accountId,qrKey));
+      const qrKey=access.canRegister && access.photoSync ? startPhotoTransfer(session,'nid','',true) : '';
+      return send(response,200,officeDashboard(access.role,date,summary,session.accountId,qrKey,access.sharedPc));
     }
     return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
   } catch {
