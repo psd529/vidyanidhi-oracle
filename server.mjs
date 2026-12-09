@@ -688,14 +688,19 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .permissions-page .desk-identity small,.permissions-page .permission-note,.permissions-page .workspace-date { color:#afc9cf; }
     .permissions-page .admin-header-date { display:flex; justify-content:space-between; gap:.65rem; align-items:center; }
     .permissions-page .admin-header-date small { font-size:.86rem; padding:.25rem .5rem; border:1px solid #37616a; border-radius:.4rem; }
+    .directory-page.permissions-page .session .desk-identity,.directory-page.permissions-page .session button { color:#f1fbff; }
+    .directory-page.permissions-page .session .desk-identity small { color:#afc9cf; }
     .permissions-page .directory-heading { margin-bottom:.35rem; }
     .permissions-page .desktop-navigation a[aria-current=page] { background:#17615d; }
     .permissions-page .directory-frame,.permissions-settings,.permissions-editor { background:#102e38; border:1px solid #29605f; border-radius:.55rem; color:#f1fbff; }
-    .permissions-page .directory-table th { background:#184846; color:#f1fbff; }
-    .permissions-page .directory-table :is(th,td) { border-color:#29605f; }
-    .permissions-page .directory-table td { vertical-align:middle; }
+    .directory-page.permissions-page .directory-table-wrap,.directory-page.permissions-page .directory-table { background:#102e38; }
+    .directory-page.permissions-page .directory-table th { background:#184846; color:#f1fbff; }
+    .directory-page.permissions-page .directory-table :is(th,td) { border-color:#29605f; }
+    .directory-page.permissions-page .directory-table td { vertical-align:middle; background:#102e38; color:#f1fbff; }
     .permissions-page .directory-table a,.permissions-page .permission-action { color:#f1fbff; }
-    .permissions-page .directory-table small { color:#b6ced6; }
+    .directory-page.permissions-page .directory-table small { color:#b6ced6; }
+    .permissions-page .directory-heading .directory-primary { flex:none; }
+    @media(max-width:900px) { .permissions-page .directory-heading .directory-primary { flex:initial; } }
     .permission-switches { display:grid; gap:.24rem; }
     .permission-switches form,.permissions-settings form,.permissions-editor form { margin:0; }
     .permission-switch,.permission-form-button { display:inline-flex; align-items:center; gap:.42rem; }
