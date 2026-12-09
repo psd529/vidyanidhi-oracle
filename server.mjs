@@ -646,6 +646,44 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .directory-page .desktop-navigation::before { content:none; }
     .directory-page .desktop-navigation a { display:flex; align-items:center; gap:.65rem; padding:.52rem .65rem; line-height:1.3; min-height:3.15rem; box-shadow:none; }
     .directory-page .desktop-navigation a[aria-current=page] { background:#ffffff23; box-shadow:inset 3px 0 #22b58b; }
+    .admin-master { --admin-border:#cbd6df; }
+    .admin-master .topbar { grid-template-columns:var(--directory-side) minmax(9rem,1fr) auto; }
+    .admin-master .desktop-navigation,.admin-master .brand { background:linear-gradient(160deg,#103e50,#0d3846); }
+    .admin-master .desktop-navigation a[aria-current=page] { background:#008565; box-shadow:none; }
+    .admin-master .desktop-navigation a { min-height:2.55rem; margin-bottom:.22rem; }
+    .admin-header-date { color:#182e3d; white-space:nowrap; }
+    .admin-master .session > a:first-child { color:#234858; text-decoration:none; font-size:1.3rem; }
+    .admin-kpis,.admin-columns { display:grid; gap:clamp(.6rem,1.2vw,1.1rem); }
+    .admin-kpis { grid-template-columns:repeat(5,minmax(0,1fr)); margin:1rem 0; }
+    .admin-columns { grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch; }
+    .admin-card { min-width:0; padding:clamp(.7rem,1.25vw,1.1rem); background:#fff; border:1px solid var(--admin-border); border-radius:.62rem; box-shadow:0 2px 5px #17394e15; }
+    .admin-kpis .admin-card { min-height:8.75rem; line-height:1.38; padding:.85rem; }
+    .admin-kpis dt { font-weight:700; font-size:.92rem; }
+    .admin-card dt a { color:inherit; text-decoration:none; }
+    .admin-kpis dd { margin:.2rem 0 0; font-size:clamp(1.1rem,1.65vw,1.52rem); font-weight:800; }
+    .admin-kpis .admin-balance { font-size:.95rem; }
+    .admin-card small { display:block; color:#49616f; font-weight:400; }
+    .admin-card h2 { margin:0 0 .45rem; font-size:1.13rem; line-height:1.35; }
+    .admin-card h2 small { font-size:.86em; color:inherit; }
+    .admin-icon { display:inline-grid; place-items:center; flex:0 0 2rem; width:2rem; height:2rem; border-radius:50%; color:white; background:#087eb1; font-size:1.15rem; }
+    .admin-kpis .admin-icon { margin-bottom:.48rem; }
+    .admin-icon.green { background:#088561; }.admin-icon.red { background:#c94343; }.admin-icon.gold { background:#9c671b; }
+    .admin-stack { display:grid; gap:1rem; align-content:start; min-width:0; }
+    .admin-list { list-style:none; padding:0; margin:0; }
+    .admin-list li { display:flex; align-items:center; gap:.6rem; padding:.62rem 0; margin:0; border-bottom:1px solid #e1e7eb; }
+    .admin-list li:last-child { border:0; }
+    .admin-list a { flex:1; min-width:0; text-decoration:none; color:inherit; }
+    .admin-list a:hover { text-decoration:underline; }
+    .admin-list b { margin-inline-start:auto; white-space:nowrap; }
+    .admin-list .desk-avatar { flex:none; }
+    .admin-list img.desk-avatar { object-fit:cover; }
+    .admin-quick { display:grid; gap:.55rem; }
+    .admin-quick a { display:block; padding:.55rem .65rem; border-radius:.42rem; background:#103e4d; color:#fff; text-decoration:none; font-weight:700; }
+    .admin-quick a:first-child { background:#008565; }
+    .admin-quick a:hover { filter:brightness(1.12); }
+    .admin-settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.8rem; }
+    @media (max-width:960px) { .admin-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }.admin-columns { grid-template-columns:repeat(2,minmax(0,1fr)); }.admin-stack { grid-column:1/-1; } }
+    @media (max-width:620px) { .admin-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }.admin-columns { grid-template-columns:1fr; }.admin-master .topbar { flex-wrap:wrap; } }
     .directory-page .nav-caption small { display:block; color:#c6dce7; font-weight:400; }
     .directory-top-search { margin:0; }
     .directory-page .session { justify-content:flex-end; }
@@ -849,12 +887,12 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     }
   </style>
 </head>
-<body${dashboard ? ' class="office-dashboard"' : directory ? ' class="directory-page"' : ''}>
+<body${dashboard ? ' class="office-dashboard"' : directory ? ' class="directory-page'+(directory.admin?' admin-master':'')+'"' : ''}>
   <a class="skip" href="#main-content">মূল অংশে যান</a>
   <header class="topbar">
     <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44">${directory ? '<span><span class="directory-brand-line">বিদ্যানিধি সঞ্চয় ও ঋণদান</span><span class="directory-brand-line">সমবায় সমিতি লিমিটেড</span></span>' : '<span><small class="screen-motto">'+motto+'</small>'+societyName+'</span>'}</a>
-    ${directory ? '<form class="directory-top-search" method="get" action="/office/search"><input name="q" type="search" maxlength="100" aria-label="সদস্য ও রসিদ অনুসন্ধান" placeholder="সদস্য ও রসিদ অনুসন্ধান"></form>' : ''}
-    <div class="session"><time class="workspace-date">${headerDate}</time>${deskSession || '<span>'+officeRoles[role]+'</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
+    ${directory?.admin ? '<time class="admin-header-date">▣ '+headerDate+'</time>' : directory ? '<form class="directory-top-search" method="get" action="/office/search"><input name="q" type="search" maxlength="100" aria-label="সদস্য ও রসিদ অনুসন্ধান" placeholder="সদস্য ও রসিদ অনুসন্ধান"></form>' : ''}
+    <div class="session">${directory?.admin ? '' : '<time class="workspace-date">'+headerDate+'</time>'}${deskSession || '<span>'+officeRoles[role]+'</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
   </header>
   ${printable ? printWatermark : ''}
   <div class="workspace">
@@ -865,6 +903,127 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   ${printable ? '<script>' + printAction + '</script>' : ''}
 </body>
 </html>`;
+}
+
+const adminDashboardPath = '/office/admin-dashboard';
+
+async function adminDashboardData(session,date) {
+  const day=sqlText(date)+'::date';
+  return JSON.parse(await query([
+    'WITH actor AS (SELECT id,society_id,display_name,photo_bytes IS NOT NULL AS has_photo FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+      " AND enabled AND NOT password_change_required AND role='admin' AND society_id="+singleSociety+'),',
+    'staff AS (SELECT s.id,s.role,s.display_name,s.photo_bytes IS NOT NULL AS has_photo FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.enabled),',
+    'member_totals AS (SELECT count(*) AS total,count(*) FILTER(WHERE m.status=\'active\') AS active FROM actor JOIN vidyanidhi.members m USING(society_id)),',
+    'assignments AS (SELECT ma.officer_id,count(*) AS members FROM actor JOIN vidyanidhi.member_assignments ma USING(society_id) JOIN vidyanidhi.members m ON (m.society_id,m.id)=(ma.society_id,ma.member_id)',
+    "WHERE ma.released_at IS NULL AND m.status='active' GROUP BY ma.officer_id),",
+    'daily AS (SELECT ma.officer_id,ma.member_id,c.amount_bdt,c.entry_source,NOT EXISTS(SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL) AS pending',
+    'FROM actor JOIN vidyanidhi.member_collections c USING(society_id) JOIN vidyanidhi.member_assignments ma ON (ma.society_id,ma.id)=(c.society_id,c.assignment_id)',
+    "WHERE c.recorded_at>=("+day+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND c.recorded_at<(("+day+"+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),",
+    'by_officer AS (SELECT officer_id,sum(amount_bdt) AS total,count(*) FILTER(WHERE pending) AS pending FROM daily GROUP BY officer_id),',
+    "officers AS (SELECT s.id::text AS id,s.role,s.display_name,s.has_photo,coalesce(a.members,0) AS members,coalesce(d.total,0) AS total,coalesce(d.pending,0) AS pending",
+    "FROM staff s LEFT JOIN assignments a ON a.officer_id=s.id LEFT JOIN by_officer d ON d.officer_id=s.id WHERE s.role IN ('manager','credit_officer')),",
+    'balances AS (SELECT l.account_code,sum(CASE WHEN l.side=\'debit\' THEN l.amount_bdt ELSE -l.amount_bdt END) AS amount',
+    'FROM actor JOIN vidyanidhi.journal_entries j USING(society_id) JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id)',
+    "WHERE j.posted_at IS NOT NULL AND j.entry_day<="+day+" AND l.account_code IN ('cash_on_hand','bank_balance') GROUP BY l.account_code),",
+    'loan_balances AS (SELECT coalesce(sum(greatest(due.expected-paid.total,0)),0) AS overdue,coalesce(sum(greatest(due.full_schedule-paid.total,0)),0) AS outstanding',
+    'FROM actor JOIN vidyanidhi.disbursed_loans d USING(society_id)',
+    'CROSS JOIN LATERAL (SELECT coalesce(sum(i.principal_bdt+i.profit_bdt) FILTER(WHERE i.due_on<'+day+'),0) AS expected,',
+    'coalesce(sum(i.principal_bdt+i.profit_bdt),0) AS full_schedule FROM vidyanidhi.loan_installments i WHERE (i.society_id,i.application_id)=(d.society_id,d.application_id)) due',
+    "CROSS JOIN LATERAL (SELECT coalesce(sum(p.amount_bdt),0) AS total FROM vidyanidhi.loan_receipt_postings p WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='repayment') paid WHERE d.settled_at IS NULL)",
+    "SELECT json_build_object('display_name',actor.display_name,'has_photo',actor.has_photo,",
+    "'staff',(SELECT count(*) FROM staff),'managers',(SELECT count(*) FROM staff WHERE role='manager'),'credit_officers',(SELECT count(*) FROM staff WHERE role='credit_officer'),",
+    "'members',(SELECT total FROM member_totals),'active_members',(SELECT active FROM member_totals),",
+    "'total',(SELECT coalesce(sum(amount_bdt),0) FROM daily),'members_collected',(SELECT count(DISTINCT member_id) FROM daily),",
+    "'mobile',(SELECT coalesce(sum(amount_bdt),0) FROM daily WHERE entry_source='mobile'),'desktop',(SELECT coalesce(sum(amount_bdt),0) FROM daily WHERE entry_source='desktop'),",
+    "'unknown',(SELECT coalesce(sum(amount_bdt),0) FROM daily WHERE entry_source IS NULL),",
+    "'cash',(SELECT amount FROM balances WHERE account_code='cash_on_hand'),'bank',(SELECT amount FROM balances WHERE account_code='bank_balance'),",
+    "'overdue',(SELECT overdue FROM loan_balances),'outstanding',(SELECT outstanding FROM loan_balances),",
+    "'officers',(SELECT coalesce(json_agg(o ORDER BY o.total DESC,o.role,o.id),'[]'::json) FROM officers o),",
+    "'loan_pending',(SELECT count(*) FROM vidyanidhi.loan_applications l WHERE l.society_id=actor.society_id AND l.decision IS NULL),",
+    "'second_pending',(SELECT count(*) FROM vidyanidhi.loan_applications l WHERE l.society_id=actor.society_id AND l.decision='approved' AND l.legacy_reference IS NULL",
+    'AND vidyanidhi.requires_second_loan_approval(l.requested_bdt) AND NOT EXISTS(SELECT 1 FROM vidyanidhi.loan_second_approvals s WHERE (s.society_id,s.application_id)=(l.society_id,l.id))),',
+    "'member_changes',(SELECT count(*) FROM vidyanidhi.audit_events e WHERE e.society_id=actor.society_id AND e.event_type IN ('member_status_changed','member_deleted')",
+    "AND e.event_at>=("+day+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND e.event_at<(("+day+"+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),",
+    "'closed',EXISTS(SELECT 1 FROM vidyanidhi.cash_closings c WHERE c.society_id=actor.society_id AND c.business_day="+day+")) FROM actor;"
+  ].join(' ')) || 'null');
+}
+
+function adminMasterPage(date, data, accountId, settings) {
+  const target=adminDashboardPath+(settings?'?view=settings':'');
+  const navItems=[
+    ['▦','অ্যাডমিন ড্যাশবোর্ড',adminDashboardPath,!settings],
+    ['♙','অফিসার ও পারমিশন','/admin/officers'],
+    ['♧','সদস্য ব্যবস্থাপনা','/members'],
+    ['৳','ঋণ অনুমোদন ও চক্র','/loans'],
+    ['▣','দৈনিক আদায় ও অডিট','/reports/daily'],
+    ['▤','ক্যাশ ও ব্যাংক লেজার','/reports/cashbook'],
+    ['⚙','সেটিংস ও কনফিগারেশন',adminDashboardPath+'?view=settings',settings],
+  ];
+  const nav=navItems.map(([icon,label,href,current])=>'<a href="'+href+'"'+(current?' aria-current="page"':'')+
+    '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span>'+label+'</a>').join('');
+  const avatar=(id,hasPhoto,name)=>hasPhoto?'<img class="desk-avatar" src="/admin/officer/photo?id='+escapeHtml(id)+'" alt="">':
+    '<span class="desk-avatar" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(name)[Symbol.iterator]().next().value?.segment || '●')+'</span>';
+  const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:1});
+  const currency=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const taka=amount=>amount==null?'তথ্য নেই':'৳'+currency.format(Number(amount));
+  const percent=(amount,total)=>Number(total)>0?number.format(Number(amount)/Number(total)*100)+'%':'—';
+  const icon=(glyph,style='')=>'<span class="admin-icon '+style+'" aria-hidden="true">'+glyph+'</span>';
+  const cashbook='/reports/cashbook?day='+date;
+  const pending=[
+    ['৳','gold','নতুন ঋণ পর্যালোচনা',number.format(data.loan_pending)+'টি','/loans?pending=1'],
+    ['✓','green','অ্যাডমিনের দ্বিতীয় ঋণ অনুমোদন',number.format(data.second_pending)+'টি','/loans/second'],
+    ['♙','red','আজ সদস্য বাতিল / অবস্থা পরিবর্তন',number.format(data.member_changes)+'টি','/reports/audit?kind=member'],
+    ['▤','gold','আজকের ক্যাশ সমাপনী',data.closed?'বন্ধ':'বাকি',cashbook+'#daily-cash-closing'],
+  ];
+  const cards=[
+    ['♙','','মোট অফিসার ও স্টাফ',number.format(data.staff)+' জন',number.format(data.credit_officers)+' জন CO, '+number.format(data.managers)+' জন ম্যানেজার','/admin/officers'],
+    ['♧','','মোট সদস্য (সকল অফিসার)',number.format(data.members)+' জন',number.format(data.active_members)+' জন সক্রিয়','/members'],
+    ['↗','green','আজকের মোট আদায়',taka(data.total),number.format(data.members_collected)+' জন সদস্য','/reports/daily'],
+    ['%','red','মোট বকেয়া (Overdue)',taka(data.overdue),Number(data.outstanding)>0?percent(data.overdue,data.outstanding)+' · অবশিষ্ট ঋণের অংশ':'অবশিষ্ট ঋণ নেই','/reports/loan-arrears'],
+    ['▤','green','হাতে নগদ ও ব্যাংক ব্যালেন্স','নগদ: '+taka(data.cash)+'<br>ব্যাংক: '+taka(data.bank),'',cashbook],
+  ];
+  const kpis='<dl class="admin-kpis">'+cards.map(([glyph,style,label,value,note,href],i)=>'<div class="admin-card">'+icon(glyph,style)+
+    '<dt><a href="'+href+'">'+label+'</a></dt><dd'+(i===4?' class="admin-balance"':'')+'>'+value+'</dd>'+(note?'<small>'+note+'</small>':'')+'</div>').join('')+'</dl>';
+  const performance=data.officers.map(row=>{
+    const name=staffLabel(row,row.role==='credit_officer'?'CO':'ম্যানেজার');
+    const label=row.display_name?(row.role==='credit_officer'?'CO ':'ম্যানেজার ')+name:name;
+    return '<li>'+avatar(row.id,row.has_photo,name)+'<a href="/admin/officer?id='+escapeHtml(row.id)+'"><strong>'+escapeHtml(label)+'</strong>'+
+      '<small>'+number.format(row.members)+' জন সদস্য · আদায় '+taka(row.total)+' · পোস্ট বাকি '+number.format(row.pending)+'</small></a></li>';
+  }).join('');
+  const channels=[['▯','','মোবাইল ব্রাউজার আদায়',data.mobile],['▣','green','ডেস্কটপ এন্ট্রি',data.desktop],...(Number(data.unknown)>0?[['?','gold','মাধ্যম নথিভুক্ত নেই',data.unknown]]:[])];
+  const operatorName=data.display_name || 'অ্যাডমিন';
+  const deskSession='<a href="'+target+'" aria-label="ড্যাশবোর্ড রিফ্রেশ করুন">⟳</a>'+
+    '<details class="desk-header-pop"><summary aria-label="অপেক্ষমাণ কাজ">🔔</summary><div>'+pending.map(([, ,label,value,href])=>'<a href="'+href+'">'+label+' <b>'+value+'</b></a>').join('')+
+    '<form method="post" action="/logout"><button>লগ আউট</button></form></div></details>'+
+    '<a class="desk-identity" href="/admin/officer?id='+escapeHtml(accountId)+'">'+avatar(accountId,data.has_photo,operatorName)+
+    '<span><strong>'+escapeHtml(operatorName)+'</strong><small>অ্যাডমিন</small></span></a>';
+  const settingsLinks=[['অফিসার ও পারমিশন','/admin/officers'],['সমিতির ক্যালেন্ডার','/office/calendar'],['প্রারম্ভিক হিসাব','/reports/opening-balances'],['দৈনিক, মাসিক ও বার্ষিক সমাপনী','/reports/closing'],['অডিট লগ','/reports/audit'],['অফিস ডেস্ক','/office?view=desk']];
+  const panels='<div class="admin-columns"><section class="admin-card"><h2>অফিসারভিত্তিক আদায় ও সদস্য বিভাজন<small>(Officer Performance)</small></h2>'+
+    (performance?'<ul class="admin-list">'+performance+'</ul>':'<p>সক্রিয় ম্যানেজার বা ক্রেডিট অফিসার নেই।</p>')+'</section>'+
+    '<section class="admin-card"><h2>কালেকশন চ্যানেল মনিটরিং</h2><ul class="admin-list">'+channels.map(([glyph,style,label,amount])=>
+      '<li>'+icon(glyph,style)+'<span>'+label+'<small>'+taka(amount)+'</small></span><b>'+percent(amount,data.total)+'</b></li>').join('')+
+    '</ul><small>আজকের মোট আদায়ের টাকার ভাগ</small></section>'+
+    '<div class="admin-stack"><section class="admin-card"><h2>অ্যাডমিন পেন্ডিং অনুমোদন<small>(Pending Approvals)</small></h2><ul class="admin-list">'+
+    pending.map(([glyph,style,label,value,href])=>'<li>'+icon(glyph,style)+'<a href="'+href+'">'+label+'</a><b>'+value+'</b></li>').join('')+'</ul></section>'+
+    '<nav class="admin-card admin-quick" aria-label="অ্যাডমিনের দ্রুত কাজ"><a href="/admin/officers#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>'+
+    '<a href="'+cashbook+'#daily-cash-closing">'+(data.closed?'▣ আজকের সমাপনী দেখুন':'▣ আজকের কালেকশন লক করুন')+'</a>'+
+    '<a href="/reports/audit?download=csv">↓ অডিট রিপোর্ট ডাউনলোড</a></nav></div></div>';
+  return renderWorkspace(settings?'সেটিংস ও কনফিগারেশন':'অ্যাডমিন ড্যাশবোর্ড — সামগ্রিক মনিটরিং ও নিয়ন্ত্রণ (Admin Master Dashboard)',
+    'admin-dashboard','admin',settings?'<div class="admin-settings-grid">'+settingsLinks.map(([label,href])=>'<a class="admin-card" href="'+href+'">'+label+'</a>').join('')+'</div>':kpis+panels,
+    {directory:{nav,action:'',admin:true},deskSession});
+}
+
+async function adminMaster(request,response,url) {
+  const session=activeSession(request);
+  if(!session)return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if(!access)return redirect(response,'/login');
+  if(session.temporary || access.temporary)return redirect(response,'/password/change');
+  if(access.role!=='admin')return send(response,403,render('<p>অ্যাডমিন ড্যাশবোর্ড শুধু অ্যাডমিনের জন্য।</p><a href="/office">অফিস ডেস্কে ফিরুন</a>'));
+  const date=localReportDate.format(new Date());
+  const dashboard=await adminDashboardData(session,date);
+  if(!dashboard)return send(response,403,render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
+  return send(response,200,adminMasterPage(date,dashboard,session.accountId,url.searchParams.get('view')==='settings'));
 }
 
 function officeDashboard(role, date, summary, accountId, qrKey) {
@@ -1167,7 +1326,7 @@ async function officerAccess(session) {
 }
 
 function officerPanel({ error = '', created = '', password = '', accounts = [] } = {}) {
-  const form = '<form method="post" action="/admin/officers" autocomplete="off">' +
+  const form = '<form id="new-officer" method="post" action="/admin/officers" autocomplete="off">' +
     '<label for="office-email">অফিসারের ইমেইল</label><input id="office-email" name="email" type="email" maxlength="254" required>' +
     '<label for="role">ভূমিকা</label><select id="role" name="role" required><option value="">ভূমিকা বেছে নিন</option>' +
     '<option value="manager">ম্যানেজার</option><option value="credit_officer">ক্রেডিট অফিসার</option></select>' +
@@ -3129,16 +3288,16 @@ async function memberSavings(request, response, url) {
 
 function renderCashClosing(date, report, role) {
   if (report.counted !== null && report.counted !== undefined) {
-    return '<h2>দৈনিক সমাপনী</h2><p role="status">দিন বন্ধ হয়েছে। গোনা নগদ ৳' + escapeHtml(report.counted) + '।</p>';
+    return '<h2 id="daily-cash-closing">দৈনিক সমাপনী</h2><p role="status">দিন বন্ধ হয়েছে। গোনা নগদ ৳' + escapeHtml(report.counted) + '।</p>';
   }
   if (report.latest_closed && date <= report.latest_closed) {
-    return '<h2>দৈনিক সমাপনী</h2><p>তারিখটি বন্ধ হওয়া হিসাবের সময়সীমায় পড়েছে।</p>';
+    return '<h2 id="daily-cash-closing">দৈনিক সমাপনী</h2><p>তারিখটি বন্ধ হওয়া হিসাবের সময়সীমায় পড়েছে।</p>';
   }
   if (date > localReportDate.format(new Date())) return '';
   const waiting = Number(report.pending ?? 0);
-  return '<h2>দৈনিক সমাপনী</h2>' +
+  return '<h2 id="daily-cash-closing">দৈনিক সমাপনী</h2>' +
     (waiting ? '<p>পোস্ট বাকি রসিদ: <strong>' + escapeHtml(waiting) + '</strong>। আগে রসিদগুলো খাতায় পোস্ট করুন।</p>'
-      : role === 'manager' ? '<p>হাতে গোনা নগদ লিখে মিলিয়ে নিন। দিন বন্ধ হলে ওই তারিখ পর্যন্ত নতুন লেনদেন পোস্ট করা যাবে না।</p>' +
+      : ['admin','manager'].includes(role) ? '<p>হাতে গোনা নগদ লিখে মিলিয়ে নিন। দিন বন্ধ হলে ওই তারিখ পর্যন্ত নতুন লেনদেন পোস্ট করা যাবে না।</p>' +
         '<form method="post" action="/reports/cashbook?day=' + escapeHtml(date) + '">' +
         '<label for="counted-cash">হাতে গোনা নগদ (৳)</label><input id="counted-cash" name="counted" inputmode="decimal" maxlength="15" required>' +
         '<button type="submit">দিনের হিসাব বন্ধ করুন</button></form>'
@@ -3954,7 +4113,7 @@ async function cashbookReport(request, response, url) {
   let notice = '';
   let status = 200;
   if (request.method === 'POST') {
-    if (access.role !== 'manager' || !isFormPost(request)) return send(response, 403, render('<p>শুধু ম্যানেজার দিন বন্ধ করতে পারবেন।</p>'));
+    if (!isFormPost(request)) return send(response, 403, render('<p>দিন বন্ধ করার অনুমতি যাচাই করা যায়নি।</p>'));
     const values = await readForm(request);
     if (!values) return send(response, 413, render('<p>ফর্মের তথ্য অনেক বড়।</p>'));
     const counted = normalizedAmount(values.get('counted'), true);
@@ -4569,7 +4728,10 @@ async function auditLog(request, response, url) {
     return send(response, 403, render('<p>অডিট লগ দেখার অনুমতি নেই।</p>'));
   }
 
-  const before = url.searchParams.get('before');
+  const download=url.searchParams.get('download')==='csv';
+  if (download && access.role!=='admin') return send(response,403,render('<p>অডিট ডাউনলোড শুধু অ্যাডমিনের জন্য।</p>'));
+  const memberOnly=url.searchParams.get('kind')==='member';
+  const before = download?null:url.searchParams.get('before');
   if (before !== null && !validRecordId(before)) {
     return send(response, 400, renderWorkspace('অডিট লগ', 'audit', access.role, '<p role="alert">অডিট লগের পৃষ্ঠা পাওয়া যায়নি।</p><p><a href="/reports/audit">সাম্প্রতিক কার্যক্রম দেখুন</a></p>'));
   }
@@ -4580,9 +4742,22 @@ async function auditLog(request, response, url) {
     'FROM vidyanidhi.audit_events e JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(e.society_id,e.actor_id)',
     'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=e.society_id AND actor.id=' + session.accountId,
     "WHERE actor.enabled AND NOT actor.password_change_required AND actor.role IN ('admin','manager') AND actor.society_id=" + singleSociety,
+    memberOnly?"AND e.event_type IN ('member_status_changed','member_deleted')":'',
+    download?"AND e.event_at>=(date_trunc('month',current_timestamp AT TIME ZONE 'Asia/Dhaka') AT TIME ZONE 'Asia/Dhaka')":'',
+    download?"AND e.event_at<((date_trunc('month',current_timestamp AT TIME ZONE 'Asia/Dhaka')+interval '1 month') AT TIME ZONE 'Asia/Dhaka')":'',
     before === null ? '' : 'AND e.id < ' + before,
-    'ORDER BY e.id DESC LIMIT 51) r;',
+    'ORDER BY e.id DESC'+(download?'':' LIMIT 51')+') r;',
   ].join('\n')));
+  if (download) {
+    const quote=value=>{
+      const raw=String(value ?? '');
+      const safe=/^\s*[=+\-@]|^[\t\r\n]/.test(raw)?"'"+raw:raw;
+      return '"'+safe.replaceAll('"','""')+'"';
+    };
+    const records=[['ঢাকা সময়','কার্যক্রম','কর্মকর্তা','রেকর্ড'],...rows.map(row=>[row.event_time,auditLabels[row.event_type] || row.event_type,row.username,row.target])];
+    return response.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="vidyanidhi-audit-'+localReportDate.format(new Date()).slice(0,7)+'.csv"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+      .end('\ufeff'+records.map(record=>record.map(quote).join(',')).join('\r\n')+'\r\n');
+  }
   const entries = rows.slice(0, 50);
   const list = entries.map(row => '<tr><td>' + escapeHtml(row.event_time) + '</td><th scope="row">' +
     escapeHtml(auditLabels[row.event_type]) + '</th><td><bdi>' + escapeHtml(row.username) + '</bdi></td><td>' +
@@ -4590,9 +4765,10 @@ async function auditLog(request, response, url) {
   const table = list ? '<div class="table-scroll"><table><thead><tr><th scope="col">ঢাকা সময়</th><th scope="col">কার্যক্রম</th>' +
     '<th scope="col">কর্মকর্তা</th><th scope="col">রেকর্ড</th></tr></thead><tbody>' + list + '</tbody></table></div>'
     : '<p>এই পৃষ্ঠায় কোনো কার্যক্রম নেই।</p>';
-  return send(response, 200, renderWorkspace('অডিট লগ', 'audit', access.role, table +
-    (before !== null ? '<p><a href="/reports/audit">সাম্প্রতিক কার্যক্রম</a></p>' : '') +
-    (rows.length > 50 ? '<p><a href="/reports/audit?before=' + escapeHtml(entries.at(-1).id) + '">আরও পুরোনো কার্যক্রম</a></p>' : '')));
+  return send(response, 200, renderWorkspace(memberOnly?'সদস্যের অবস্থা পরিবর্তন ও বাতিলের অডিট':'অডিট লগ', 'audit', access.role,
+    (access.role==='admin'?'<p><a href="/reports/audit?download=csv'+(memberOnly?'&amp;kind=member':'')+'">চলতি মাসের অডিট CSV</a></p>':'')+table +
+    (before !== null || memberOnly ? '<p><a href="/reports/audit">সকল সাম্প্রতিক কার্যক্রম</a></p>' : '') +
+    (rows.length > 50 ? '<p><a href="/reports/audit?before=' + escapeHtml(entries.at(-1).id) + (memberOnly?'&amp;kind=member':'')+'">আরও পুরোনো কার্যক্রম</a></p>' : '')));
 }
 
 
@@ -4993,12 +5169,14 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return await members(request, response, url);
     }
     if (url.pathname==='/office/search' && request.method==='GET') return await officeSearch(request,response,url);
-    if (request.method === 'GET' && request.url === '/office') {
+    if (request.method==='GET' && url.pathname===adminDashboardPath) return await adminMaster(request,response,url);
+    if (request.method === 'GET' && url.pathname === '/office') {
       const session = activeSession(request);
       if (!session) return redirect(response, '/login');
       const access = await officerAccess(session);
       if (!access) return redirect(response, '/login');
       if (session.temporary || access.temporary) return redirect(response, '/password/change');
+      if (access.role==='admin' && url.searchParams.get('view')!=='desk') return redirect(response,adminDashboardPath);
       const date = localReportDate.format(new Date());
       const summary=await officeSummary(session,date);
       const qrKey=access.canRegister ? startPhotoTransfer(session,'nid','',true) : '';
