@@ -11,6 +11,8 @@ const autoNidScript = "document.getElementById('auto-nid').submit();";
 const autoNidHash = createHash('sha256').update(autoNidScript).digest('base64');
 const phonePhotoScript = "const form=document.getElementById('phone-photo');\nform.elements.photo.addEventListener('change',()=>{if(form.elements.photo.files.length)form.requestSubmit();});\nform.addEventListener('submit',async event=>{\n  const input=form.elements.photo,file=input.files[0];\n  const maxBytes=Number(form.dataset.maxBytes);\n  if(!file || file.size<=maxBytes)return;\n  event.preventDefault();\n  if(file.size>20000000){document.getElementById('phone-error').textContent='ছবি ২০ মেগাবাইটের মধ্যে রাখুন।';return;}\n  const button=form.querySelector('button');\n  button.disabled=true;\n  let bitmap;\n  try{\n    bitmap=await createImageBitmap(file);\n    const ratio=Math.min(1,(maxBytes>500000?2000:900)/Math.max(bitmap.width,bitmap.height));\n    const canvas=document.createElement('canvas');\n    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));\n    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));\n    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);\n    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.75));\n    if(!blob || blob.size>maxBytes)throw Error('Image too large');\n    const files=new DataTransfer();\n    files.items.add(new File([blob],'portrait.jpg',{type:'image/jpeg'}));\n    input.files=files.files;\n    form.submit();\n  }catch{\n    document.getElementById('phone-error').textContent='ছবির আকার কমানো যায়নি। ছোট ছবি বেছে আবার চেষ্টা করুন।';\n  }finally{bitmap?.close();button.disabled=false;}\n});";
 const phonePhotoHash = createHash('sha256').update(phonePhotoScript).digest('base64');
+const qrPollScript = "(function(){\n  const root = document.getElementById('qr-sync-box');\n  if (!root) return;\n  const key = root.dataset.key;\n  const isNid = root.dataset.nid === '1';\n  setInterval(async () => {\n    try {\n      const r = await fetch('/photo-transfer/status?key=' + encodeURIComponent(key), {cache:'no-store'});\n      if (!r.ok) return;\n      const d = await r.json();\n      if (d.ready || (!isNid && d.hasFront)) {\n        location.reload();\n      } else if (isNid && d.hasFront && !root.dataset.frontShown) {\n        location.reload();\n      }\n    } catch {}\n  }, 2000);\n})();";
+const qrPollHash = '9ImA4j/ui9hnW+9m/t4HaJ8iH85wQjlHAnkyjFc3vC8=';
 const sessionAgeSeconds = 1800;
 const cookieName = '__Host-vidyanidhi';
 const cookieFlags = '; Path=/; HttpOnly; Secure; SameSite=Strict';
@@ -1093,14 +1095,15 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     ['বকেয়া কিস্তি', summary.arrears_count, '/reports/loan-arrears'],
   ];
   const taskLinks = tasks.map(([label,count,href]) => '<a href="'+href+'"><span>'+label+'</span><strong>'+money.format(Number(count))+'</strong></a>').join('');
+  const kpiIcon = (glyph, style='') => '<span class="admin-icon '+style+'" style="margin-bottom:.4rem" aria-hidden="true">'+glyph+'</span>';
   const metrics = officer ? [
-    ['সক্রিয় সদস্য',money.format(Number(summary.active_members)),'/members','আমার বরাদ্দ'],
-    ['আদায় হয়েছে',money.format(Number(summary.collected_members)),'/reports/daily','আজকের সদস্য'],
+    [kpiIcon('♧',''),'সক্রিয় সদস্য',money.format(Number(summary.active_members)),'/members','আমার বরাদ্দ'],
+    [kpiIcon('✓','green'),'আদায় হয়েছে',money.format(Number(summary.collected_members)),'/reports/daily','আজকের সদস্য'],
   ] : [
-    ['হাতে নগদের স্থিতি',taka(summary.cash),'/reports/cashbook','Cash in Hand'],
-    ['ব্যাংক হিসাবের স্থিতি',taka(summary.bank),'/reports/cashbook','Bank Balance'],
+    [kpiIcon('৳','green'),'হাতে নগদের স্থিতি',taka(summary.cash),'/reports/cashbook','Cash in Hand'],
+    [kpiIcon('▤',''),'ব্যাংক হিসাবের স্থিতি',taka(summary.bank),'/reports/cashbook','Bank Balance'],
   ];
-  metrics.push(['আজকের মোট আদায়',taka(summary.total),'/reports/daily',money.format(Number(summary.collected_members))+' জন সদস্যের আদায়']);
+  metrics.push([kpiIcon('↗','green'),'আজকের মোট আদায়',taka(summary.total),'/reports/daily',money.format(Number(summary.collected_members))+' জন সদস্যের আদায়']);
   const officers = summary.officers.map(row => '<li><span>'+escapeHtml(row.name)+'<small>'+officeRoles[row.role]+'</small></span><span><strong>'+taka(row.total)+'</strong><small>'+money.format(Number(row.members))+' জন</small></span></li>').join('');
   const recent = summary.recent.map(row => '<li><a href="/print/receipt?id='+escapeHtml(row.id)+'">'+escapeHtml(row.full_name)+'</a><span>ID: '+escapeHtml(row.member_number)+'</span><span>'+escapeHtml(row.officer)+'</span><strong>'+taka(row.amount)+'</strong><time>'+day.format(new Date(row.recorded_at))+'</time></li>').join('');
   const modes = ['manager','credit_officer'].map(target => {
@@ -1117,7 +1120,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     '<form method="post" action="/logout"><button>লগ আউট</button></form></div></details>'+profile;
   return renderWorkspace('দৈনিক কার্যক্রম — ড্যাশবোর্ড (Daily Operations)', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · অফিস ডেস্ক</p>' +
-    '<dl class="dashboard-kpis" aria-label="আজকের সমিতির সারাংশ">'+metrics.map(([label,value,href,note])=>'<div><dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'<div class="dashboard-officer-card"><dt>অফিসারভিত্তিক আদায়</dt><dd>'+(officers?'<ul class="desk-officers">'+officers+'</ul>':'আজ কোনো আদায় নেই।')+'</dd></div></dl>'+
+    '<dl class="dashboard-kpis" aria-label="আজকের সমিতির সারাংশ">'+metrics.map(([iconHtml,label,value,href,note])=>'<div>'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'<div class="dashboard-officer-card">'+kpiIcon('♙','gold')+'<dt>অফিসারভিত্তিক আদায়</dt><dd>'+(officers?'<ul class="desk-officers">'+officers+'</ul>':'আজ কোনো আদায় নেই।')+'</dd></div></dl>'+
     '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল কিউআর সিঙ্ক (QR Sync for Phone)</h2>'+qr+'</section>'+
     '<section class="desk-desktop-mode"><h2>১টি পিসি মাল্টি-অফিসার মোড</h2>'+
     (sharedPc?'<div class="desk-modes">'+modes+'</div><p>একসঙ্গে কাজ করতে প্রত্যেকে আলাদা ব্রাউজার প্রোফাইলে সাইন ইন করুন।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন।</p>')+'</section></div>'+
@@ -1207,7 +1210,7 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
   response.writeHead(status, {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "'",
+    'Content-Security-Policy': "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "'",
     'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
@@ -1375,7 +1378,7 @@ async function officerAccess(session) {
   const [role,changeRequired,registration,assignment,collection,editing,deletion,desktop,mobile,photo,sharedPc,loanLimit] = record.split('|');
   return role ? {role,canEdit:role==='admin'||editing==='t',canDelete:role==='admin'||(role==='manager'&&deletion==='t'),
     temporary:changeRequired==='t',canRegister:role==='admin'||(role==='manager'&&registration==='t'),
-    canAssign:role==='admin'||(role==='manager'&&assignment==='t'),canCollect:role==='credit_officer'||(role==='manager'&&collection==='t'),
+    canAssign:role==='admin'||(role==='manager'&&assignment==='t'),canCollect:role==='credit_officer'||(role==='manager'&&collection==='t')||(role==='admin'&&sharedPc==='t'),
     desktop:desktop==='t',mobile:mobile==='t',photoSync:photo==='t',sharedPc:sharedPc==='t',loanLimit:loanLimit || null} : null;
 }
 
@@ -1581,6 +1584,12 @@ async function photoTransfer(request,response,url) {
     } finally { transfer.uploading=false; }
   }
   if (transfer.session!==session) return send(response,403,render('<p>যে অফিস সেশন থেকে QR খুলেছেন, সেখানে ফিরে যান।</p>'));
+  if (url.pathname==='/photo-transfer/status') {
+    const isNid=transfer.kind==='nid';
+    const hasFront=Boolean(transfer.photo);
+    const hasBack=Boolean(transfer.back);
+    return send(response,200,JSON.stringify({hasFront,hasBack,ready:hasFront && (!isNid || hasBack)}),'application/json; charset=utf-8');
+  }
   if (url.pathname==='/photo-transfer/image') {
     const back=transfer.kind==='nid' && url.searchParams.get('side')==='back';
     const photo=back?transfer.back:transfer.photo;
@@ -1594,13 +1603,13 @@ async function photoTransfer(request,response,url) {
   const nid=transfer.kind==='nid';
   const route=nid?'/members/nid':(transfer.kind==='member'?'/members/profile?id=':'/admin/officer?id=')+transfer.id;
   const confirmRoute=route+(nid?'?':'&amp;')+'transfer='+key;
-  if(nid && !transfer.back) response.setHeader('Refresh','2; url=/photo-transfer?key='+key);
   const body=transfer.photo && (!nid || transfer.back)?'<img src="/photo-transfer/image?key='+key+'" alt="'+(nid?'NID-এর সামনের ছবি':'পাঠানো ছবির পূর্বরূপ')+'" width="160">'+
     (nid?'<img src="/photo-transfer/image?key='+key+'&amp;side=back" alt="NID-এর পেছনের ছবি" width="160">':'')+
     (nid?'<p role="status">NID-এর দুই পাশ থেকে তথ্য পড়া হচ্ছে…</p><form id="auto-nid" method="post" action="'+confirmRoute+'"></form><script>'+autoNidScript+'</script>':
       '<form method="post" action="'+confirmRoute+'"><button>এই ছবি সংরক্ষণ করুন</button></form>'):
+    '<div id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-nid="'+(nid?'1':'0')+'"'+(transfer.photo?' data-front-shown="1"':'')+'>'+
     '<img src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="220">'+
-    '<p role="status">'+(nid?(transfer.photo?'সামনের ছবি এসেছে। এখন ফোনে পেছনের ছবি তুলে পাঠান। ফোনের পেজ বন্ধ হলে এই QR আবার স্ক্যান করুন।':'একবার QR স্ক্যান করে প্রথমে সামনে, তারপর পেছনের ছবি পাঠান।'):'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+'</p><p>QR পাঁচ মিনিট কার্যকর।</p><p><a href="/photo-transfer?key='+key+'">ছবি এসেছে কি না দেখুন</a></p>';
+    '<p role="status">'+(nid?(transfer.photo?'সামনের ছবি এসেছে। এখন ফোনে পেছনের ছবি তুলে পাঠান। ফোনের পেজ বন্ধ হলে এই QR আবার স্ক্যান করুন।':'একবার QR স্ক্যান করে প্রথমে সামনে, তারপর পেছনের ছবি পাঠান।'):'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+'</p><p>QR পাঁচ মিনিট কার্যকর · ফোন থেকে ছবি তুললেই অটো সিঙ্ক হবে।</p><p><a href="/photo-transfer?key='+key+'">ছবি এসেছে কি না দেখুন</a></p></div><script>'+qrPollScript+'</script>';
   return send(response,200,render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">প্রোফাইলে ফিরুন</a></p>'));
 }
 
@@ -2286,7 +2295,7 @@ async function memberProfile(request,response,url) {
     ['ঋণ চক্র ইতিহাস',loanCount?loanOrdinal(loanCount)+' ঋণ':'চক্র নেই',completed[0]?loanOrdinal(completed[0].cycle_no)+' ঋণ পরিশোধিত':''],
   ];
   const profileLinks = [];
-  if (canCollectFrom(request,access) && member.own_assignment && member.status==='active') profileLinks.push(['/members/collection?id='+id,'＋ কিস্তি ও সঞ্চয় জমা','profile-primary']);
+  if (canCollectFrom(request,access) && (member.own_assignment || (access.sharedPc && (access.role==='manager'||access.role==='admin'))) && member.status==='active') profileLinks.push(['/members/collection?id='+id,'＋ কিস্তি ও সঞ্চয় জমা','profile-primary']);
   if (member.status==='active' && (access.role==='admin' || member.own_assignment)) profileLinks.push(['/loans/new?id='+id,'নতুন ঋণ আবেদন ('+nextLoan+')']);
   profileLinks.push([path+'&amp;view=id-card','▣ আইডি কার্ড প্রিন্ট করুন']);
   if (canEdit) profileLinks.push([path+'&amp;tab=documents#documents','✎ প্রোফাইল এডিট']);
@@ -2510,7 +2519,7 @@ function staffLabel(staff, roleLabel=officeRoles[staff.role] || 'কর্মক
 
 function renderMemberDirectory(rows, access, options) {
   const {role, canRegister, canAssign, canCollect, canEdit} = access;
-  const {page, filters, officers, operator, accountId, qrKey} = options;
+  const {page, filters, officers, operator, accountId, qrKey, todayRegistrations = 0, todayNidRegistrations = 0} = options;
   const number = new Intl.NumberFormat('bn-BD');
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const total = Number(rows[0]?.total_count || 0);
@@ -2519,23 +2528,31 @@ function renderMemberDirectory(rows, access, options) {
     const params = new URLSearchParams(Object.entries({...filters,...change}).filter(([,value]) => value));
     return '/members'+(params.size ? '?'+escapeHtml(params) : '');
   };
-  const navItems = [
+  const navItems = role === 'admin' ? [
+    ['▦','অ্যাডমিন ড্যাশবোর্ড','Admin Master',adminDashboardPath],
+    ['♙','অফিসার ও পারমিশন','Officers & Roles',officerPermissionsPath],
+    ['♧','সদস্য ব্যবস্থাপনা','Member Management','/members'],
+    ['৳','ঋণ অনুমোদন ও চক্র','Loan Approval','/loans'],
+    ['▣','দৈনিক আদায় ও অডিট','Daily Audit','/reports/daily'],
+    ['▤','ক্যাশ ও ব্যাংক লেজার','Cash & Bank','/reports/cashbook'],
+    ['⚙','সেটিংস ও কনফিগারেশন','Settings',adminDashboardPath+'?view=settings'],
+  ] : [
     ['▦','অফিস ডেস্ক','Dashboard','/office'],
     ['♧','সদস্য','Members','/members'],
     ['৳','ঋণ ব্যবস্থাপনা','Loan Management','/loans'],
     ['▣','সঞ্চয় হিসাব','Savings','/members?view=savings'],
     ['▤','দৈনিক আদায়','Collection','/collection'],
     ['◫','রিপোর্ট ও হিসাব','Reports',role==='credit_officer'?'/reports/daily':'/reports/cashbook'],
-    ['⚙','সেটিংস','Settings',role==='admin'?'/admin/officers':'/admin/officer?id='+accountId],
+    ['⚙','সেটিংস','Settings','/admin/officer?id='+accountId],
   ];
   const nav = navItems.map(([icon,label,english,path]) =>
-    '<a href="'+path+'"'+((filters.view ? english==='Savings' : english==='Members')?' aria-current="page"':'')+
+    '<a href="'+path+'"'+((filters.view ? english==='Savings' : (english==='Members' || english==='Member Management'))?' aria-current="page"':'')+
     '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span><span class="nav-caption">'+label+'<small>'+english+'</small></span></a>').join('');
   const stat = (icon,label,value) => '<div><span class="directory-stat-icon" aria-hidden="true">'+icon+
     '</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
   const stats = stat('♧','এই তালিকায় মোট সদস্য',number.format(total)+' জন')+
     officers.map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(staffLabel(item)),number.format(item.member_count)+' জন সদস্য')).join('')+
-    stat('▣','মোবাইল QR সিঙ্ক',qrKey?'সক্রিয়':canRegister&&access.photoSync?'প্রস্তুত করুন':'অনুমতি নেই');
+    stat('▣','আজকের নিবন্ধন ও QR সিঙ্ক',number.format(todayRegistrations)+' জন আজ ('+number.format(todayNidRegistrations)+' NID QR) · '+(qrKey?'সিঙ্ক সক্রিয়':'প্রস্তুত'));
   const qrLink = qrKey ? '/photo-transfer?key='+qrKey : '';
   const qr = canRegister && access.photoSync ? '<details class="directory-qr" open><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
     (qrKey?'<a href="'+qrLink+'"><img src="/photo-transfer/qr?key='+qrKey+'" alt="NID পাঠানোর QR"></a>':photoQrButton('nid',''))+
@@ -2573,7 +2590,7 @@ function renderMemberDirectory(rows, access, options) {
       '<td data-label="দায়িত্বপ্রাপ্ত অফিসার"><span class="directory-pill">'+officer+'</span></td><td data-label="ঋণ চক্র">'+cycle+progress+'</td>'+
       '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
       '<td data-label="স্ট্যাটাস"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span></td>'+
-      '<td data-label="অ্যাকশন"><div class="directory-actions">'+(canCollect&&own&&active?'<a class="directory-primary" href="/members/collection?id='+id+'">＋ এন্ট্রি করুন</a>':'')+
+      '<td data-label="অ্যাকশন"><div class="directory-actions">'+(canCollect&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active?'<a class="directory-primary" href="/members/collection?id='+id+'">＋ এন্ট্রি করুন</a>':'')+
       '<a href="'+profile+'">◎ প্রোফাইল</a>'+(editable?'<a href="'+profile+'&amp;tab=documents#documents">✎ এডিট</a>':'')+more+'</div></td></tr>';
   }).join('');
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(value => value>=1 && value<=last).sort((a,b)=>a-b);
@@ -2589,7 +2606,7 @@ function renderMemberDirectory(rows, access, options) {
   const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(operator.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
-  const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : 'সদস্য তালিকা (Member List) — অফিসারভিত্তিক';
+  const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : (role === 'admin' ? 'সদস্য ব্যবস্থাপনা ও অফিসারভিত্তিক বণ্টন (Admin Member Management)' : 'সদস্য তালিকা (Member List) — অফিসারভিত্তিক');
   return renderWorkspace(title,'members',role,
     '<div class="directory-hero'+(qr?'':' no-qr')+'"><div class="member-directory-stats">'+stats+'</div>'+qr+'</div>'+
     '<section class="directory-frame"><div class="directory-filters"><form action="/members" method="get">'+retainedFields+officerSelect+
@@ -2673,9 +2690,17 @@ async function members(request, response, url) {
     const params=new URLSearchParams(Object.entries(filters).filter(([,value])=>value));
     return redirect(response,'/members'+(params.size?'?'+params:''));
   }
+  const regStats = JSON.parse(await query(
+    "SELECT json_build_object(" +
+    "'today', (SELECT count(*) FROM vidyanidhi.members m WHERE m.society_id=" + singleSociety + " AND (m.created_at AT TIME ZONE 'Asia/Dhaka')::date=(now() AT TIME ZONE 'Asia/Dhaka')::date)," +
+    "'today_nid', (SELECT count(*) FROM vidyanidhi.members m JOIN vidyanidhi.member_identity_documents d ON (d.society_id,d.member_id)=(m.society_id,m.id) WHERE m.society_id=" + singleSociety + " AND (m.created_at AT TIME ZONE 'Asia/Dhaka')::date=(now() AT TIME ZONE 'Asia/Dhaka')::date)" +
+    ");"
+  ) || '{"today":0,"today_nid":0}');
   return send(response,200,renderMemberDirectory(rows,{...access,canCollect:canCollectFrom(request,access)},{
     page,filters,officers:officerOptions,operator,accountId:String(session.accountId),
     qrKey:access.canRegister&&access.photoSync?startPhotoTransfer(session,'nid','',true):'',
+    todayRegistrations: Number(regStats.today || 0),
+    todayNidRegistrations: Number(regStats.today_nid || 0),
   }));
 }
 
@@ -2866,12 +2891,13 @@ async function memberCollection(request, response, url) {
     } else {
       let receipt;
       try {
-        receipt = await query(
-          'SELECT vidyanidhi.record_member_collection(actor.society_id, actor.id, ' +
-          memberId + ", '" + requestId + "'::uuid, " + amount + ','+sqlText(purpose)+','+sqlText(collectionDevice(request))+') FROM (' +
-          'SELECT society_id, id FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId +
-          " AND enabled AND NOT password_change_required AND (role = 'credit_officer' OR (role='manager' AND can_collect_members)) AND society_id = " + singleSociety + ' FOR SHARE) actor;'
-        );
+        receipt = await query([
+          'WITH actor AS (SELECT a.society_id, a.id, a.role, s.shared_pc_mode FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id WHERE a.id = ' + session.accountId +
+          " AND a.enabled AND NOT a.password_change_required AND (a.role = 'credit_officer' OR (a.role='manager' AND a.can_collect_members) OR (a.role='admin' AND s.shared_pc_mode)) AND a.society_id = " + singleSociety + ' FOR SHARE),',
+          'target_officer AS (SELECT coalesce((SELECT ma.officer_id FROM vidyanidhi.member_assignments ma JOIN actor a ON a.society_id=ma.society_id WHERE ma.member_id=' + memberId + ' AND ma.released_at IS NULL AND (ma.officer_id=a.id OR (a.shared_pc_mode AND a.role IN (\'manager\',\'admin\'))) LIMIT 1),(SELECT id FROM actor)) AS officer_id)',
+          'SELECT vidyanidhi.record_member_collection(actor.society_id, target_officer.officer_id, ' +
+          memberId + ", '" + requestId + "'::uuid, " + amount + ','+sqlText(purpose)+','+sqlText(collectionDevice(request))+', actor.id) FROM actor CROSS JOIN target_officer;'
+        ].join(' '));
       } catch (error) {
         if (error.databaseCode === '42501') return send(response, 403, render('<p>এই সদস্য এখন আপনার দায়িত্বে নেই।</p>'));
         if (error.databaseCode === '23514') return send(response, 409, render('<p>দিনের হিসাব বন্ধ হয়েছে। নতুন আদায় নেওয়া যাচ্ছে না।</p>'));
@@ -2895,8 +2921,10 @@ async function memberCollection(request, response, url) {
     'SELECT 1 FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id) '+
     "AND d.emergency_fund_bdt>(SELECT coalesce(sum(p.amount_bdt),0) FROM vidyanidhi.loan_receipt_postings p WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='fund')) AS fund_due FROM vidyanidhi.members m "+
     'JOIN vidyanidhi.member_assignments a ON a.society_id = m.society_id AND a.member_id = m.id ' +
+    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id = m.society_id AND actor.id = ' + session.accountId + ' ' +
+    'JOIN vidyanidhi.societies soc ON soc.id = m.society_id ' +
     'WHERE m.id = ' + memberId + ' AND m.society_id = ' + singleSociety + ' AND a.released_at IS NULL ' +
-    'AND a.officer_id = ' + session.accountId + ') m;'
+    "AND (a.officer_id = actor.id OR (soc.shared_pc_mode AND actor.role IN ('manager','admin')))) m;"
   );
   if (!member) return send(response, 404, render('<p>আপনার দায়িত্বে এই সদস্য পাওয়া যায়নি।</p>'));
   const records = JSON.parse(await query(
@@ -2904,7 +2932,9 @@ async function memberCollection(request, response, url) {
     "SELECT c.id::text, c.amount_bdt::text AS amount, EXISTS (SELECT 1 FROM vidyanidhi.savings_receipt_postings p WHERE (p.society_id,p.collection_id)=(c.society_id,c.id)) AS savings_posted, l.purpose AS loan_purpose,l.amount_bdt::text AS loan_amount, to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day, c.recorded_at " +
     'FROM vidyanidhi.member_collections c JOIN vidyanidhi.member_assignments a ON a.society_id = c.society_id AND a.id = c.assignment_id ' +
     'LEFT JOIN vidyanidhi.loan_receipt_postings l ON (l.society_id,l.collection_id)=(c.society_id,c.id) '+
-    'WHERE a.member_id = ' + memberId + ' AND a.officer_id = ' + session.accountId + ' AND a.society_id = ' + singleSociety +
+    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id = a.society_id AND actor.id = ' + session.accountId + ' ' +
+    'JOIN vidyanidhi.societies soc ON soc.id = a.society_id ' +
+    "WHERE a.member_id = " + memberId + " AND a.society_id = " + singleSociety + " AND (a.officer_id = actor.id OR (soc.shared_pc_mode AND actor.role IN ('manager','admin')))" +
     ' ORDER BY c.recorded_at DESC LIMIT 12) r;'
   ));
   const receipt = url.searchParams.get('receipt');
@@ -2935,29 +2965,80 @@ function reportDate(input) {
 }
 
 function dailyReportPage(date, report, role, error = '', pending = false, page = 1) {
-  const officers = report.officers.map(row => '<li><bdi>' + escapeHtml(row.email) + '</bdi><span>৳' +
-    escapeHtml(row.total) + ' <small>(' + escapeHtml(row.count) + ' রসিদ)</small></span></li>').join('');
+  const bn = new Intl.NumberFormat('bn-BD');
+  const currency = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
+  const taka = v => '৳' + currency.format(Number(v || 0));
+  const icon = (glyph, style='') => '<span class="admin-icon '+style+'" aria-hidden="true">'+glyph+'</span>';
+
   const receipts = report.receipts.map(row => '<li><a href="/print/receipt?id=' + escapeHtml(row.receipt) + '">রসিদ ' + escapeHtml(row.receipt) + '</a> · ' +
-    escapeHtml(row.full_name) + ' (' + escapeHtml(row.member_number) + ') · ৳' +
-    escapeHtml(row.amount) + ' <small>· ' + escapeHtml(row.time) + '</small></li>').join('');
+    escapeHtml(row.full_name) + ' (' + escapeHtml(row.member_number) + ') · <strong>' +
+    taka(row.amount) + '</strong> <small>· ' + escapeHtml(row.time) +
+    (row.entered_by ? ' · এন্ট্রি: ' + escapeHtml(row.entered_by) : '') + '</small></li>').join('');
+
   if (pending) {
     const href=value=>'/reports/daily?pending=1&amp;page='+value;
     return renderWorkspace('খাতায় যোগের অপেক্ষায় রসিদ','reports',role,
-      '<p><a href="/reports/daily">দৈনিক আদায় দেখুন</a></p>'+
-      '<div class="metric">অপেক্ষমাণ মোট<strong>৳'+escapeHtml(report.total)+'</strong><p>রসিদ: '+escapeHtml(report.count)+'</p></div>'+
+      '<p><a href="/reports/daily">দৈনিক আদায় ও অডিট দেখুন</a></p>'+
+      '<div class="metric">অপেক্ষমাণ মোট<strong>'+taka(report.total)+'</strong><p>রসিদ: '+bn.format(Number(report.count||0))+'</p></div>'+
       (receipts?'<ul class="items">'+receipts+'</ul>':'<p>অপেক্ষমাণ রসিদ নেই।</p>')+
       '<nav class="member-list-pagination" aria-label="রসিদের পৃষ্ঠা">'+
       (page>1?'<a href="'+href(page-1)+'">আগের পৃষ্ঠা</a>':'')+
       (Number(report.count)>page*50?'<a href="'+href(page+1)+'">পরের পৃষ্ঠা</a>':'')+'</nav>');
   }
-  return renderWorkspace('দৈনিক আদায়', 'reports', role, (error ? '<p role="alert">' + error + '</p>' : '') +
-    '<form method="get" action="/reports/daily"><label for="report-day">তারিখ</label>' +
+
+  const cashbookUrl = '/reports/cashbook?day=' + escapeHtml(date) + '#daily-cash-closing';
+  const kpiCards = [
+    ['↗','green','আজকের মোট আদায় (সকল অফিসার)',taka(report.total),bn.format(Number(report.count||0))+'টি রসিদ'],
+    ['▯','','মোবাইল থেকে আদায় (CO)',taka(report.mobile_total),'মোবাইল সিঙ্ক'],
+    ['▣','','ডেস্কটপ থেকে আদায় (পিসি)',taka(report.desktop_total),'পিসি এন্ট্রি'],
+    ['♧','','মোট আদায়কৃত সদস্য',bn.format(Number(report.members_count||0))+' জন','সক্রিয় সংগ্রহ'],
+    ['✓',Number(report.pending_count||0)>0?'gold':'green','অডিট স্ট্যাটাস',report.closed?'লক ও ক্লোজড':(Number(report.pending_count||0)>0?'পোস্ট অপেক্ষমাণ':'যাচাইকৃত'),report.closed?'হিসাব বন্ধ':'Verified & Ready to Close'],
+  ];
+  const kpis = '<dl class="admin-kpis">' + kpiCards.map(([g,s,lbl,val,note]) =>
+    '<div class="admin-card">' + icon(g,s) + '<dt>' + lbl + '</dt><dd>' + val + '</dd><small>' + note + '</small></div>'
+  ).join('') + '</dl>';
+
+  const officerRows = report.officers.map(row => {
+    const roleBadge = row.role === 'credit_officer' ? 'CO' : (officeRoles[row.role] || 'অফিসার');
+    const verified = Number(row.pending_count || 0) === 0;
+    const statusHtml = Number(row.total || 0) === 0
+      ? '<span class="directory-status">আদায় নেই</span>'
+      : verified
+        ? '<span class="directory-status regular">অডিট সম্পন্ন (Verified)</span>'
+        : '<span class="directory-status overdue">পোস্ট বাকি (' + bn.format(Number(row.pending_count)) + ')</span>';
+    return '<tr>' +
+      '<td data-label="অফিসার নাম ও পদবি"><span class="directory-pill">' + escapeHtml(roleBadge) + '</span> <strong>' + escapeHtml(row.email) + '</strong></td>' +
+      '<td data-label="সদস্য সংখ্যা">' + bn.format(Number(row.member_count || 0)) + ' জন সদস্য</td>' +
+      '<td data-label="মোবাইল এন্ট্রি (৳)">' + taka(row.mobile_total) + '</td>' +
+      '<td data-label="ডেস্কটপ এন্ট্রি (৳)">' + taka(row.desktop_total) + '</td>' +
+      '<td data-label="মোট আদায় (৳)"><strong>' + taka(row.total) + '</strong></td>' +
+      '<td data-label="সঞ্চয় জমা (৳)">' + taka(row.savings_total) + '</td>' +
+      '<td data-label="কিস্তি আদায় (৳)">' + taka(row.installment_total) + '</td>' +
+      '<td data-label="অডিট স্ট্যাটাস">' + statusHtml + '</td>' +
+      '</tr>';
+  }).join('');
+
+  const auditTable = '<section class="directory-frame" style="margin-bottom:1.25rem">' +
+    '<div class="directory-filters" style="justify-content:space-between">' +
+    '<form method="get" action="/reports/daily" style="flex:0 1 auto"><label for="report-day" style="margin:0">হিসাবের তারিখ</label>' +
     '<input id="report-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
     '<button type="submit">রিপোর্ট দেখুন</button></form>' +
-    '<p>হিসাবের তারিখ: <time datetime="' + escapeHtml(date) + '">' + escapeHtml(date) + '</time></p>' +
-    '<div class="daily-report-overview"><div class="metric">মোট আদায়<strong>৳' + escapeHtml(report.total) + '</strong><p>রসিদ: ' + escapeHtml(report.count) + '</p></div>' +
-    (officers ? '<section class="profile-panel"><h2>অফিসারভিত্তিক আদায়</h2><ul class="daily-officers">' + officers + '</ul></section>' : '<section class="profile-panel"><h2>অফিসারভিত্তিক আদায়</h2><p>এই দিনে কোনো আদায় নেই।</p></section>') + '</div>' +
-    (receipts ? '<h3>সর্বশেষ রসিদ</h3><ul class="items">' + receipts + '</ul>' : '<p>এই দিনে আদায় নেই।</p>'));
+    ((role === 'admin' || role === 'manager') ? '<div class="directory-actions"><a class="directory-primary" href="' + cashbookUrl + '">▣ আজকের কালেকশন লক ও ক্লোজ করুন</a></div>' : '') +
+    '</div>' +
+    '<div class="directory-table-wrap"><table class="directory-table"><thead><tr>' +
+    ['অফিসার নাম ও পদবি','সদস্য সংখ্যা','মোবাইল এন্ট্রি (৳)','ডেস্কটপ এন্ট্রি (৳)','মোট আদায় (৳)','সঞ্চয় জমা (৳)','কিস্তি আদায় (৳)','অডিট স্ট্যাটাস']
+      .map(h => '<th scope="col">' + h + '</th>').join('') +
+    '</tr></thead><tbody>' + officerRows + '</tbody></table>' +
+    (officerRows ? '' : '<p class="approval-empty">এই দিনে কোনো অফিসার আদায় তথ্য পাওয়া যায়নি।</p>') +
+    '</div></section>';
+
+  const activityLog = '<section class="admin-card"><h2>সিস্টেম অ্যাক্টিভিটি ও সিঙ্ক লগ <small>(সর্বশেষ রসিদ)</small></h2>' +
+    (receipts ? '<ul class="items">' + receipts + '</ul>' : '<p>এই দিনে কোনো লেনদেন লগ নেই।</p>') + '</section>';
+
+  return renderWorkspace('দৈনিক আদায় ও অডিট মনিটরিং (Daily Collection Audit)', 'reports', role,
+    (error ? '<p role="alert">' + error + '</p>' : '') +
+    '<p class="desk-date">অফিসারদের মোবাইল ও ডেস্কটপ আদায় নিরীক্ষা, যাচাইকরণ এবং অডিট ক্লোজিং · তারিখ: <time datetime="' + escapeHtml(date) + '">' + escapeHtml(date) + '</time></p>' +
+    kpis + auditTable + activityLog);
 }
 
 async function dailyReport(request, response, url) {
@@ -2978,30 +3059,58 @@ async function dailyReport(request, response, url) {
   }
   const daySql = "'" + date + "'::date";
   const report = JSON.parse(await query([
-    'WITH scope AS (',
-    '  SELECT c.id, c.amount_bdt, c.recorded_at, coalesce(o.display_name,o.username) AS email, m.full_name, m.member_number',
+    'WITH actor AS (',
+    '  SELECT id, society_id, role FROM vidyanidhi.staff_accounts',
+    '  WHERE id = ' + session.accountId + ' AND enabled AND NOT password_change_required AND society_id = ' + singleSociety,
+    '), scope AS (',
+    '  SELECT c.id, c.amount_bdt, c.recorded_at, c.entry_source, a.officer_id, a.member_id,',
+    '    o.role, coalesce(o.display_name,o.username) AS email, m.full_name, m.member_number,',
+    '    NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL) AS is_pending,',
+    '    coalesce((SELECT sum(lp.amount_bdt) FROM vidyanidhi.loan_receipt_postings lp WHERE (lp.society_id,lp.collection_id)=(c.society_id,c.id) AND lp.purpose=\'repayment\'),0) AS installment_bdt,',
+    '    coalesce((SELECT sum(l.amount_bdt) FROM vidyanidhi.journal_entries j JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id) WHERE (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL AND l.side=\'credit\' AND l.account_code=\'member_savings_payable\'),0) AS savings_bdt',
     '  FROM vidyanidhi.member_collections c',
     '  JOIN vidyanidhi.member_assignments a ON a.id = c.assignment_id AND a.society_id = c.society_id',
     '  JOIN vidyanidhi.members m ON m.id = a.member_id AND m.society_id = a.society_id',
     '  JOIN vidyanidhi.staff_accounts o ON o.id = a.officer_id AND o.society_id = a.society_id',
-    '  JOIN vidyanidhi.staff_accounts actor ON actor.id = ' + session.accountId + ' AND actor.society_id = c.society_id',
-    '  WHERE actor.enabled AND NOT actor.password_change_required AND actor.society_id = ' + singleSociety,
-    "  AND (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND a.officer_id = actor.id))",
+    '  JOIN actor ON actor.society_id = c.society_id',
+    "  WHERE (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND a.officer_id = actor.id))",
     pending?'  AND NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL)':
       '  AND c.recorded_at >= ('+daySql+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND c.recorded_at < (("+daySql+" + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')",
+    '), staff_list AS (',
+    '  SELECT s.id, s.role, coalesce(s.display_name,s.username) AS email,',
+    '    (SELECT count(*) FROM vidyanidhi.member_assignments ma JOIN vidyanidhi.members mm ON (mm.society_id,mm.id)=(ma.society_id,ma.member_id) WHERE (ma.society_id,ma.officer_id)=(s.society_id,s.id) AND ma.released_at IS NULL AND mm.status=\'active\') AS member_count',
+    '  FROM vidyanidhi.staff_accounts s JOIN actor ON actor.society_id = s.society_id',
+    "  WHERE s.enabled AND s.role IN ('manager','credit_officer') AND (actor.role IN ('admin','manager') OR s.id = actor.id)",
     '), by_officer AS (',
-    '  SELECT email, sum(amount_bdt)::text AS total, count(*)::text AS count FROM scope GROUP BY email',
+    '  SELECT st.email, st.role, st.member_count::text,',
+    '    coalesce(sum(sc.amount_bdt),0)::text AS total,',
+    "    coalesce(sum(sc.amount_bdt) FILTER (WHERE sc.entry_source='mobile'),0)::text AS mobile_total,",
+    "    coalesce(sum(sc.amount_bdt) FILTER (WHERE sc.entry_source='desktop'),0)::text AS desktop_total,",
+    '    coalesce(sum(sc.savings_bdt),0)::text AS savings_total,',
+    '    coalesce(sum(sc.installment_bdt),0)::text AS installment_total,',
+    '    count(sc.id)::text AS count,',
+    '    count(sc.id) FILTER (WHERE sc.is_pending)::text AS pending_count',
+    '  FROM staff_list st LEFT JOIN scope sc ON sc.officer_id = st.id',
+    '  GROUP BY st.id, st.email, st.role, st.member_count',
     '), recent AS (',
-    "  SELECT id::text AS receipt, amount_bdt::text AS amount, to_char(recorded_at AT TIME ZONE 'Asia/Dhaka', '"+(pending?'YYYY-MM-DD HH24:MI':'HH24:MI')+"') AS time,",
-    '    full_name, member_number, recorded_at,id FROM scope ORDER BY recorded_at DESC, id DESC LIMIT 50 OFFSET '+((page-1)*50),
+    "  SELECT sc.id::text AS receipt, sc.amount_bdt::text AS amount, to_char(sc.recorded_at AT TIME ZONE 'Asia/Dhaka', '"+(pending?'YYYY-MM-DD HH24:MI':'HH24:MI')+"') AS time,",
+    '    sc.full_name, sc.member_number, sc.recorded_at, sc.id,',
+    '    CASE WHEN c.recorded_by IS NOT NULL AND c.recorded_by <> sc.officer_id THEN coalesce(rec.display_name, rec.username) ELSE NULL END AS entered_by',
+    '  FROM scope sc JOIN vidyanidhi.member_collections c ON (c.society_id,c.id)=('+singleSociety+',sc.id)',
+    '  LEFT JOIN vidyanidhi.staff_accounts rec ON (rec.society_id,rec.id)=(c.society_id,c.recorded_by)',
+    '  ORDER BY sc.recorded_at DESC, sc.id DESC LIMIT 50 OFFSET '+((page-1)*50),
     ')',
     "SELECT json_build_object('total', coalesce(sum(amount_bdt)::text, '0.00'), 'count', count(*)::text,",
-    "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY email), '[]'::json) FROM by_officer),",
+    "  'mobile_total', coalesce(sum(amount_bdt) FILTER (WHERE entry_source='mobile'), 0)::text,",
+    "  'desktop_total', coalesce(sum(amount_bdt) FILTER (WHERE entry_source='desktop'), 0)::text,",
+    "  'members_count', count(DISTINCT member_id)::text,",
+    "  'pending_count', count(*) FILTER (WHERE is_pending)::text,",
+    "  'closed', EXISTS(SELECT 1 FROM vidyanidhi.cash_closings cc JOIN actor ON actor.society_id=cc.society_id WHERE cc.business_day="+daySql+"),",
+    "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY by_officer.total::numeric DESC, by_officer.email), '[]'::json) FROM by_officer),",
     "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC,id DESC), '[]'::json) FROM recent)) FROM scope;",
   ].join('\n')));
   return send(response, 200, dailyReportPage(date, report, access.role, '', pending, page));
 }
-
 function collectionDevice(request) {
   const client = String(request.headers['user-agent'] || '');
   return request.headers['sec-ch-ua-mobile']==='?1' || /Android|iPhone|iPad|Mobile/i.test(client) ? 'mobile' : 'desktop';
@@ -3055,11 +3164,13 @@ function collectionDeskPage(date, report, access, accountId, filters) {
   const part = (key,value) => '<output data-collection-part="'+key+'" data-original="'+taka(value)+'">'+taka(value)+'</output>';
   const inputs = (id,due) => '<label class="collection-total-label" for="'+id+'">মোট আদায় (৳)</label><input id="'+id+'" name="amount" data-collection-total data-due="'+
     escapeHtml(due || '0')+'" inputmode="decimal" maxlength="15" placeholder="মোট টাকা" required>';
+  const canEnterForRow = row => canCollect && (row.officer_id===accountId || (access.sharedPc && (role==='manager' || role==='admin')));
   const lines = report.rows.slice(0,100).map(row => {
     const id=escapeHtml(row.id);
+    const rowAllowed = canEnterForRow(row);
     const source = row.receipt_id ? ({desktop:'ডেস্কটপ এন্ট্রি',mobile:'মোবাইল সিঙ্ক'}[row.entry_source] || 'মাধ্যম নথিভুক্ত নেই') :
-      (canCollect && row.officer_id===accountId ? (device==='mobile'?'মোবাইল এন্ট্রি':'ডেস্কটপ এন্ট্রি') : '—');
-    const submit = entryDay && canCollect && row.officer_id===accountId && row.eligible ? '<form class="collection-entry-form" action="/collection/quick" method="post">'+postFields()+
+      (rowAllowed ? (device==='mobile'?'মোবাইল এন্ট্রি':(row.officer_id!==accountId?'ডেস্কটপ এন্ট্রি (১টি পিসি মোড)':'ডেস্কটপ এন্ট্রি')) : '—');
+    const submit = entryDay && rowAllowed && row.eligible ? '<form class="collection-entry-form" action="/collection/quick" method="post">'+postFields()+
       '<input type="hidden" name="member_id" value="'+id+'">'+inputs('collection-'+id,row.due?.amount)+'<button class="directory-primary">জমা করুন</button></form>' : '';
     const receipt = row.receipt_id ? '<a class="collection-receipt" href="/print/receipt?id='+escapeHtml(row.receipt_id)+'">▤ রসিদ (Receipt)</a>' : '';
     return '<tr><td data-label="সদস্যের তথ্য">'+person(row)+'</td><td data-label="দায়িত্বপ্রাপ্ত অফিসার">'+
@@ -3069,7 +3180,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       '<td data-label="এন্ট্রি মাধ্যম"><span class="directory-pill'+(row.entry_source==='mobile'?' mobile-source':'')+'">'+source+'</span></td>'+
       '<td data-label="অ্যাকশন">'+submit+receipt+'</td></tr>';
   }).join('');
-  const options = report.rows.filter(row=>row.officer_id===accountId && row.eligible);
+  const options = report.rows.filter(row=>canEnterForRow(row) && row.eligible);
   const optionMarkup = options.map(row=>'<option value="'+escapeHtml(row.id)+'" data-due="'+escapeHtml(row.due?.amount || '0')+
     '" data-cycle="'+escapeHtml(dueLabel(row))+'" data-joined="'+escapeHtml(row.joined_on?memberDate(row.joined_on):'')+'" data-name="'+escapeHtml(row.full_name)+
     '" data-number="'+escapeHtml(row.member_number)+'" data-photo="'+(row.has_photo?'/members/photo?id='+escapeHtml(row.id):'')+'">'+
@@ -3176,11 +3287,15 @@ async function quickCollection(request,response) {
   const amount=normalizedAmount(fields.get('amount'));
   if(!validRecordId(memberId)||!amount||fields.get('purpose')!=='regular'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId??''))return send(response,400,render('<p>সদস্য ও আদায়ের অঙ্ক যাচাই করুন।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
   try {
-    const receipt=await query('SELECT vidyanidhi.record_member_collection(actor.society_id,actor.id,'+memberId+',\''+requestId+'\'::uuid,'+amount+',\'regular\','+sqlText(collectionDevice(request))+') FROM (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+' AND enabled AND NOT password_change_required AND (role=\'credit_officer\' OR (role=\'manager\' AND can_collect_members)) AND society_id='+singleSociety+' FOR SHARE) actor;');
+    const receipt=await query([
+      'WITH actor AS (SELECT a.society_id,a.id,a.role,s.shared_pc_mode FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id WHERE a.id='+session.accountId+' AND a.enabled AND NOT a.password_change_required AND (a.role=\'credit_officer\' OR (a.role=\'manager\' AND a.can_collect_members) OR (a.role=\'admin\' AND s.shared_pc_mode)) AND a.society_id='+singleSociety+' FOR SHARE),',
+      'target_officer AS (SELECT coalesce((SELECT ma.officer_id FROM vidyanidhi.member_assignments ma JOIN actor a ON a.society_id=ma.society_id WHERE ma.member_id='+memberId+' AND ma.released_at IS NULL AND (ma.officer_id=a.id OR (a.shared_pc_mode AND a.role IN (\'manager\',\'admin\'))) LIMIT 1),(SELECT id FROM actor)) AS officer_id)',
+      'SELECT vidyanidhi.record_member_collection(actor.society_id,target_officer.officer_id,'+memberId+',\''+requestId+'\'::uuid,'+amount+',\'regular\','+sqlText(collectionDevice(request))+',actor.id) FROM actor CROSS JOIN target_officer;'
+    ].join(' '));
     if(!validRecordId(receipt))return send(response,403,render('<p>আদায়ের অনুমতি যাচাই করা যায়নি।</p>'));
     return redirect(response,'/collection?receipt='+receipt);
   } catch(error) {
-    if(error.databaseCode==='42501')return send(response,403,render('<p>এই সদস্য এখন আপনার দায়িত্বে নেই।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
+    if(error.databaseCode==='42501')return send(response,403,render('<p>এই সদস্যের আদায় নেওয়ার অনুমতি বা দায়িত্ব যাচাই হয়নি।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
     if(error.databaseCode==='23514')return send(response,409,render('<p>দিনের হিসাব বন্ধ হয়েছে। নতুন আদায় নেওয়া যাচ্ছে না।</p>'));
     if(['22023','P0001'].includes(error.databaseCode))return send(response,409,render('<p>আদায়ের তথ্য বা হিসাব যাচাই হয়নি। সদস্য ও টাকার অঙ্ক মিলিয়ে আবার চেষ্টা করুন।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
     throw error;
@@ -5179,10 +5294,11 @@ async function printRecord(request, response, url) {
     const row = await query([
       'SELECT row_to_json(r) FROM (SELECT c.id::text,c.amount_bdt::text AS amount,m.full_name,m.member_number,',
       "to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI') AS received,",
-      'o.username AS collector,j.id::text AS journal_id,allocation.breakdown FROM vidyanidhi.member_collections c',
+      'coalesce(o.display_name,o.username) AS collector,coalesce(rec.display_name,rec.username) AS entered_by,rec.role AS entered_role,(c.recorded_by IS NOT NULL AND c.recorded_by<>a.officer_id) AS proxy_entry,j.id::text AS journal_id,allocation.breakdown FROM vidyanidhi.member_collections c',
       'JOIN vidyanidhi.member_assignments a ON (a.society_id,a.id)=(c.society_id,c.assignment_id)',
       'JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id)',
       'JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(a.society_id,a.officer_id)',
+      'LEFT JOIN vidyanidhi.staff_accounts rec ON (rec.society_id,rec.id)=(c.society_id,c.recorded_by)',
       'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=c.society_id AND actor.id=' + session.accountId,
       'LEFT JOIN vidyanidhi.journal_entries j ON j.society_id=c.society_id AND j.collection_id=c.id AND j.posted_at IS NOT NULL',
       'LEFT JOIN LATERAL (SELECT json_object_agg(line.account_code,line.amount) AS breakdown FROM (',
@@ -5199,9 +5315,12 @@ async function printRecord(request, response, url) {
       member_savings_payable: 'সঞ্চয়ে জমা', emergency_fund_payable: 'আপৎকালীন তহবিল',
     }).flatMap(([code,label]) => data.breakdown?.[code] ? [[label,'৳' + data.breakdown[code]]] : []);
     const details = allocation.length ? '<h3>খাতায় জমার ভাগ</h3>' + printFacts(allocation) : '';
+    const collectorLabel = data.proxy_entry && data.entered_by
+      ? data.collector + ' (এন্ট্রি: ' + (officeRoles[data.entered_role] ? officeRoles[data.entered_role] + ' ' : '') + data.entered_by + ')'
+      : data.collector;
     return printPage(response, 'আদায়ের রসিদ', printFacts([
       ['রসিদ নম্বর', data.id], ['সদস্য', data.full_name], ['সদস্য নম্বর', data.member_number],
-      ['আদায়ের সময়', data.received], ['আদায়কারী', data.collector],
+      ['আদায়ের সময়', data.received], ['দায়িত্বপ্রাপ্ত ও এন্ট্রিকারী', collectorLabel],
       ['খাতায় অবস্থা', data.journal_id ? 'পোস্ট হয়েছে · জার্নাল ' + data.journal_id : 'পোস্ট অপেক্ষমাণ'],
     ]) + '<p class="sum">আদায় ৳' + escapeHtml(data.amount) + '</p>' + details, '/reports/daily');
   }
@@ -5279,7 +5398,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if ((url.pathname === '/members/profile' && ['GET','POST'].includes(request.method)) ||
         (['/members/photo','/members/nid-image'].includes(url.pathname) && request.method === 'GET') ||
         (['/members/contact','/members/identity','/members/status','/members/basic','/members/delete'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
-    if (['/photo-transfer','/photo-transfer/qr','/photo-transfer/image'].includes(url.pathname) && request.method==='GET' ||
+    if (['/photo-transfer','/photo-transfer/qr','/photo-transfer/image','/photo-transfer/status'].includes(url.pathname) && request.method==='GET' ||
         url.pathname==='/photo-transfer/start' && request.method==='POST' ||
         url.pathname==='/photo-transfer/phone' && ['GET','POST'].includes(request.method)) return await photoTransfer(request,response,url);
     if (url.pathname === '/admin/officer/members' && ['GET','POST'].includes(request.method)) return await officerBulkMembers(request,response,url);
