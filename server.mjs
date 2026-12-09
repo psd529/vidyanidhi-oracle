@@ -212,11 +212,11 @@ function workspaceMenu(role, active) {
   }).join('');
 }
 
-function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = ''} = {}) {
+function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
-  const links = workspaceMenu(role, active);
+  const links = directory ? directory.nav : workspaceMenu(role, active);
   return `<!doctype html>
 <html lang="bn">
 <head>
@@ -632,6 +632,69 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .closing-step:first-child { background:#e8f3ec; }.closing-step h2 { margin:0 0 .5rem; font-size:1rem; }
     .closing-step strong { margin-bottom:.55rem; font-size:1.18rem; }.closing-step a { margin-top:auto; }
     .mobile-navigation { display: none; }
+    .directory-page { --directory-side:clamp(12rem,16.67vw,17rem); --directory-line:#cfd7df; --directory-blue:#0b4559; }
+    .directory-page main { color:#102535; }
+    .directory-page .topbar { display:grid; grid-template-columns:var(--directory-side) minmax(8rem,24rem) 1fr; gap:0 1.55rem; padding:0 1.55rem 0 0; background:#fff; color:#102535; border-bottom:1px solid var(--directory-line); }
+    .directory-page .brand { min-height:4.25rem; padding:.65rem 1rem; background:linear-gradient(135deg,#133e51,#0a4d66); color:#fff; }
+    .directory-page .brand .screen-motto { display:none; }
+    .directory-page .workspace { grid-template-columns:var(--directory-side) minmax(0,1fr); }
+    .directory-page .desktop-navigation { background:linear-gradient(135deg,#0d465c,#084b64); padding:1rem .85rem; }
+    .directory-page .desktop-navigation::before { content:none; }
+    .directory-page .desktop-navigation a { display:flex; align-items:center; gap:.65rem; padding:.55rem .65rem; box-shadow:none; }
+    .directory-page .desktop-navigation a[aria-current=page] { background:#ffffff23; box-shadow:inset 3px 0 #22b58b; }
+    .directory-page .nav-caption small { display:block; color:#c6dce7; font-weight:400; }
+    .directory-top-search { margin:0; }
+    .directory-page .session { justify-content:flex-end; }
+    .directory-page .desk-identity { color:#102535; }
+    .directory-page .desk-identity small { color:#506474; }
+    .directory-page .session button { color:#174756; }
+    .directory-heading { display:flex; align-items:center; justify-content:space-between; gap:.75rem; margin-bottom:1rem; }
+    .directory-heading h1 { margin:0; }
+    .directory-page .directory-primary { background:#008465; color:#fff; text-decoration:none; padding:.48rem .7rem; border-radius:.42rem; display:inline-block; font-weight:700; }
+    .directory-hero { display:grid; grid-template-columns:minmax(0,1fr) minmax(12rem,24%); gap:1rem; align-items:start; margin-bottom:1rem; }
+    .directory-hero:has(.directory-qr:not([open])) { grid-template-columns:minmax(0,1fr) auto; }
+    .directory-hero.no-qr { grid-template-columns:minmax(0,1fr); }
+    .directory-page .member-directory-stats { grid-template-columns:repeat(auto-fit,minmax(min(100%,8.3rem),1fr)); gap:.65rem; margin:0; }
+    .directory-page .member-directory-stats > div { display:flex; align-items:center; gap:.55rem; min-height:4.3rem; padding:.55rem .75rem; border-color:var(--directory-line); border-radius:.55rem; box-shadow:0 2px 4px #13253412; }
+    .directory-stat-icon { display:grid; place-items:center; flex:0 0 1.9rem; height:1.9rem; background:#e0eff8; color:#145c79; border-radius:.42rem; }
+    .directory-qr { margin:0; border:1px solid #a7d4c9; border-radius:.6rem; padding:.6rem .8rem; background:#effaf7; }
+    .directory-qr summary { font-weight:750; cursor:pointer; }
+    .directory-qr-body { display:flex; align-items:center; gap:.65rem; margin-top:.55rem; font-size:.83rem; }
+    .directory-qr-body img { display:block; width:3.9rem; height:3.9rem; border:1px solid var(--directory-line); border-radius:.38rem; }
+    .directory-frame { border:1px solid var(--directory-line); border-radius:.57rem; background:#fff; box-shadow:0 2px 4px #13253412; }
+    .directory-filters { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; padding:.85rem; }
+    .directory-filters form { display:flex; flex:1 1 22rem; align-items:center; gap:.45rem; max-width:none; margin:0; }
+    .directory-filters :is(input,select,button) { margin:0; min-height:2.15rem; }
+    .directory-filters select { width:min(40%,13rem); }
+    .directory-filters input { min-width:0; }
+    .directory-segments { display:flex; flex-wrap:wrap; gap:.15rem; padding:.2rem; border:1px solid var(--directory-line); border-radius:.42rem; }
+    .directory-segments a { color:inherit; padding:.2rem .42rem; text-decoration:none; border-radius:.28rem; }
+    .directory-segments a[aria-current],.directory-pagination a[aria-current] { background:#e2eff9; color:#123c56; }
+    .directory-page .directory-table-wrap { border-width:1px 0 0; border-radius:0; }
+    .directory-page .directory-table { min-width:870px; }
+    .directory-page .directory-table :is(th,td) { padding:.65rem .8rem; }
+    .directory-page .directory-table th { background:#f0f5f9; }
+    .directory-page .directory-table small { display:block; font-weight:400; color:#435461; }
+    .directory-page .directory-pill { background:#e0edf4; color:#12384a; }
+    .directory-status { display:inline-block; padding:.16rem .52rem; border-radius:1rem; background:#eaf0f4; color:#354b59; white-space:nowrap; }
+    .directory-status.regular { background:#d9f5e8; color:#125f48; }
+    .directory-status.overdue { background:#fce0de; color:#8b2c2b; }
+    .directory-actions { display:flex; align-items:center; gap:.3rem; white-space:nowrap; }
+    .directory-actions > a,.directory-actions summary { padding:.26rem .4rem; border:1px solid var(--directory-line); border-radius:.35rem; text-decoration:none; }
+    .directory-actions details { margin:0; padding:0; border:0; }
+    .directory-actions details a { display:block; margin:.25rem; }
+    .directory-pagination { display:flex; justify-content:space-between; align-items:center; gap:.65rem; flex-wrap:wrap; padding:.7rem .85rem; }
+    .directory-pagination nav { display:flex; gap:.28rem; }
+    .directory-pagination nav a { min-width:1.65rem; text-align:center; padding:.18rem .35rem; border:1px solid var(--directory-line); border-radius:.3rem; text-decoration:none; }
+    @media (max-width:720px) {
+      .directory-page .workspace,.directory-hero,.directory-hero:has(.directory-qr:not([open])) { grid-template-columns:1fr; }
+      .directory-page .directory-table { min-width:0; }
+      .directory-page .topbar { display:flex; padding:.5rem .75rem; }
+      .directory-page .brand { background:transparent; color:#102535; padding:0; }
+      .directory-top-search { display:none; }
+      .directory-heading { flex-wrap:wrap; }
+      .directory-actions { flex-wrap:wrap; }
+    }
     @media screen {
       :root { background:#f1f5f2; color:#16332c; --navy:#102b25; --line:#dce7e0; --ink:#16332c; }
       body { background:#f5f7fa; }
@@ -702,17 +765,18 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     }
   </style>
 </head>
-<body${dashboard ? ' class="office-dashboard"' : ''}>
+<body${dashboard ? ' class="office-dashboard"' : directory ? ' class="directory-page"' : ''}>
   <a class="skip" href="#main-content">মূল অংশে যান</a>
   <header class="topbar">
     <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span><small class="screen-motto">${motto}</small>${societyName}</span></a>
+    ${directory ? '<form class="directory-top-search" method="get" action="/office/search"><input name="q" type="search" maxlength="100" aria-label="সদস্য ও রসিদ অনুসন্ধান" placeholder="সদস্য ও রসিদ অনুসন্ধান"></form>' : ''}
     <div class="session"><time class="workspace-date">${headerDate}</time>${deskSession || '<span>'+officeRoles[role]+'</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
   </header>
   ${printable ? printWatermark : ''}
   <div class="workspace">
     <nav class="nav desktop-navigation" aria-label="অফিসের বিভাগ">${links}</nav>
     <details class="mobile-navigation"><summary>অফিসের মেনু</summary><nav class="nav" aria-label="অফিসের বিভাগ">${links}</nav></details>
-    <main id="main-content"><h1>${title}</h1>${reportActions}<div class="${dashboard ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
+    <main id="main-content">${directory ? '<div class="directory-heading"><h1>'+title+'</h1>'+directory.action+'</div>' : '<h1>'+title+'</h1>'}${reportActions}<div class="${dashboard || directory ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
 </body>
@@ -1939,6 +2003,99 @@ async function createMember(request, response, session, access) {
   return redirect(response, '/members/profile?id=' + result + '&created=1');
 }
 
+const directoryPageSize = 10;
+
+function renderMemberDirectory(rows, access, options) {
+  const {role, canRegister, canAssign, canCollect, canEdit} = access;
+  const {page, filters, officers, operator, accountId, qrKey} = options;
+  const number = new Intl.NumberFormat('bn-BD');
+  const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const total = Number(rows[0]?.total_count || 0);
+  const last = Math.max(1, Math.ceil(total/directoryPageSize));
+  const href = (change = {}) => {
+    const params = new URLSearchParams(Object.entries({...filters,...change}).filter(([,value]) => value));
+    return '/members'+(params.size ? '?'+escapeHtml(params) : '');
+  };
+  const navItems = [
+    ['▦','অফিস ডেস্ক','Dashboard','/office'],
+    ['♧','সদস্য','Members','/members'],
+    ['৳','ঋণ ব্যবস্থাপনা','Loan Management','/loans'],
+    ['▣','সঞ্চয় হিসাব','Savings','/members?view=savings'],
+    ['▤','দৈনিক আদায়','Collection','/collection'],
+    ['◫','রিপোর্ট ও হিসাব','Reports',role==='credit_officer'?'/reports/daily':'/reports/cashbook'],
+    ['⚙','সেটিংস','Settings',role==='admin'?'/admin/officers':'/admin/officer?id='+accountId],
+  ];
+  const nav = navItems.map(([icon,label,english,path]) =>
+    '<a href="'+path+'"'+((filters.view ? english==='Savings' : english==='Members')?' aria-current="page"':'')+
+    '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span><span class="nav-caption">'+label+'<small>'+english+'</small></span></a>').join('');
+  const stat = (icon,label,value) => '<div><span class="directory-stat-icon" aria-hidden="true">'+icon+
+    '</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
+  const stats = stat('♧','এই তালিকায় মোট সদস্য',number.format(total)+' জন')+
+    officers.map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(item.display_name || item.username),number.format(item.member_count)+' জন সদস্য')).join('')+
+    stat('▣','মোবাইল QR সিঙ্ক',qrKey?'সক্রিয়':canRegister?'প্রস্তুত করুন':'অনুমতি নেই');
+  const qrLink = qrKey ? '/photo-transfer?key='+qrKey : '';
+  const qr = canRegister ? '<details class="directory-qr" open><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
+    (qrKey?'<a href="'+qrLink+'"><img src="/photo-transfer/qr?key='+qrKey+'" alt="NID পাঠানোর QR"></a>':photoQrButton('nid',''))+
+    '<span>ফোনে NID-এর দুই পাশ পাঠান। সদস্যের ছবি যোগ করতে তাঁর প্রোফাইল খুলুন।</span></div></details>' : '';
+  const action = canRegister ? (qrLink?'<a class="directory-primary" href="'+qrLink+'">▦ নতুন সদস্য (QR স্ক্যান করুন)</a>':photoQrButton('nid','')) : '';
+  const statusFilters = [['','সকল'],['regular','নিয়মিত'],['overdue','বকেয়া'],['no_loan','ঋণহীন']];
+  const tabs = statusFilters.map(([value,label]) => '<a href="'+href({loan:value})+'"'+((filters.loan||'')===value?' aria-current="true"':'')+'>'+label+'</a>').join('');
+  const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">সকল কর্মকর্তা</option>'+
+    officers.map(item => '<option value="'+escapeHtml(item.id)+'"'+(item.id===filters.officer?' selected':'')+'>'+
+      escapeHtml(item.display_name || item.username)+' ('+number.format(item.member_count)+' জন)</option>').join('')+'</select>';
+  const retainedFields = Object.entries(filters).filter(([key,value]) => key!=='q' && key!=='officer' && value)
+    .map(([key,value]) => '<input type="hidden" name="'+key+'" value="'+escapeHtml(value)+'">').join('');
+  const tableRows = rows.map(row => {
+    const id = escapeHtml(row.id);
+    const profile = '/members/profile?id='+id;
+    const photo = row.has_photo ? '<img class="directory-photo" src="/members/photo?id='+id+'" alt="" width="36" height="36">' :
+      '<span class="directory-photo" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(row.full_name)[Symbol.iterator]().next().value?.segment ?? '')+'</span>';
+    const officer = row.officer_name ? escapeHtml(officeRoles[row.officer_role] || '')+' '+escapeHtml(row.officer_name) : 'বরাদ্দ হয়নি';
+    const own = row.officer_id===accountId;
+    const active = row.status==='active';
+    const editable = role==='admin' || ((canEdit || canRegister) && (own || (!row.officer_id && row.registered_by===accountId)));
+    const status = active ? ({regular:'নিয়মিত',overdue:'বকেয়া',no_loan:'ঋণহীন'}[row.loan_state]) : memberStatuses[row.status];
+    const cycles = Number(row.loan_cycles);
+    const ordinal = ['', '১ম', '২য়', '৩য়', '৪র্থ'][cycles] || number.format(cycles)+'তম';
+    const cycle = cycles ? ordinal+' ঋণ'+(row.loan_state==='no_loan'?' শেষ':'') : 'ঋণ নেই';
+    const progress = row.installments ? '<small>'+number.format(row.paid_installments)+'/'+number.format(row.installments)+' কিস্তি'+
+      (row.late_installments?' · বকেয়া '+number.format(row.late_installments):'')+'</small>' : '';
+    const more = '<details><summary aria-label="আরও কাজ">⋮</summary><a href="/members/savings?id='+id+'">সঞ্চয় হিসাব</a>'+
+      (canAssign && active?'<a href="/members/assignment?id='+id+'">কর্মকর্তা বরাদ্দ</a>':'')+
+      (active && (role==='admin'||role==='credit_officer')?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</details>';
+    return '<tr><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
+      '<small>ID: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small>'+
+      (row.officer_name?'<small>'+officer+'</small>':'')+'</div></div></td>'+
+      '<td data-label="দায়িত্বপ্রাপ্ত অফিসার"><span class="directory-pill">'+officer+'</span></td><td data-label="ঋণ চক্র">'+cycle+progress+'</td>'+
+      '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
+      '<td data-label="স্ট্যাটাস"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span></td>'+
+      '<td data-label="অ্যাকশন"><div class="directory-actions">'+(canCollect&&own&&active?'<a class="directory-primary" href="/members/collection?id='+id+'">＋ এন্ট্রি করুন</a>':'')+
+      '<a href="'+profile+'">◎ প্রোফাইল</a>'+(editable?'<a href="'+profile+'#documents">✎ এডিট</a>':'')+more+'</div></td></tr>';
+  }).join('');
+  const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(value => value>=1 && value<=last).sort((a,b)=>a-b);
+  const pageLink = (value,label) => '<a href="'+href({page:value})+'"'+(value===page?' aria-current="page"':'')+'>'+label+'</a>';
+  const pagination = '<div class="directory-pagination"><span>'+(total?number.format((page-1)*directoryPageSize+1)+' থেকে '+number.format((page-1)*directoryPageSize+rows.length)+' দেখানো হচ্ছে (মোট '+number.format(total)+' জন)':'কোনো সদস্য পাওয়া যায়নি।')+
+    '</span><nav aria-label="সদস্য তালিকার পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+
+    pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'›'):'')+'</nav></div>';
+  const misc = (canRegister?'<a href="/members?register=1">হাতে নিবন্ধন</a> · <a href="/members/nid">NID ফাইল আপলোড</a>':'')+
+    (role==='admin'?' · <a href="/members/import">পুরোনো সদস্য যোগ</a> · <a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a> · <a href="'+href({incomplete:filters.incomplete?'':'1'})+'">অসম্পূর্ণ তথ্য</a> · <a href="'+href({former:filters.former?'':'1'})+'">'+(filters.former?'সক্রিয় সদস্য':'পুরোনো অবস্থা')+'</a>':'')+
+    (role==='manager'?' <a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>':'');
+  const headers = [['সদস্য','Member'],['দায়িত্বপ্রাপ্ত অফিসার','Officer'],['ঋণ চক্র','Loan Cycle'],['সঞ্চয় স্থিতি','Savings'],['স্ট্যাটাস','Status'],['অ্যাকশন','Actions']];
+  const profile = '/admin/officer?id='+escapeHtml(accountId);
+  const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
+    '<span><strong>'+escapeHtml(operator.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
+    '<form method="post" action="/logout"><button>লগ আউট</button></form>';
+  const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : 'সদস্য তালিকা (Member List) — অফিসারভিত্তিক';
+  return renderWorkspace(title,'members',role,
+    '<div class="directory-hero'+(qr?'':' no-qr')+'"><div class="member-directory-stats">'+stats+'</div>'+qr+'</div>'+
+    '<section class="directory-frame"><div class="directory-filters"><form action="/members" method="get">'+retainedFields+officerSelect+
+    '<input type="search" name="q" maxlength="100" aria-label="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন" placeholder="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন…" value="'+escapeHtml(filters.q || '')+'"><button>খুঁজুন</button></form>'+
+    '<nav class="directory-segments" aria-label="ঋণের অবস্থা">'+tabs+'</nav></div>'+
+    (tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map(([bn,en])=>'<th scope="col">'+bn+'<small>'+en+'</small></th>').join('')+
+      '</tr></thead><tbody>'+tableRows+'</tbody></table></div>':'')+pagination+'</section>'+
+    (misc?'<p class="member-meta">'+misc+'</p>':''), {directory:{nav,action},deskSession});
+}
+
 async function members(request, response, url) {
   const session = activeSession(request);
   if (!session) return redirect(response, '/login');
@@ -1946,23 +2103,36 @@ async function members(request, response, url) {
   if (!access) return redirect(response, '/login');
   if (session.temporary || access.temporary) return redirect(response, '/password/change');
   if (request.method === 'POST') return await createMember(request, response, session, access);
+  if (url.searchParams.has('register') && access.canRegister) {
+    return send(response,200,memberPage([], '',true,'',1,false,access.role,false,false,undefined,false,false,false,'সদস্যের তথ্য হাতে লিখুন।'));
+  }
 
-  const term = (url.searchParams.get('q') ?? '').replace(/\u0000/g, '').trim().slice(0, 100);
+  const term = (url.searchParams.get('q') ?? '').replace(/\u0000/g, '').trim().normalize('NFC').slice(0, 100);
   const termSql = sqlText(term);
   const mine = access.role==='manager' && url.searchParams.get('mine')==='1';
   const unassigned = access.role==='admin' && url.searchParams.get('unassigned')==='1';
   const former = access.role==='admin' && url.searchParams.get('former')==='1';
   const incomplete = access.role==='admin' && url.searchParams.get('incomplete')==='1';
-  const officerFilter=(access.role==='admin'||access.role==='manager')&&validRecordId(url.searchParams.get('officer'))?url.searchParams.get('officer'):'';
+  const requestedOfficer=url.searchParams.get('officer');
+  const requestedState=url.searchParams.get('loan');
+  const loanState=['regular','overdue','no_loan'].includes(requestedState)?requestedState:'';
+  const savingsOnly=url.searchParams.get('view')==='savings';
   const officerScope=access.role==='manager'?'AND (s.id='+session.accountId+" OR (s.role='credit_officer' AND s.supervising_manager_id="+session.accountId+'))':"AND s.role IN ('manager','credit_officer')";
   const officerOptions=(access.role==='admin'||access.role==='manager')?JSON.parse(await query("SELECT coalesce(json_agg(o ORDER BY o.display_name NULLS LAST,o.username),'[]'::json) FROM (SELECT s.id::text,s.username,s.display_name,s.role,(SELECT count(*)::text FROM vidyanidhi.member_assignments a JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id) WHERE (a.society_id,a.officer_id)=(s.society_id,s.id) AND a.released_at IS NULL AND m.status='active') AS member_count FROM vidyanidhi.staff_accounts s WHERE s.society_id="+singleSociety+" AND s.enabled "+officerScope+') o;')):[];
+  const officerFilter=officerOptions.some(item=>item.id===requestedOfficer)?requestedOfficer:'';
   const rawPage = url.searchParams.get('page') ?? '1';
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
+  const filters = {q:term,officer:officerFilter,loan:loanState,view:savingsOnly?'savings':'',mine:mine?'1':'',former:former?'1':'',
+    unassigned:unassigned?'1':'',incomplete:incomplete?'1':''};
+  const phoneTerm=latinDigits(term).replace(/[+\s-]/g,'');
+  const mobileSearch=/^[0-9]{4,15}$/.test(phoneTerm) ? " OR strpos(translate(coalesce(m.mobile,''),'০১২৩৪৫৬৭৮৯','0123456789'),"+sqlText(phoneTerm)+")>0" : '';
+  const operator = JSON.parse(await query("SELECT json_build_object('display_name',s.display_name,'has_photo',s.photo_bytes IS NOT NULL) FROM vidyanidhi.staff_accounts s WHERE s.id="+session.accountId+" AND s.society_id="+singleSociety+" AND s.enabled AND NOT s.password_change_required;") || '{}');
   const rows = JSON.parse(await query(
-    "SELECT coalesce(json_agg(m ORDER BY m.full_name, m.id), '[]'::json) FROM (" +
-    'SELECT m.id::text AS id, m.member_number, m.full_name, m.status, m.photo_bytes IS NOT NULL AS has_photo, coalesce(o.display_name,o.username) AS officer_name, ' +
+    "SELECT coalesce(json_agg(m ORDER BY m.full_name, m.sort_id), '[]'::json) FROM (" +
+    'SELECT m.id::text AS id,m.id AS sort_id,m.member_number,m.full_name,m.status,m.photo_bytes IS NOT NULL AS has_photo,coalesce(o.display_name,o.username) AS officer_name,' +
+    "assigned.officer_id::text,o.role AS officer_role,m.registered_by::text,left(m.mobile,5) AS mobile_prefix, " +
     '(SELECT count(*)::text FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS loan_cycles, ' +
-    'EXISTS(SELECT 1 FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id) AND d.settled_at IS NULL) AS active_loan, ' +
+    'stats.installments, stats.paid_installments, stats.late_installments, state.loan_state, ' +
      '(SELECT round(coalesce(sum(s.opening_bdt+coalesce((SELECT sum(l.amount_bdt) FROM vidyanidhi.savings_receipt_postings p ' +
       'JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(p.society_id,p.journal_id) AND j.posted_at IS NOT NULL ' +
       'JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id) AND l.side=\'credit\' AND l.account_code=\'member_savings_payable\' ' +
@@ -1972,6 +2142,13 @@ async function members(request, response, url) {
     'LEFT JOIN vidyanidhi.member_assignments AS assigned ON (assigned.society_id,assigned.member_id)=(m.society_id,m.id) AND assigned.released_at IS NULL ' +
     'LEFT JOIN vidyanidhi.staff_accounts AS o ON (o.society_id,o.id)=(assigned.society_id,assigned.officer_id) ' +
     'JOIN vidyanidhi.staff_accounts AS actor ON actor.society_id = m.society_id ' +
+    'LEFT JOIN vidyanidhi.disbursed_loans loan ON (loan.society_id,loan.member_id)=(m.society_id,m.id) AND loan.settled_at IS NULL ' +
+    "LEFT JOIN LATERAL (SELECT coalesce(sum(amount_bdt),0) AS amount FROM vidyanidhi.loan_receipt_postings p WHERE (p.society_id,p.application_id)=(loan.society_id,loan.application_id) AND p.purpose='repayment') paid ON loan.application_id IS NOT NULL " +
+    'LEFT JOIN LATERAL (SELECT count(*) AS installments,count(*) FILTER(WHERE running<=paid.amount) AS paid_installments,'+
+    "count(*) FILTER(WHERE running>paid.amount AND due_on<(current_timestamp AT TIME ZONE 'Asia/Dhaka')::date) AS late_installments FROM ("+
+    'SELECT due_on,sum(principal_bdt+profit_bdt) OVER(ORDER BY installment_no) AS running FROM vidyanidhi.loan_installments i '+
+    'WHERE (i.society_id,i.application_id)=(loan.society_id,loan.application_id)) schedule) stats ON loan.application_id IS NOT NULL '+
+    "CROSS JOIN LATERAL (SELECT CASE WHEN loan.application_id IS NULL THEN 'no_loan' WHEN stats.late_installments>0 THEN 'overdue' ELSE 'regular' END AS loan_state) state " +
     'WHERE actor.id = ' + session.accountId + ' AND actor.enabled AND NOT actor.password_change_required ' +
     'AND actor.society_id = ' + singleSociety +
     " AND (actor.role IN ('admin','manager') OR (actor.role = 'credit_officer' AND EXISTS (" +
@@ -1981,12 +2158,21 @@ async function members(request, response, url) {
     (former ? "AND m.status<>'active' " : access.role==='admin' ? "AND m.status='active' " : '')+
     (unassigned ? 'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments current_assignment WHERE (current_assignment.society_id,current_assignment.member_id)=(m.society_id,m.id) AND current_assignment.released_at IS NULL) ' : '') +
     (incomplete ? 'AND '+memberIncompleteSql+' ' : '')+
-    (officerFilter && officerOptions.some(item=>item.id===officerFilter) ? 'AND assigned.officer_id='+officerFilter+' ' : '')+
+    (officerFilter ? 'AND assigned.officer_id='+officerFilter+' ' : '')+
+    (loanState ? 'AND state.loan_state='+sqlText(loanState)+' ' : '')+
+    (savingsOnly ? 'AND EXISTS(SELECT 1 FROM vidyanidhi.savings_accounts s WHERE (s.society_id,s.member_id)=(m.society_id,m.id)) ' : '')+
     'AND (strpos(lower(normalize(m.full_name)), lower(normalize(' + termSql + '))) > 0 ' +
-    "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0) " +
-    'ORDER BY m.full_name, m.id LIMIT 51 OFFSET ' + ((page - 1) * 50) + ') AS m;'
+    "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0"+mobileSearch+") " +
+    'ORDER BY m.full_name,m.id LIMIT '+directoryPageSize+' OFFSET ' + ((page - 1)*directoryPageSize) + ') AS m;'
   ));
-  return send(response, 200, memberPage(rows, term, access.canRegister, '', page, access.canCollect && (access.role==='credit_officer'||mine), access.role, access.canAssign && !mine, mine, undefined, unassigned, incomplete, former, url.searchParams.has('register') && access.canRegister?'সদস্যের তথ্য হাতে লিখুন।':'',officerFilter,officerOptions));
+  if (!rows.length && page>1) {
+    const params=new URLSearchParams(Object.entries(filters).filter(([,value])=>value));
+    return redirect(response,'/members'+(params.size?'?'+params:''));
+  }
+  return send(response,200,renderMemberDirectory(rows,access,{
+    page,filters,officers:officerOptions,operator,accountId:String(session.accountId),
+    qrKey:access.canRegister?startPhotoTransfer(session,'nid','',true):'',
+  }));
 }
 
 
