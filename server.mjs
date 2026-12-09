@@ -755,6 +755,28 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .directory-heading { display:flex; align-items:center; justify-content:space-between; gap:.75rem; margin-bottom:1rem; }
     .directory-heading h1 { margin:0; }
     .directory-page .directory-primary { background:#008465; color:#fff; text-decoration:none; padding:.48rem .7rem; border-radius:.42rem; display:inline-block; font-weight:700; }
+    .quick-assignment .assignment-tools { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.65rem; padding:.9rem; align-items:end; }
+    .quick-assignment :is(form,label,input,select,button) { margin:0; }
+    .quick-assignment .assignment-field { display:grid; gap:.25rem; min-width:0; }
+    .quick-assignment .assignment-search { display:flex; align-items:end; gap:.4rem; }
+    .quick-assignment .assignment-search .assignment-field { flex:1; }
+    .quick-assignment .assignment-roster { border-top:1px solid var(--directory-line); }
+    .quick-assignment .assignment-line { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) auto; gap:.55rem; align-items:center; padding:.5rem .9rem; border-bottom:1px solid var(--directory-line); }
+    .quick-assignment .assignment-table-head { background:#eff5f8; }
+    .quick-assignment .assignment-person { display:flex; gap:.55rem; align-items:center; min-height:2.4rem; overflow-wrap:anywhere; }
+    .quick-assignment .assignment-person small { display:block; color:#475e6c; }
+    .quick-assignment .assignment-line:has(input:checked) { background:#e8f5ef; }
+    .quick-assignment .assignment-line input { flex:none; }
+    .quick-assignment .assignment-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem; padding:.75rem .9rem; }
+    .quick-assignment .assignment-footer nav { display:flex; gap:.65rem; align-items:center; }
+    .quick-assignment .assignment-note { margin:.6rem .9rem; }
+    @media(max-width:560px) {
+      .quick-assignment .assignment-line { grid-template-columns:minmax(0,1fr) auto; }
+      .quick-assignment .assignment-current { grid-column:1; padding-inline-start:1.45rem; }
+      .quick-assignment .assignment-row button { grid-column:2; grid-row:1/3; }
+      .quick-assignment .assignment-table-head > span { display:none; }
+      .quick-assignment .assignment-footer > button { width:100%; }
+    }
     .directory-hero { display:grid; grid-template-columns:minmax(0,1fr) minmax(12rem,24%); gap:1rem; align-items:start; margin-bottom:1rem; }
     .directory-hero:has(.directory-qr:not([open])) { grid-template-columns:minmax(0,1fr) auto; }
     .directory-hero.no-qr { grid-template-columns:minmax(0,1fr); }
@@ -1343,7 +1365,7 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
   response.writeHead(status, {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "'",
+    'Content-Security-Policy': "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "'",
     'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
@@ -1592,6 +1614,7 @@ async function officerBulkMembers(request,response,url) {
   if (access.role!=='admin') return send(response,403,render('<p>শুধু অ্যাডমিন দলগতভাবে সদস্য বণ্টন করতে পারবেন।</p>'));
   const id=url.searchParams.get('id');
   if (!validRecordId(id)) return send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি।</p>'));
+  if (request.method==='GET') return redirect(response,quickAssignmentPath+'?officer='+id);
   const route='/admin/officer/members?id='+id;
   const profile='/admin/officer?id='+id;
   const email=await query('SELECT username FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+' AND id='+id+
@@ -1599,37 +1622,178 @@ async function officerBulkMembers(request,response,url) {
   if (!email) return send(response,404,render('<p>সক্রিয় কর্মকর্তা পাওয়া যায়নি।</p>'));
   const page=(status,body)=>send(response,status,renderWorkspace('অধীনে সদস্য যোগ করুন','officers','admin',
     '<p><a href="'+profile+'">কর্মকর্তার প্রোফাইল</a></p><h2>'+escapeHtml(email)+'</h2>'+body));
-  if (request.method==='POST' && !isFormPost(request)) return page(403,'<p>অনুমোদন যাচাই করা যায়নি।</p>');
-  const fields=request.method==='POST'?await readForm(request,12000):null;
-  if (request.method==='POST' && !fields) return page(413,'<p>ফরমের তথ্য অনেক বড়।</p>');
-  const ids=fields?[...new Set(fields.getAll('member'))]:[];
-  if (fields && (!ids.length || ids.length>100 || !ids.every(validRecordId))) return page(400,'<p role="alert">১ থেকে ১০০ জন সদস্য বাছুন।</p><p><a href="'+route+'">আবার বাছুন</a></p>');
-  const term=(url.searchParams.get('q')??'').replace(/\u0000/g,'').trim().slice(0,100);
-  const area=memberContactText(url.searchParams.get('area'),80);
-  const areas=fields?[]:JSON.parse(await query("SELECT coalesce(json_agg(area ORDER BY area),'[]') FROM (SELECT DISTINCT area FROM vidyanidhi.members WHERE status='active' AND area IS NOT NULL AND society_id="+singleSociety+') areas;'));
+  if (!isFormPost(request)) return page(403,'<p>অনুমোদন যাচাই করা যায়নি।</p>');
+  const fields=await readForm(request,12000);
+  if (!fields) return page(413,'<p>ফরমের তথ্য অনেক বড়।</p>');
+  const ids=[...new Set(fields.getAll('member'))];
+  if (!ids.length || ids.length>100 || !ids.every(validRecordId)) return page(400,'<p role="alert">১ থেকে ১০০ জন সদস্য বাছুন।</p><p><a href="'+route+'">আবার বাছুন</a></p>');
   const roster=JSON.parse(await query(
-    "SELECT coalesce(json_agg(r),'[]') FROM (SELECT m.id::text,m.full_name,m.member_number,a.officer_id::text,o.username AS officer "+
+    "SELECT coalesce(json_agg(r),'[]') FROM (SELECT m.full_name,m.member_number,o.username AS officer "+
     'FROM vidyanidhi.members m LEFT JOIN vidyanidhi.member_assignments a ON (a.society_id,a.member_id)=(m.society_id,m.id) AND a.released_at IS NULL '+
     'LEFT JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(a.society_id,a.officer_id) WHERE m.society_id='+singleSociety+" AND m.status='active' "+
-    (fields?'AND m.id IN ('+ids.join(',')+') ':'AND a.officer_id IS DISTINCT FROM '+id+' AND (strpos(lower(m.full_name),lower('+sqlText(term)+'))>0 OR strpos(lower(m.member_number),lower('+sqlText(term)+'))>0 OR strpos(lower(coalesce(m.current_address,\'\')),lower('+sqlText(term)+'))>0) ')+
-    (!fields && area?'AND m.area='+sqlText(area)+' ':'')+'ORDER BY m.full_name,m.id LIMIT 100) r;'));
+    'AND m.id IN ('+ids.join(',')+') ORDER BY m.full_name,m.id) r;'));
   const label=row=>escapeHtml(row.full_name)+' · '+escapeHtml(row.member_number)+(row.officer?' · বর্তমান কর্মকর্তা '+escapeHtml(row.officer):'');
-  if (fields) {
-    if (roster.length!==ids.length) return page(409,'<p role="alert">সদস্য তালিকা বদলেছে। আবার বাছুন।</p>');
-    if (fields.get('action')==='confirm') {
-      const result=await saveAssignment(session,ids,id);
-      if (result==='saved') return redirect(response,profile);
-      return page(409,'<p role="alert">বণ্টন সংরক্ষিত হয়নি। কর্মকর্তা ও সদস্যদের অবস্থা যাচাই করুন।</p>');
-    }
-    return page(200,'<h3>নির্বাচন যাচাই করুন · '+new Intl.NumberFormat('bn-BD').format(ids.length)+' জন</h3><ul class="items">'+
+  if (roster.length!==ids.length) return page(409,'<p role="alert">সদস্য তালিকা বদলেছে। আবার বাছুন।</p>');
+  if (fields.get('action')==='confirm') {
+    const result=await saveAssignment(session,ids,id);
+    if (result==='saved') return redirect(response,profile);
+    return page(409,'<p role="alert">বণ্টন সংরক্ষিত হয়নি। কর্মকর্তা ও সদস্যদের অবস্থা যাচাই করুন।</p>');
+  }
+  return page(200,'<h3>নির্বাচন যাচাই করুন · '+new Intl.NumberFormat('bn-BD').format(ids.length)+' জন</h3><ul class="items">'+
       roster.map(row=>'<li>'+label(row)+'</li>').join('')+'</ul><form method="post" action="'+route+'">'+
       ids.map(member=>'<input type="hidden" name="member" value="'+member+'">').join('')+
       '<button name="action" value="confirm">নির্বাচিত সদস্যদের অধীনে দিন</button></form><p><a href="'+route+'">আবার বাছুন</a></p>');
+}
+
+const quickAssignmentPath='/members/quick-assignment';
+const quickAssignmentLimit=100;
+const quickAssignmentPageSize=25;
+
+function quickAssignmentFilters(url) {
+  return {
+    area:memberContactText(url.searchParams.get('area'),80) ?? '',
+    q:(url.searchParams.get('q') ?? '').replace(/\u0000/g,'').trim().normalize('NFC').slice(0,100),
+    page:/^[1-9][0-9]{0,5}$/.test(url.searchParams.get('page') ?? '')?Number(url.searchParams.get('page')):1,
+    officer:validRecordId(url.searchParams.get('officer'))?url.searchParams.get('officer'):'',
+  };
+}
+
+function quickAssignmentLink(filters) {
+  const params=new URLSearchParams(Object.entries(filters).filter(([,value])=>value && value!==1));
+  return quickAssignmentPath+(params.size?'?'+params:'');
+}
+
+async function quickAssignmentRoster(session,filters) {
+  const term=sqlText(filters.q.toLowerCase().replace(/[০-৯]/g,digit=>String('০১২৩৪৫৬৭৮৯'.indexOf(digit))));
+  return JSON.parse(await query([
+    'WITH actor AS (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+" AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
+    'filtered AS (SELECT m.id,m.full_name,m.member_number,m.area,m.society_id FROM actor JOIN vidyanidhi.members m USING(society_id)',
+    "WHERE m.status='active'",
+    filters.area?'AND normalize(m.area)='+sqlText(filters.area):'',
+    'AND (strpos(lower(normalize(m.full_name)),'+term+')>0 OR strpos(translate(lower(m.member_number),\'০১২৩৪৫৬৭৮৯\',\'0123456789\'),'+term+')>0)),',
+    'total AS (SELECT count(*) AS n FROM filtered),',
+    'page_info AS (SELECT n,least('+filters.page+',greatest(1,(n+'+(quickAssignmentPageSize-1)+')/'+quickAssignmentPageSize+')) AS page FROM total),',
+    'listed AS (SELECT m.* FROM filtered m ORDER BY m.full_name,m.id LIMIT '+quickAssignmentPageSize+' OFFSET (SELECT (page-1)*'+quickAssignmentPageSize+' FROM page_info)),',
+    'rows AS (SELECT m.id::text,m.full_name,m.member_number,m.area,a.id::text AS assignment_id,a.officer_id::text,o.display_name,o.role',
+    'FROM listed m LEFT JOIN vidyanidhi.member_assignments a ON (a.society_id,a.member_id)=(m.society_id,m.id) AND a.released_at IS NULL',
+    'LEFT JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(a.society_id,a.officer_id))',
+    "SELECT json_build_object('total',n,'page',page,'rows',(SELECT coalesce(json_agg(rows ORDER BY full_name,id::bigint),'[]'::json) FROM rows)) FROM page_info;",
+  ].join(' ')));
+}
+
+function quickAssignmentRows(result,filters) {
+  const number=new Intl.NumberFormat('bn-BD');
+  const rows=result.rows.map(row=>{
+    const key=row.id+':'+(row.assignment_id??'0');
+    const officer=row.officer_id?staffLabel({id:row.officer_id,display_name:row.display_name,role:row.role}):'বরাদ্দ হয়নি';
+    const same=row.officer_id===filters.officer;
+    return '<div class="assignment-line assignment-row" data-officer="'+(row.officer_id??'')+'"><label class="assignment-person">'+
+      '<input type="checkbox" name="member" value="'+key+'"'+(same?' disabled':'')+'><span><strong>'+escapeHtml(row.full_name)+'</strong>'+
+      '<small>'+escapeHtml(row.member_number)+' · '+escapeHtml(row.area||'এলাকা দেওয়া হয়নি')+'</small></span></label>'+
+      '<span class="assignment-current">'+escapeHtml(officer)+'</span>'+
+      '<button type="submit" name="single" value="'+key+'"'+(same?' disabled':'')+' aria-label="'+escapeHtml(row.full_name)+' · বরাদ্দ">'+
+      (same?'বরাদ্দ আছে':row.officer_id?'পরিবর্তন':'বরাদ্দ দিন')+'</button></div>';
+  }).join('');
+  const last=Math.max(1,Math.ceil(result.total/quickAssignmentPageSize));
+  const link=(page,label)=>'<a data-page="'+page+'" href="'+escapeHtml(quickAssignmentLink({...filters,page}))+'">'+label+'</a>';
+  return {
+    page:result.page,
+    rows:rows||'<p class="assignment-note">সদস্য পাওয়া যায়নি।</p>',
+    paging:(result.page>1?link(result.page-1,'আগের'):'')+
+      '<span>'+number.format(result.page)+' / '+number.format(last)+'</span>'+
+      (result.page<last?link(result.page+1,'পরের'):''),
+    total:number.format(result.total)+' জন সদস্য',
+  };
+}
+
+async function quickAssignment(request,response,url) {
+  const session=activeSession(request);
+  if(!session)return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if(!access)return redirect(response,'/login');
+  if(session.temporary||access.temporary)return redirect(response,'/password/change');
+  if(access.role!=='admin')return send(response,403,render('<p>দ্রুত দলগত বরাদ্দ শুধু অ্যাডমিনের জন্য।</p>'));
+  const filters=quickAssignmentFilters(url);
+  if(request.method==='POST') {
+    if(!isFormPost(request))return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    const fields=await readForm(request,16000);
+    if(!fields)return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    const sendResult=(notice)=>redirect(response,quickAssignmentLink({...filters,notice}));
+    if(session.quickAssignmentBusy)return sendResult('busy');
+    session.quickAssignmentBusy=true;
+    try {
+      if(fields.has('undo')) {
+        const undo=session.quickAssignmentUndo;
+        if(!undo || fields.get('undo')!==undo.token)return sendResult('changed');
+        const result=await saveAssignment(session,null,null,undo.changes);
+        delete session.quickAssignmentUndo;
+        return sendResult(result.startsWith('[')?'restored':result);
+      }
+      const officer=fields.get('officer');
+      if(!validRecordId(officer))return sendResult('invalid_officer');
+      filters.officer=officer;
+      const values=fields.has('single')?[fields.get('single')]:fields.getAll('member');
+      const changes=new Map();
+      for(const value of values) {
+        const [member,expected,extra]=value.split(':');
+        if(extra!==undefined || !validRecordId(member) || (expected!=='0'&&!validRecordId(expected)))return sendResult('selection');
+        if(changes.has(member) && changes.get(member).expected!==(expected==='0'?null:expected))return sendResult('selection');
+        changes.set(member,{member,officer,expected:expected==='0'?null:expected});
+      }
+      if(!changes.size || changes.size>quickAssignmentLimit)return sendResult('selection');
+      const result=await saveAssignment(session,null,null,[...changes.values()]);
+      if(!result.startsWith('['))return sendResult(result);
+      const saved=JSON.parse(result);
+      if(saved.length)session.quickAssignmentUndo={token:randomBytes(16).toString('hex'),changes:saved};
+      return sendResult(saved.length?'saved':'unchanged');
+    } finally {
+      session.quickAssignmentBusy=false;
+    }
   }
-  return page(200,'<form method="get"><input type="hidden" name="id" value="'+id+'"><label>নাম, সদস্য নম্বর বা ঠিকানা<input type="search" name="q" maxlength="100" value="'+escapeHtml(term)+'"></label><label>এলাকা<select name="area"><option value="">সব এলাকা</option>'+areas.map(value=>'<option'+(value===area?' selected':'')+'>'+escapeHtml(value)+'</option>').join('')+'</select></label><button>খুঁজুন</button></form>'+
-    (roster.length?'<form method="post" action="'+route+'"><p>প্রথম ১০০টি ফল থেকে সদস্য বাছুন।</p>'+roster.map(row=>
-      '<label><input type="checkbox" name="member" value="'+escapeHtml(row.id)+'"> '+label(row)+'</label>').join('')+
-      '<button name="action" value="review">নির্বাচন যাচাই করুন</button></form>':'<p>যোগ করার মতো সদস্য পাওয়া যায়নি।</p>'));
+  const resultPromise=quickAssignmentRoster(session,filters);
+  if(url.searchParams.get('data')==='1') {
+    return send(response,200,JSON.stringify(quickAssignmentRows(await resultPromise,filters)),'application/json; charset=utf-8');
+  }
+  const [result,raw]=await Promise.all([resultPromise,query([
+    'WITH actor AS (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+" AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
+    "officers AS (SELECT s.id::text,s.display_name,s.role FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.enabled AND NOT s.password_change_required AND s.role IN ('manager','credit_officer')),",
+    "areas AS (SELECT DISTINCT normalize(m.area) AS area FROM actor JOIN vidyanidhi.members m USING(society_id) WHERE m.status='active' AND m.area IS NOT NULL AND m.area<>'')",
+    "SELECT json_build_object('officers',(SELECT coalesce(json_agg(o ORDER BY o.display_name NULLS LAST,o.id),'[]'::json) FROM officers o),",
+    "'areas',(SELECT coalesce(json_agg(area ORDER BY area),'[]'::json) FROM areas)) FROM actor;",
+  ].join(' '))]);
+  if(!raw)return send(response,403,render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
+  const {officers,areas}=JSON.parse(raw);
+  if(!officers.some(o=>o.id===filters.officer))filters.officer=officers[0]?.id??'';
+  filters.page=result.page;
+  const list=quickAssignmentRows(result,filters);
+  const route=escapeHtml(quickAssignmentLink(filters));
+  const undo=session.quickAssignmentUndo;
+  const messages={
+    saved:new Intl.NumberFormat('bn-BD').format(undo?.changes.length??0)+' জন সদস্যের বরাদ্দ সংরক্ষিত হয়েছে।',
+    restored:'শেষ বরাদ্দ ফিরিয়ে নেওয়া হয়েছে।',unchanged:'নির্বাচিত সদস্যরা এই অফিসারের অধীনেই আছেন।',
+    changed:'সদস্যের বরাদ্দ বদলেছে। বর্তমান তালিকা দেখে আবার বাছুন।',
+    missing:'কোনো নির্বাচিত সদস্য এখন সক্রিয় নেই। আবার বাছুন।',
+    invalid_officer:'সক্রিয় অফিসার বেছে নিন।',selection:'একবারে ১ থেকে ১০০ জন সদস্য বাছুন।',
+    busy:'আগের বরাদ্দ সংরক্ষণ চলছে।',forbidden:'বরাদ্দের অনুমতি যাচাই করা যায়নি।',
+  };
+  const notice=url.searchParams.get('notice');
+  const message=Object.hasOwn(messages,notice)?messages[notice]:'';
+  const content='<section id="quick-assignment" class="directory-frame quick-assignment" data-limit="'+quickAssignmentLimit+'">'+
+    '<div class="assignment-tools"><label class="assignment-field" for="assignment-officer">যাঁর কাছে বরাদ্দ হবে<select id="assignment-officer" name="officer" form="assignment-submit" required>'+
+    (officers.length?officers.map(o=>'<option value="'+o.id+'"'+(o.id===filters.officer?' selected':'')+'>'+escapeHtml(staffLabel(o))+'</option>').join(''):'<option value="">সক্রিয় অফিসার নেই</option>')+'</select></label>'+
+    '<form id="assignment-filters" method="get" action="'+quickAssignmentPath+'" style="display:contents">'+
+    '<input type="hidden" name="officer" value="'+filters.officer+'"><label class="assignment-field" for="assignment-area">এলাকা<select id="assignment-area" name="area"><option value="">সব এলাকা</option>'+
+    areas.map(area=>'<option'+(area===filters.area?' selected':'')+'>'+escapeHtml(area)+'</option>').join('')+'</select></label>'+
+    '<div class="assignment-search"><label class="assignment-field">সদস্য খুঁজুন<input type="search" name="q" maxlength="100" placeholder="নাম বা সদস্য আইডি" value="'+escapeHtml(filters.q)+'"></label><button>খুঁজুন</button></div></form></div>'+
+    '<form id="assignment-submit" class="assignment-roster" method="post" action="'+route+'">'+
+    '<div class="assignment-line assignment-table-head"><label class="assignment-person"><input id="assignment-all" type="checkbox" hidden> দেখানো সদস্য</label><span>বর্তমান অফিসার</span><span>বরাদ্দ</span></div>'+
+    '<div id="assignment-list">'+list.rows+'</div><div class="assignment-footer"><div><span id="assignment-total">'+list.total+'</span><br><small id="assignment-selection" aria-live="polite"></small></div>'+
+    '<nav id="assignment-pages" aria-label="সদস্য তালিকার পৃষ্ঠা">'+list.paging+'</nav><button id="assignment-bulk"'+(officers.length?'':' disabled')+'>নির্বাচিতদের বরাদ্দ করুন</button></div></form>'+
+    (message?'<p class="assignment-note" role="status">'+message+'</p>':'')+
+    (undo?'<form class="assignment-note" method="post" action="'+route+'"><button name="undo" value="'+undo.token+'">শেষ বরাদ্দ ফিরিয়ে নিন</button></form>':'')+
+    '</section><script>'+quickAssignmentScript+'</script>';
+  return send(response,200,renderWorkspace('দ্রুত সদস্য বরাদ্দ','members','admin',content,
+    {directory:{action:'<a href="/members">সদস্য তালিকায় ফিরুন</a>'}}));
 }
 
 function photoQrButton(kind,id) {
@@ -1822,7 +1986,7 @@ async function officerProfile(request,response,url) {
     '<details class="profile-panel"><summary>নাম ও প্রোফাইল ছবি</summary><form method="post" action="'+route+'"><label>পূর্ণ নাম<input name="display_name" maxlength="100" value="'+escapeHtml(officer.name??'')+'" required></label><button>নাম সংরক্ষণ করুন</button></form><h3>কর্মকর্তার ছবি '+(officer.photo?'বদলান':'যোগ করুন')+'</h3><form method="post" enctype="multipart/form-data" action="'+route+'"><label>JPG বা PNG · সর্বোচ্চ ৫০০ কিলোবাইট<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি সংরক্ষণ করুন</button></form>'+photoQrButton('officer',id)+'</details>'+
     '<dl class="profile-metrics">'+[['অধীন সদস্য',number.format(officer.count)],['আজকের আদায়','৳'+number.format(officer.total)],['আজকের রসিদ',number.format(officer.receipts)]].map(([label,value])=>
       '<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+
-    (access.role==='admin' && ['manager','credit_officer'].includes(officer.role)?'<p><a class="profile-link" href="/admin/officer/members?id='+id+'">অধীনে সদস্য যোগ করুন</a></p>':'')+
+    (access.role==='admin' && ['manager','credit_officer'].includes(officer.role)?'<p><a class="profile-link" href="'+quickAssignmentPath+'?officer='+id+'">দ্রুত সদস্য বরাদ্দ</a></p>':'')+
     '<section class="profile-panel"><h3>অধীন সদস্য</h3>'+
       (officer.members.length?'<ul>'+officer.members.map(m=>'<li><a href="/members/profile?id='+escapeHtml(m.id)+'">'+escapeHtml(m.full_name)+'</a> · '+escapeHtml(m.member_number)+'</li>').join('')+'</ul>':'<p>এখনও সদস্য নেই।</p>')+
       (officer.count>100?'<p>প্রথম ১০০ জন দেখানো হচ্ছে।</p>':'')+'</section></div>'));
@@ -2674,8 +2838,9 @@ function renderMemberDirectory(rows, access, options) {
   const qr = canRegister && access.photoSync ? '<details class="directory-qr" open><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
     (qrKey?'<a href="'+qrLink+'"><img src="/photo-transfer/qr?key='+qrKey+'" alt="NID পাঠানোর QR"></a>':photoQrButton('nid',''))+
     '<span>ফোনে NID-এর দুই পাশ পাঠান। সদস্যের ছবি যোগ করতে তাঁর প্রোফাইল খুলুন।</span></div></details>' : '';
-  const action = canRegister ? (qrLink?'<a class="directory-primary" href="'+qrLink+'">▦ নতুন সদস্য (QR স্ক্যান করুন)</a>':
+  const registrationAction = canRegister ? (qrLink?'<a class="directory-primary" href="'+qrLink+'">▦ নতুন সদস্য (QR স্ক্যান করুন)</a>':
     '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>') : '';
+  const action=role==='admin'&&!filters.view?'<div class="directory-actions"><a href="'+quickAssignmentPath+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
   const statusFilters = [['','সকল'],['regular','নিয়মিত'],['overdue','বকেয়া'],['no_loan','ঋণহীন']];
   const tabs = statusFilters.map(([value,label]) => '<a href="'+href({loan:value})+'"'+((filters.loan||'')===value?' aria-current="true"':'')+'>'+label+'</a>').join('');
   const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">সকল কর্মকর্তা</option>'+
@@ -2839,12 +3004,15 @@ function assignmentPage(member, officers, notice, role, history) {
       : '<p>দায়িত্ব দেওয়ার জন্য সক্রিয় কর্মকর্তা নেই।</p>') +
     (history.length ? '<h3>বরাদ্দ পরিবর্তনের ইতিহাস</h3><ul>' + history.map(event => '<li>' +
       escapeHtml(event.changed) + ' · ' + escapeHtml(event.actor) + ' · ' +
-      escapeHtml(event.prior ?? 'বরাদ্দ ছিল না') + ' → ' + escapeHtml(event.next) + '</li>').join('') + '</ul>' : '') +
+      escapeHtml(event.prior ?? 'বরাদ্দ ছিল না') + ' → ' + escapeHtml(event.next ?? 'বরাদ্দ নেই') + '</li>').join('') + '</ul>' : '') +
     '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
 }
 
-async function saveAssignment(session, memberId, officerId) {
-  const members = Array.isArray(memberId) ? memberId : [memberId];
+async function saveAssignment(session, memberId, officerId, quick = null) {
+  const members = quick ? quick.map(row=>row.member) : Array.isArray(memberId) ? memberId : [memberId];
+  const plan=quick || members.map(member=>({member,officer:officerId,expected:null}));
+  const values=plan.map(row=>'('+row.member+'::bigint,'+(row.officer??'NULL')+'::bigint,'+(row.expected??'NULL')+'::bigint)').join(',');
+  const targets='(VALUES '+values+') AS targets(member_id,officer_id,expected_id)';
   // All interpolated IDs are either validated numeric inputs or database-issued session IDs.
   const statements = [
     'BEGIN;',
@@ -2855,6 +3023,9 @@ async function saveAssignment(session, memberId, officerId) {
     '    current_assignment bigint;',
     '    current_officer bigint;',
     '    target_role text;',
+    '    target_officer bigint;',
+    '    new_assignment bigint;',
+    "    changes jsonb := '[]'::jsonb;",
     '    selected_member bigint;',
     '    locked_count integer;',
     '    transition_time timestamptz;',
@@ -2863,27 +3034,37 @@ async function saveAssignment(session, memberId, officerId) {
     '    SELECT society_id, role INTO society, actor_role FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId +
       " AND enabled AND NOT password_change_required AND (role = 'admin' OR (role = 'manager' AND can_manage_assignments)) AND society_id = " + singleSociety + ' FOR SHARE;',
     "    IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
-    "    IF actor_role <> 'admin' AND "+members.length+" > 1 THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
+    "    IF actor_role <> 'admin' AND ("+members.length+" > 1 OR "+Boolean(quick)+") THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
     '    SELECT count(*) INTO locked_count FROM (SELECT id FROM vidyanidhi.members WHERE id IN ('+members.join(',')+") AND society_id = society AND status='active' ORDER BY id FOR UPDATE) locked;",
     '    IF locked_count <> '+members.length+' THEN RETURN; END IF;',
-    '    SELECT role INTO target_role FROM vidyanidhi.staff_accounts WHERE id = ' + officerId +
-      " AND society_id = society AND enabled AND NOT password_change_required AND ((actor_role = 'admin' AND role IN ('manager','credit_officer')) OR (role='credit_officer' AND supervising_manager_id = " + session.accountId + ")) FOR SHARE;",
-    "    IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'invalid_officer', true); RETURN; END IF;",
-    '    FOREACH selected_member IN ARRAY ARRAY['+members.join(',')+']::bigint[] LOOP',
+    '    SELECT count(*) INTO locked_count FROM (SELECT s.id FROM vidyanidhi.staff_accounts s WHERE s.id IN (SELECT targets.officer_id FROM '+targets+')'+
+      " AND s.society_id=society AND s.enabled AND NOT s.password_change_required AND ((actor_role='admin' AND s.role IN ('manager','credit_officer')) OR (s.role='credit_officer' AND s.supervising_manager_id="+session.accountId+")) ORDER BY s.id FOR SHARE) locked;",
+    '    IF locked_count <> (SELECT count(DISTINCT targets.officer_id) FROM '+targets+") THEN PERFORM set_config('vidyanidhi.assignment_result', 'invalid_officer', true); RETURN; END IF;",
+    ...(quick?[
+      '    IF EXISTS (SELECT 1 FROM '+targets+' LEFT JOIN vidyanidhi.member_assignments a ON a.society_id=society AND a.member_id=targets.member_id AND a.released_at IS NULL',
+      '      WHERE a.id IS DISTINCT FROM targets.expected_id AND (targets.officer_id IS NULL OR a.officer_id IS DISTINCT FROM targets.officer_id))',
+      "    THEN PERFORM set_config('vidyanidhi.assignment_result','changed',true); RETURN; END IF;",
+    ]:[]),
+    '    FOR selected_member,target_officer,target_role IN SELECT targets.member_id,targets.officer_id,s.role FROM '+targets+
+      ' LEFT JOIN vidyanidhi.staff_accounts s ON s.society_id=society AND s.id=targets.officer_id ORDER BY targets.member_id LOOP',
     '    SELECT id, officer_id INTO current_assignment, current_officer FROM vidyanidhi.member_assignments ' +
       'WHERE society_id = society AND member_id = selected_member AND released_at IS NULL FOR UPDATE;',
     "    IF actor_role = 'manager' THEN",
     '        PERFORM 1 FROM vidyanidhi.staff_accounts WHERE society_id=society AND id=current_officer AND supervising_manager_id=' + session.accountId + ' FOR SHARE;',
     "        IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
     '    END IF;',
-    '    IF current_officer IS DISTINCT FROM ' + officerId + ' THEN',
+    '    IF current_officer IS DISTINCT FROM target_officer THEN',
     '        transition_time := clock_timestamp();',
     '        UPDATE vidyanidhi.member_assignments SET released_at = transition_time WHERE id = current_assignment;',
-    '        INSERT INTO vidyanidhi.member_assignments (society_id, member_id, officer_id, assigned_at, assigned_role) VALUES (society, selected_member, ' + officerId + ', transition_time, target_role);',
-    '        INSERT INTO vidyanidhi.assignment_audit (society_id, member_id, actor_id, prior_officer_id, new_officer_id, changed_at) VALUES (society, selected_member, ' + session.accountId + ', current_officer, ' + officerId + ', transition_time);',
+    '        new_assignment := NULL;',
+    '        IF target_officer IS NOT NULL THEN',
+    '            INSERT INTO vidyanidhi.member_assignments (society_id, member_id, officer_id, assigned_at, assigned_role) VALUES (society, selected_member, target_officer, transition_time, target_role) RETURNING id INTO new_assignment;',
+    '        END IF;',
+    '        INSERT INTO vidyanidhi.assignment_audit (society_id, member_id, actor_id, prior_officer_id, new_officer_id, changed_at) VALUES (society, selected_member, ' + session.accountId + ', current_officer, target_officer, transition_time);',
+    ...(quick?["        changes := changes || jsonb_build_array(jsonb_build_object('member',selected_member::text,'expected',new_assignment::text,'officer',current_officer::text));"]:[]),
     '    END IF;',
     '    END LOOP;',
-    "    PERFORM set_config('vidyanidhi.assignment_result', 'saved', true);",
+    "    PERFORM set_config('vidyanidhi.assignment_result', "+(quick?'changes::text':"'saved'")+", true);",
     'END;',
     '$assignment$;',
     "SELECT current_setting('vidyanidhi.assignment_result');",
@@ -2942,7 +3123,7 @@ async function memberAssignment(request, response, url) {
     "SELECT coalesce(json_agg(recent),'[]'::json) FROM (SELECT to_char(a.changed_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI') AS changed," +
     ' actor.username AS actor, prior.username AS prior, next.username AS next FROM vidyanidhi.assignment_audit a ' +
     'JOIN vidyanidhi.staff_accounts actor ON (actor.society_id,actor.id)=(a.society_id,a.actor_id) ' +
-    'JOIN vidyanidhi.staff_accounts next ON (next.society_id,next.id)=(a.society_id,a.new_officer_id) ' +
+    'LEFT JOIN vidyanidhi.staff_accounts next ON (next.society_id,next.id)=(a.society_id,a.new_officer_id) ' +
     'LEFT JOIN vidyanidhi.staff_accounts prior ON (prior.society_id,prior.id)=(a.society_id,a.prior_officer_id) ' +
     'WHERE a.society_id=' + singleSociety + ' AND a.member_id=' + memberId +
     (access.role === 'manager' ? ' AND a.actor_id=' + session.accountId : '') + ' ORDER BY a.id DESC LIMIT 20) recent;'
@@ -4064,6 +4245,126 @@ function openingLoanContracts(input, members, openingDay) {
   }
   return {count:seen.size,missing:[...expected].filter(([member,principal])=>principal>0n&&!seen.has(member)).map(([member])=>member)};
 }
+
+function enhanceQuickAssignment() {
+  const root=document.getElementById('quick-assignment');
+  const filters=root.querySelector('#assignment-filters');
+  const form=root.querySelector('#assignment-submit');
+  const officer=root.querySelector('#assignment-officer');
+  const list=root.querySelector('#assignment-list');
+  const pages=root.querySelector('#assignment-pages');
+  const total=root.querySelector('#assignment-total');
+  const selection=root.querySelector('#assignment-selection');
+  const all=root.querySelector('#assignment-all');
+  const bulk=root.querySelector('#assignment-bulk');
+  const selected=new Map();
+  const number=new Intl.NumberFormat('bn-BD');
+  const limit=Number(root.dataset.limit);
+  let activeRequest;
+  const memberKey=input=>input.value.split(':',1)[0];
+
+  function refreshSelection(message='') {
+    const visible=[];
+    for(const row of list.querySelectorAll('.assignment-row')) {
+      const checkbox=row.querySelector('input');
+      const button=row.querySelector('button');
+      const same=!officer.value||row.dataset.officer===officer.value;
+      checkbox.disabled=button.disabled=same;
+      checkbox.checked=selected.get(memberKey(checkbox))?.value===checkbox.value;
+      button.textContent=same?'বরাদ্দ আছে':row.dataset.officer?'পরিবর্তন':'বরাদ্দ দিন';
+      if(!same)visible.push(checkbox);
+    }
+    const checked=visible.filter(input=>input.checked).length;
+    all.disabled=!visible.length;
+    all.checked=visible.length>0&&checked===visible.length;
+    all.indeterminate=checked>0&&checked<visible.length;
+    bulk.disabled=!selected.size||!officer.value;
+    bulk.textContent=selected.size?number.format(selected.size)+' জনকে বরাদ্দ করুন':'নির্বাচিতদের বরাদ্দ করুন';
+    const hidden=selected.size-checked;
+    selection.textContent=message||(hidden?number.format(hidden)+' জন বর্তমান তালিকার বাইরেও নির্বাচিত':'');
+    return visible;
+  }
+
+  async function load(nextPage) {
+    activeRequest?.abort();
+    const controller=new AbortController();
+    activeRequest=controller;
+    const url=new URL(filters.action);
+    const params=new URLSearchParams(new FormData(filters));
+    const searchParams=new URLSearchParams(params);
+    searchParams.set('page',nextPage);
+    searchParams.set('data','1');
+    const endpoint=new URL(url);
+    endpoint.search=searchParams;
+    try {
+      const response=await fetch(endpoint,{signal:controller.signal});
+      if(!response.ok)throw Error('Could not load members');
+      const data=await response.json();
+      if(activeRequest!==controller)return;
+      params.set('page',data.page);
+      url.search=params;
+      form.action=url.href;
+      list.innerHTML=data.rows;
+      pages.innerHTML=data.paging;
+      total.textContent=data.total;
+      refreshSelection();
+    } catch(error) {
+      if(error.name!=='AbortError')refreshSelection('সদস্য তালিকা লোড হয়নি। আবার খুঁজুন।');
+    }
+  }
+
+  all.hidden=false;
+  list.addEventListener('change',event=>{
+    const input=event.target;
+    if(input.name!=='member')return;
+    const key=memberKey(input);
+    if(!input.checked)selected.delete(key);
+    else if(selected.has(key)||selected.size<limit)selected.set(key,{value:input.value,officer:input.closest('.assignment-row').dataset.officer});
+    else {refreshSelection('একবারে ১০০ জন পর্যন্ত বরাদ্দ দিন।');return;}
+    refreshSelection();
+  });
+  all.addEventListener('change',()=>{
+    const check=all.checked;
+    const inputs=refreshSelection();
+    for(const input of inputs) {
+      const key=memberKey(input);
+      if(!check)selected.delete(key);
+      else if(selected.has(key)||selected.size<limit)selected.set(key,{value:input.value,officer:input.closest('.assignment-row').dataset.officer});
+    }
+    refreshSelection(check&&inputs.some(input=>!selected.has(memberKey(input)))?'একবারে ১০০ জন পর্যন্ত বরাদ্দ দিন।':'');
+  });
+  officer.addEventListener('change',()=>{
+    filters.elements.officer.value=officer.value;
+    for(const [key,current] of selected)if(current.officer===officer.value)selected.delete(key);
+    const url=new URL(form.action);
+    url.searchParams.set('officer',officer.value);
+    form.action=url.href;
+    refreshSelection();
+  });
+  filters.addEventListener('submit',event=>{event.preventDefault();load(1);});
+  filters.elements.area.addEventListener('change',()=>load(1));
+  pages.addEventListener('click',event=>{
+    const link=event.target.closest('a[data-page]');
+    if(link){event.preventDefault();load(Number(link.dataset.page));}
+  });
+  form.addEventListener('submit',event=>{
+    for(const input of form.querySelectorAll('[data-selected-member]'))input.remove();
+    if(event.submitter?.name==='single')return;
+    if(!selected.size){event.preventDefault();return;}
+    for(const {value} of selected.values()){
+      const input=document.createElement('input');
+      input.type='hidden';
+      input.name='member';
+      input.value=value;
+      input.dataset.selectedMember='';
+      form.append(input);
+    }
+  });
+  refreshSelection();
+}
+
+const quickAssignmentScript='('+enhanceQuickAssignment.toString()+')();';
+const quickAssignmentHash=createHash('sha256').update(quickAssignmentScript).digest('base64');
 
 function renderAllocationPreview() {
   const format = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
@@ -5529,6 +5830,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
         url.pathname==='/photo-transfer/start' && request.method==='POST' ||
         url.pathname==='/photo-transfer/phone' && ['GET','POST'].includes(request.method)) return await photoTransfer(request,response,url);
     if (url.pathname === '/admin/officer/members' && ['GET','POST'].includes(request.method)) return await officerBulkMembers(request,response,url);
+    if (url.pathname === quickAssignmentPath && ['GET','POST'].includes(request.method)) return await quickAssignment(request,response,url);
     if ((url.pathname === '/admin/officer' && ['GET','POST'].includes(request.method)) || (url.pathname==='/admin/officer/photo' && request.method==='GET')) return await officerProfile(request,response,url);
     if (url.pathname === '/members/nid' && ['GET','POST'].includes(request.method)) return await memberNid(request,response,url);
     if (url.pathname === '/members/import' && ['GET','POST'].includes(request.method)) {
