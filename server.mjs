@@ -214,11 +214,17 @@ function workspaceMenu(role, active) {
   }).join('');
 }
 
-function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null} = {}) {
+function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
-  const links = directory ? directory.nav : workspaceMenu(role, active);
+  const adminLinks = role==='admin' && (adminSection || directory || ['cashbook','loan-approval','audit','arrears'].includes(active))
+    ? adminNavigation(adminSection || active) : '';
+  const links = adminLinks || directory?.nav || workspaceMenu(role, active);
+  const pageClasses = [
+    dashboard?'office-dashboard':'', directory?'directory-page':'', directory?.admin?'admin-master':'',
+    directory?.permissions?'permissions-page':'', adminLinks?'admin-navigation':'',
+  ].filter(Boolean).join(' ');
   return `<!doctype html>
 <html lang="bn">
 <head>
@@ -932,9 +938,37 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
       .nav a { padding: .5rem .6rem; }
       .brand { font-size: .9rem; }
     }
+    @media screen {
+      .admin-navigation .directory-brand-line { white-space:normal; overflow-wrap:anywhere; }
+      .admin-navigation .brand > span,.admin-navigation .desk-identity > span { min-inline-size:0; overflow-wrap:anywhere; }
+      .admin-navigation .session { min-inline-size:0; flex-wrap:wrap; }
+      .admin-navigation .nav a { display:flex; align-items:center; gap:.65rem; line-height:1.3; }
+      .admin-navigation .nav .desk-nav-icon { flex:0 0 1.25rem; }
+      .admin-navigation .nav-caption { min-inline-size:0; overflow-wrap:anywhere; }
+      .admin-navigation .nav a.admin-nav-subitem { padding-inline-start:2.4rem; font-size:.9rem; }
+      .admin-navigation .admin-list b { white-space:normal; text-align:end; }
+    }
+    @media screen and (min-width:721px) {
+      .admin-navigation .desktop-navigation { position:static; align-self:stretch; min-inline-size:0; grid-template-columns:minmax(0,1fr); padding:1rem .85rem; }
+      .admin-navigation .desktop-navigation::before { content:none; }
+      .admin-navigation:not(.permissions-page) .desktop-navigation { background:linear-gradient(160deg,#103e50,#0d3846); }
+      .admin-navigation:not(.permissions-page) .desktop-navigation a[aria-current=page] { background:#008565; box-shadow:none; }
+      .admin-navigation .desktop-navigation a { min-height:2.55rem; }
+      .admin-navigation.admin-master .topbar { grid-template-columns:var(--directory-side) minmax(0,1fr) minmax(0,auto); gap:0 clamp(.65rem,1.4vw,1.55rem); }
+      .admin-navigation.permissions-page .admin-header-date { flex-wrap:wrap; }
+    }
+    @media screen and (max-width:720px) {
+      .admin-navigation .workspace { grid-template-columns:minmax(0,1fr); }
+      .admin-navigation .mobile-navigation { min-inline-size:0; color:#e1f1f2; background:#103e50; border-color:#235a68; }
+      .admin-navigation .mobile-navigation .nav { padding:.35rem 0 0; border:0; background:none; }
+      .admin-navigation .mobile-navigation a { color:inherit; }
+      .admin-navigation .mobile-navigation a:hover { background:#126c70; }
+      .admin-navigation .mobile-navigation a[aria-current=page] { background:#008565; color:#fff; box-shadow:none; }
+      .admin-navigation.permissions-page .brand { color:#f1fbff; }
+    }
   </style>
 </head>
-<body${dashboard ? ' class="office-dashboard"' : directory ? ' class="directory-page'+(directory.admin?' admin-master':'')+(directory.permissions?' permissions-page':'')+'"' : ''}>
+<body${pageClasses?' class="'+pageClasses+'"':''}>
   <a class="skip" href="#main-content">মূল অংশে যান</a>
   <header class="topbar">
     <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44">${directory ? '<span><span class="directory-brand-line">বিদ্যানিধি সঞ্চয় ও ঋণদান</span><span class="directory-brand-line">সমবায় সমিতি লিমিটেড</span></span>' : '<span><small class="screen-motto">'+motto+'</small>'+societyName+'</span>'}</a>
@@ -943,8 +977,8 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   </header>
   ${printable ? printWatermark : ''}
   <div class="workspace">
-    <nav class="nav desktop-navigation" aria-label="অফিসের বিভাগ">${links}</nav>
-    <details class="mobile-navigation"><summary>অফিসের মেনু</summary><nav class="nav" aria-label="অফিসের বিভাগ">${links}</nav></details>
+    <nav class="nav desktop-navigation" aria-label="${adminLinks?'অ্যাডমিনের বিভাগ':'অফিসের বিভাগ'}">${links}</nav>
+    <details class="mobile-navigation"><summary>${adminLinks?'অ্যাডমিন মেনু':'অফিসের মেনু'}</summary><nav class="nav" aria-label="${adminLinks?'অ্যাডমিনের বিভাগ':'অফিসের বিভাগ'}">${links}</nav></details>
     <main id="main-content">${directory ? (directory.breadcrumb || '')+'<div class="directory-heading"><h1>'+title+'</h1>'+directory.action+'</div>' : '<h1>'+title+'</h1>'}${reportActions}<div class="${dashboard || directory ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
@@ -953,6 +987,28 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
 }
 
 const adminDashboardPath = '/office/admin-dashboard';
+
+function adminNavigation(active) {
+  const items = [
+    ['admin-dashboard','▦','অ্যাডমিন ড্যাশবোর্ড',adminDashboardPath],
+    ['officers','♙','অফিসার ও পারমিশন',officerPermissionsPath],
+    ['members','♧','সদস্য ব্যবস্থাপনা','/members'],
+    ['loans','৳','ঋণ অনুমোদন ও চক্র','/loans'],
+    ['reports','▣','দৈনিক আদায় ও অডিট','/reports/daily'],
+    ['cashbook','▤','ক্যাশ ও ব্যাংক লেজার','/reports/cashbook'],
+    ['admin-settings','⚙','সেটিংস ও কনফিগারেশন',adminDashboardPath+'?view=settings'],
+  ];
+  const section = active==='loan-approval'||active==='arrears'?'loans':active==='audit'?'reports':active;
+  if(!items.some(([key])=>key===section)) return '';
+  return items.map(([key,icon,label,href])=>{
+    const loanSection=key==='loans'&&section==='loans';
+    const current=key===section&&active!=='loan-approval';
+    return '<a href="'+href+'"'+(current?' aria-current="page"':'')+
+      '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span><span class="nav-caption">'+label+'</span></a>'+
+      (loanSection?'<a class="admin-nav-subitem" href="/loans/second"'+(active==='loan-approval'?' aria-current="page"':'')+'>দ্বিতীয় ঋণ অনুমোদন</a>'+
+        '<a class="admin-nav-subitem" href="/collection">দৈনিক আদায়</a>':'');
+  }).join('');
+}
 
 const needsSecondLoanApprovalSql = "l.decision='approved' AND l.legacy_reference IS NULL " +
   "AND vidyanidhi.requires_second_loan_approval(l.requested_bdt) " +
@@ -1008,17 +1064,6 @@ async function adminDashboardData(session,date) {
 
 function adminMasterPage(date, data, accountId, settings) {
   const target=adminDashboardPath+(settings?'?view=settings':'');
-  const navItems=[
-    ['▦','অ্যাডমিন ড্যাশবোর্ড',adminDashboardPath,!settings],
-    ['♙','অফিসার ও পারমিশন',officerPermissionsPath],
-    ['♧','সদস্য ব্যবস্থাপনা','/members'],
-    ['৳','ঋণ অনুমোদন ও চক্র','/loans'],
-    ['▣','দৈনিক আদায় ও অডিট','/reports/daily'],
-    ['▤','ক্যাশ ও ব্যাংক লেজার','/reports/cashbook'],
-    ['⚙','সেটিংস ও কনফিগারেশন',adminDashboardPath+'?view=settings',settings],
-  ];
-  const nav=navItems.map(([icon,label,href,current])=>'<a href="'+href+'"'+(current?' aria-current="page"':'')+
-    '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span>'+label+'</a>').join('');
   const avatar=(id,hasPhoto,name)=>hasPhoto?'<img class="desk-avatar" src="/admin/officer/photo?id='+escapeHtml(id)+'" alt="">':
     '<span class="desk-avatar" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(name)[Symbol.iterator]().next().value?.segment || '●')+'</span>';
   const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:1});
@@ -1070,8 +1115,8 @@ function adminMasterPage(date, data, accountId, settings) {
     '<a href="'+closingLink+'">'+(data.closed?'▣ আজকের সমাপনী দেখুন':closingPending?'▣ সমাপনীতে পোস্ট বাকি রসিদ দেখুন':'▣ আজকের কালেকশন লক করুন')+'</a>'+
     '<a href="/reports/audit?download=csv">↓ অডিট রিপোর্ট ডাউনলোড</a></nav></div></div>';
   return renderWorkspace(settings?'সেটিংস ও কনফিগারেশন':'অ্যাডমিন ড্যাশবোর্ড — সামগ্রিক মনিটরিং ও নিয়ন্ত্রণ (Admin Master Dashboard)',
-    'admin-dashboard','admin',settings?'<div class="admin-settings-grid">'+settingsLinks.map(([label,href])=>'<a class="admin-card" href="'+href+'">'+label+'</a>').join('')+'</div>':kpis+panels,
-    {directory:{nav,action:'',admin:true},deskSession});
+    settings?'admin-settings':'admin-dashboard','admin',settings?'<div class="admin-settings-grid">'+settingsLinks.map(([label,href])=>'<a class="admin-card" href="'+href+'">'+label+'</a>').join('')+'</div>':kpis+panels,
+    {directory:{action:'',admin:true},deskSession});
 }
 
 async function adminMaster(request,response,url) {
@@ -1457,9 +1502,6 @@ function officerPanel({error='',created='',password='',accounts=[],settings={},o
   const confirmation=created?'<section class="permissions-editor"><p role="status">অ্যাকাউন্ট তৈরি হয়েছে: <strong>'+escapeHtml(created)+'</strong></p>'+
     '<label for="temporary-password">একবার দেখানো অস্থায়ী পাসওয়ার্ড</label><input id="temporary-password" value="'+escapeHtml(password)+
     '" readonly autocomplete="off" spellcheck="false"><p>নিরাপদভাবে অফিসারকে দিন। প্রথমবার সাইন ইন করে তিনি এটি বদলাবেন।</p><a class="permission-action" href="'+officerPermissionsPath+'">কর্মকর্তা তালিকায় ফিরুন</a></section>':'';
-  const navItems=[['♙','অফিসার ও পারমিশন',officerPermissionsPath],['▦','অ্যাডমিন ড্যাশবোর্ড',adminDashboardPath],['♧','সদস্য ব্যবস্থাপনা','/members'],
-    ['৳','ঋণ অনুমোদন ও চক্র','/loans'],['▣','দৈনিক আদায় ও অডিট','/reports/daily'],['▤','ক্যাশ ও ব্যাংক লেজার','/reports/cashbook'],['⚙','সেটিংস ও কনফিগারেশন',adminDashboardPath+'?view=settings']];
-  const nav=navItems.map(([icon,label,href])=>'<a href="'+href+'"'+(href===officerPermissionsPath?' aria-current="page"':'')+'><span aria-hidden="true" class="desk-nav-icon">'+icon+'</span>'+label+'</a>').join('');
   const deskSession='<a class="desk-identity" href="/admin/officer?id='+accountId+'">'+
     (operator.has_photo?'<img src="/admin/officer/photo?id='+accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">অ</span>')+
     '<span><strong>'+escapeHtml(operator.display_name || 'অ্যাডমিন')+'</strong><small>অ্যাডমিন</small></span></a>'+
@@ -1467,7 +1509,7 @@ function officerPanel({error='',created='',password='',accounts=[],settings={},o
   return renderWorkspace('অফিসার ও পারমিশন কন্ট্রোল (Officer & Permissions Management)','officers','admin',
     '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
     (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+(created?confirmation:table+editor+aux+configuration+form),
-    {directory:{nav,action:created?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
+    {directory:{action:created?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
 }
 
 async function officerBulkMembers(request,response,url) {
@@ -2542,15 +2584,7 @@ function renderMemberDirectory(rows, access, options) {
     const params = new URLSearchParams(Object.entries({...filters,...change}).filter(([,value]) => value));
     return '/members'+(params.size ? '?'+escapeHtml(params) : '');
   };
-  const navItems = role === 'admin' ? [
-    ['▦','অ্যাডমিন ড্যাশবোর্ড','Admin Master',adminDashboardPath],
-    ['♙','অফিসার ও পারমিশন','Officers & Roles',officerPermissionsPath],
-    ['♧','সদস্য ব্যবস্থাপনা','Member Management','/members'],
-    ['৳','ঋণ অনুমোদন ও চক্র','Loan Approval','/loans'],
-    ['▣','দৈনিক আদায় ও অডিট','Daily Audit','/reports/daily'],
-    ['▤','ক্যাশ ও ব্যাংক লেজার','Cash & Bank','/reports/cashbook'],
-    ['⚙','সেটিংস ও কনফিগারেশন','Settings',adminDashboardPath+'?view=settings'],
-  ] : [
+  const navItems = [
     ['▦','অফিস ডেস্ক','Dashboard','/office'],
     ['♧','সদস্য','Members','/members'],
     ['৳','ঋণ ব্যবস্থাপনা','Loan Management','/loans'],
@@ -2560,7 +2594,7 @@ function renderMemberDirectory(rows, access, options) {
     ['⚙','সেটিংস','Settings','/admin/officer?id='+accountId],
   ];
   const nav = navItems.map(([icon,label,english,path]) =>
-    '<a href="'+path+'"'+((filters.view ? english==='Savings' : (english==='Members' || english==='Member Management'))?' aria-current="page"':'')+
+    '<a href="'+path+'"'+((filters.view ? english==='Savings' : english==='Members')?' aria-current="page"':'')+
     '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span><span class="nav-caption">'+label+'<small>'+english+'</small></span></a>').join('');
   const stat = (icon,label,value) => '<div><span class="directory-stat-icon" aria-hidden="true">'+icon+
     '</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
@@ -2997,7 +3031,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
       (receipts?'<ul class="items">'+receipts+'</ul>':'<p>অপেক্ষমাণ রসিদ নেই।</p>')+
       '<nav class="member-list-pagination" aria-label="রসিদের পৃষ্ঠা">'+
       (page>1?'<a href="'+href(page-1)+'">আগের পৃষ্ঠা</a>':'')+
-      (Number(report.count)>page*50?'<a href="'+href(page+1)+'">পরের পৃষ্ঠা</a>':'')+'</nav>');
+      (Number(report.count)>page*50?'<a href="'+href(page+1)+'">পরের পৃষ্ঠা</a>':'')+'</nav>',{adminSection:'reports'});
   }
 
   const cashbookUrl = '/reports/cashbook?day=' + escapeHtml(date) + '#daily-cash-closing';
@@ -3052,7 +3086,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
   return renderWorkspace('দৈনিক আদায় ও অডিট মনিটরিং (Daily Collection Audit)', 'reports', role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
     '<p class="desk-date">অফিসারদের মোবাইল ও ডেস্কটপ আদায় নিরীক্ষা, যাচাইকরণ এবং অডিট ক্লোজিং · তারিখ: <time datetime="' + escapeHtml(date) + '">' + escapeHtml(date) + '</time></p>' +
-    kpis + auditTable + activityLog);
+    kpis + auditTable + activityLog,{adminSection:'reports'});
 }
 
 async function dailyReport(request, response, url) {
