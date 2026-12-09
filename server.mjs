@@ -691,6 +691,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .directory-page.permissions-page .session .desk-identity,.directory-page.permissions-page .session button { color:#f1fbff; }
     .directory-page.permissions-page .session .desk-identity small { color:#afc9cf; }
     .permissions-page .directory-heading { margin-bottom:.35rem; }
+    .permissions-page .directory-heading h1 { font-size:clamp(1.35rem,1.66vw,1.65rem); }
     .permissions-page .desktop-navigation a[aria-current=page] { background:#17615d; }
     .permissions-page .directory-frame,.permissions-settings,.permissions-editor { background:#102e38; border:1px solid #29605f; border-radius:.55rem; color:#f1fbff; }
     .directory-page.permissions-page .directory-table-wrap,.directory-page.permissions-page .directory-table { background:#102e38; }
@@ -721,6 +722,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .permissions-settings .settings-cap input { width:8rem; }
     .permissions-editor input,.permissions-editor select,.permissions-settings input { background:#0d242e; color:#f1fbff; border-color:#598187; }
     .permissions-editor .permission-action,.permissions-settings .permission-action { color:#f1fbff; }
+    .permissions-page .permissions-editor summary { color:#e4fbf5; }
     .permissions-editor .settings-line { margin:.45rem 0; }
     .permissions-page .permission-note { margin:.25rem 0 .85rem; }
     .permissions-page .permission-editor-tools { display:grid; gap:.45rem; }
