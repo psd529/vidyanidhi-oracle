@@ -686,6 +686,30 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .directory-pagination { display:flex; justify-content:space-between; align-items:center; gap:.65rem; flex-wrap:wrap; padding:.7rem .85rem; }
     .directory-pagination nav { display:flex; gap:.28rem; }
     .directory-pagination nav a { min-width:1.65rem; text-align:center; padding:.18rem .35rem; border:1px solid var(--directory-line); border-radius:.3rem; text-decoration:none; }
+    .profile-breadcrumb { display:flex; gap:.5rem; color:#475766; margin-bottom:.75rem; }
+    .directory-page .member-profile-overview { grid-template-columns:minmax(14rem,.96fr) minmax(0,2fr); border-color:var(--directory-line); border-radius:.6rem; box-shadow:0 2px 4px #13253412; }
+    .directory-page .member-identity { align-items:flex-start; padding:1rem; }
+    .directory-page .member-identity h2 { font-size:1.2rem; }
+    .directory-page .member-identity p { font-size:.85rem; }
+    .directory-page .profile-overview-main .profile-metrics { grid-template-columns:repeat(auto-fit,minmax(min(100%,5.9rem),1fr)); gap:.6rem; }
+    .directory-page .profile-metrics div { padding:0; border:0; background:transparent; }
+    .directory-page .profile-metrics dd { font-size:1.03rem; }
+    .directory-page .profile-actions { gap:.38rem; margin-top:.3rem; }
+    .directory-page .profile-actions a { min-height:1.95rem; padding:.35rem .5rem; border:1px solid var(--directory-line); border-radius:.38rem; color:#182c3a; text-decoration:none; font-size:.84rem; }
+    .directory-page .profile-actions .profile-primary { background:#008465; color:#fff; }
+    .profile-quick-label { display:block; margin-top:.65rem; padding-top:.55rem; border-top:1px solid var(--directory-line); color:#475766; }
+    .profile-member-qr { display:flex; align-items:center; gap:.4rem; }
+    .profile-member-qr img { display:block; width:2rem; height:2rem; }
+    .directory-page .member-profile-tabs { border-bottom:1px solid var(--directory-line); margin:.9rem 0 0; border-radius:0; padding:0; background:none; }
+    .directory-page .member-profile-tabs a { padding:.65rem .75rem; text-decoration:none; border-bottom:2px solid transparent; border-radius:0; }
+    .directory-page .member-profile-tabs a[aria-current] { border-bottom-color:#008465; color:#075d50; }
+    .directory-page .ledger-table { min-width:830px; }
+    .ledger-source { display:inline-block; padding:.16rem .42rem; border-radius:.32rem; background:#e9eef3; }
+    .ledger-source.mobile { background:#d9f1e7; }
+    .directory-page .ledger-table .collection-receipt { margin:0; }
+    .directory-page .profile-panel { background:#fff; border-color:var(--directory-line); }
+    @media (max-width:850px) { .directory-page .member-profile-overview { grid-template-columns:1fr; } }
+    @media (max-width:720px) { .directory-page .ledger-table { min-width:0; } }
     .directory-page .collection-desk-layout { grid-template-columns:minmax(0,3.2fr) minmax(13rem,1fr); }
     .directory-page .collection-desk-banner { border-color:var(--directory-line); box-shadow:0 2px 4px #13253412; }
     .directory-page .collection-desk-banner > div { display:flex; align-items:flex-start; gap:.6rem; }
@@ -809,7 +833,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   <div class="workspace">
     <nav class="nav desktop-navigation" aria-label="অফিসের বিভাগ">${links}</nav>
     <details class="mobile-navigation"><summary>অফিসের মেনু</summary><nav class="nav" aria-label="অফিসের বিভাগ">${links}</nav></details>
-    <main id="main-content">${directory ? '<div class="directory-heading"><h1>'+title+'</h1>'+directory.action+'</div>' : '<h1>'+title+'</h1>'}${reportActions}<div class="${dashboard || directory ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
+    <main id="main-content">${directory ? (directory.breadcrumb || '')+'<div class="directory-heading"><h1>'+title+'</h1>'+directory.action+'</div>' : '<h1>'+title+'</h1>'}${reportActions}<div class="${dashboard || directory ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
 </body>
@@ -1644,6 +1668,58 @@ async function importMemberNames(request, response) {
 }
 
 const profileCurrency = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+const profileDate = new Intl.DateTimeFormat('bn-BD',{dateStyle:'medium',timeZone:'Asia/Dhaka'});
+function memberDate(value) {
+  return value ? profileDate.format(new Date(value+'T00:00:00Z')) : 'তথ্য বাকি';
+}
+
+async function memberLedger(scope, canSeeWithdrawals) {
+  return JSON.parse(await query([
+    'WITH member_scope AS (SELECT m.society_id,m.id AS member_id,a.id AS actor_id,a.role '+scope+'),',
+    'accounts AS (SELECT s.* FROM member_scope ms JOIN vidyanidhi.savings_accounts s USING(society_id,member_id)),',
+    'collections AS (SELECT c.id,c.recorded_at,c.entry_source,c.purpose,a.officer_id,o.role,coalesce(o.display_name,o.username) AS officer,',
+    'j.id AS journal_id,j.posted_at,lp.application_id,lp.amount_bdt,',
+    "(SELECT coalesce(sum(l.amount_bdt),0) FROM vidyanidhi.journal_lines l WHERE (l.society_id,l.journal_id)=(j.society_id,j.id) AND l.side='credit' AND l.account_code='member_savings_payable') AS savings,",
+    '(SELECT count(*) FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(ms.society_id,ms.member_id) AND d.application_id<=lp.application_id) AS cycle_no,',
+    "(ms.role IN ('admin','manager') OR a.officer_id=ms.actor_id) AS show_row",
+    'FROM member_scope ms JOIN vidyanidhi.member_assignments a USING(society_id,member_id)',
+    'JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id)',
+    'JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(a.society_id,a.officer_id)',
+    'LEFT JOIN vidyanidhi.journal_entries j ON (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL',
+    'LEFT JOIN vidyanidhi.loan_receipt_postings lp ON (lp.society_id,lp.collection_id)=(c.society_id,c.id)),',
+    'events AS (SELECT opened_at AS event_at,0 AS event_order,id AS sort_id,opened_at AS displayed_at,NULL::text AS receipt,NULL::text AS voucher,',
+    "NULL::text AS officer,NULL::text AS role,NULL::text AS entry_source,'opening' AS kind,0::bigint AS cycle_no,0::numeric AS installment,0::numeric AS savings,opening_bdt AS change,false AS show_row,true AS posted FROM accounts",
+    'UNION ALL SELECT coalesce(posted_at,recorded_at),1,coalesce(journal_id,id),recorded_at,id::text,NULL,officer,role,entry_source,purpose,cycle_no,',
+    "CASE WHEN purpose='regular' THEN coalesce(amount_bdt,0) ELSE 0 END,savings,savings,show_row,posted_at IS NOT NULL FROM collections",
+    'UNION ALL SELECT j.posted_at,1,j.id,j.posted_at,NULL,j.id::text,coalesce(o.display_name,o.username),o.role,NULL,\'withdrawal\',0,0,-w.amount_bdt,-w.amount_bdt,',
+    canSeeWithdrawals?'true,true':'false,true',
+    'FROM accounts s JOIN vidyanidhi.savings_withdrawals w ON (w.society_id,w.account_id)=(s.society_id,s.id)',
+    'JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(w.society_id,w.journal_id) AND j.posted_at IS NOT NULL',
+    'JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(j.society_id,j.created_by)),',
+    'balances AS (SELECT events.*,sum(change) OVER(ORDER BY event_at,event_order,sort_id,kind ROWS UNBOUNDED PRECEDING) AS balance FROM events)',
+    "SELECT coalesce(json_agg(x ORDER BY displayed_at DESC,sort_id DESC),'[]'::json) FROM (SELECT * FROM balances WHERE show_row ORDER BY displayed_at DESC,sort_id DESC LIMIT 50) x;"
+  ].join(' ')));
+}
+
+function memberLedgerTable(rows, money) {
+  const time = new Intl.DateTimeFormat('bn-BD',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Dhaka'});
+  const headers = [['তারিখ ও সময়','Date & Time'],['বিবরণ','Particulars'],['সংগ্রহকারী অফিসার','Officer'],['কিস্তি আদায় (৳)',''],['সঞ্চয় জমা (৳)',''],['লেনদেন মাধ্যম',''],['সঞ্চয় স্থিতি',''],['রসিদ','']];
+  const lines = rows.map(row => {
+    const description = row.kind==='withdrawal'?'সঞ্চয় উত্তোলন':row.kind==='fund'?'আপৎকালীন তহবিল':!row.posted?'হিসাবভুক্তির অপেক্ষায়':
+      (row.installment>0 ? loanOrdinal(row.cycle_no)+' ঋণের কিস্তি'+(row.savings>0?' ও সঞ্চয়':''):'সঞ্চয় জমা');
+    const source = ({desktop:'ডেস্কটপ এন্ট্রি',mobile:'মোবাইল সিঙ্ক'}[row.entry_source]) || '—';
+    const collector = (officeRoles[row.role] || '')+' '+row.officer;
+    const receipt = row.receipt ? ['রসিদ','/print/receipt?id='+escapeHtml(row.receipt)] : ['ভাউচার','/print/voucher?id='+escapeHtml(row.voucher)];
+    const cells = [escapeHtml(time.format(new Date(row.displayed_at))),description,escapeHtml(collector),
+      row.posted?money(row.installment):'—',row.posted?money(row.savings):'—',
+      '<span class="ledger-source'+(row.entry_source==='mobile'?' mobile':'')+'">'+source+'</span>',
+      row.posted?money(row.balance):'—','<a class="collection-receipt" href="'+receipt[1]+'">▤ '+receipt[0]+'</a>'];
+    return '<tr>'+cells.map((cell,i)=>'<td data-label="'+headers[i][0]+'">'+cell+'</td>').join('')+'</tr>';
+  }).join('');
+  return '<section class="directory-frame" aria-label="ঋণ ও সঞ্চয় লেনদেন লেজার"><div class="directory-table-wrap"><table class="directory-table ledger-table"><thead><tr>'+
+    headers.map(([bn,en])=>'<th scope="col">'+bn+(en?'<small>'+en+'</small>':'')+'</th>').join('')+'</tr></thead><tbody>'+lines+
+    '</tbody></table>'+(lines?'':'<p class="approval-empty">এখনও কোনো লেনদেন নেই।</p>')+'</div></section>';
+}
 
 async function memberProfile(request,response,url) {
   const session = activeSession(request);
@@ -1760,25 +1836,40 @@ async function memberProfile(request,response,url) {
       scope + editPolicy + ' FOR SHARE OF a) RETURNING id;');
     return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
-    "(SELECT o.username FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,right(m.national_id,4) AS nid_suffix,a.display_name AS operator_name,a.photo_bytes IS NOT NULL AS operator_photo,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
+    "(SELECT json_build_object('name',coalesce(o.display_name,o.username),'role',o.role,'manager',supervisor.display_name) FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
+    "LEFT JOIN vidyanidhi.staff_accounts supervisor ON (supervisor.society_id,supervisor.id)=(o.society_id,o.supervising_manager_id) "+
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
   if (!row) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const member = JSON.parse(row);
   const canEdit=access.role==='admin' || ((access.canEdit || access.canRegister) && member.can_manage_member);
+  const qrPath=path+'&amp;view=qr';
+  if (url.searchParams.get('view')==='qr') {
+    const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
+    const result=await promisify(execFile)('/usr/bin/qrencode',['-s','5','-m','4','-o','-',new URL(path,origin).href],{encoding:'buffer',timeout:2000});
+    return send(response,200,result.stdout,'image/png');
+  }
+  if (url.searchParams.get('view')==='id-card') {
+    return printPage(response,'সদস্য পরিচয়পত্র',
+      '<style>.member-card-print{display:flex;align-items:center;gap:1rem;max-width:25rem;padding:1rem;border:1px solid #89aca7;border-radius:.6rem}.member-card-print img{object-fit:cover;border-radius:.35rem}.member-card-print p{margin:.2rem 0}</style>'+
+      '<section class="member-card-print">'+(member.photo?'<img src="'+photoPath+'" alt="সদস্যের ছবি" width="72" height="72">':'')+
+      '<div><strong>'+escapeHtml(member.full_name)+'</strong><p>সদস্য নম্বর '+escapeHtml(member.member_number)+'</p><p>'+escapeHtml(memberStatuses[member.status] || '')+
+      '</p></div><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR" width="66" height="66"></section>',path);
+  }
   const savings = await savingsDetails(session,id,'NULL',true);
   if (!savings) return send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
   const loan = await query([
-    'SELECT row_to_json(r) FROM (SELECT d.application_id::text AS id,',
+    'SELECT row_to_json(r) FROM (SELECT d.application_id::text AS id,d.principal_bdt::text AS principal,p.paid::text AS paid,due.installments,due.paid_installments,',
     'round(coalesce(d.legacy_principal_due,d.principal_bdt)+d.profit_bdt-p.paid,2)::text AS balance,',
     'round(greatest(due.past-p.paid,0),2)::text AS overdue,',
     'round(greatest(due.through_today-greatest(due.past,p.paid),0),2)::text AS today',
     'FROM vidyanidhi.disbursed_loans d CROSS JOIN LATERAL (SELECT coalesce(sum(amount_bdt),0) AS paid',
     "FROM vidyanidhi.loan_receipt_postings WHERE (society_id,application_id)=(d.society_id,d.application_id) AND purpose='repayment') p",
-    'CROSS JOIN LATERAL (SELECT coalesce(sum(principal_bdt+profit_bdt) FILTER (WHERE due_on<current_day),0) AS past,',
-    'coalesce(sum(principal_bdt+profit_bdt) FILTER (WHERE due_on<=current_day),0) AS through_today',
-    'FROM vidyanidhi.loan_installments CROSS JOIN (SELECT (clock_timestamp() AT TIME ZONE \'Asia/Dhaka\')::date AS current_day) t',
-    'WHERE (society_id,application_id)=(d.society_id,d.application_id)) due',
+    'CROSS JOIN LATERAL (SELECT coalesce(sum(amount) FILTER (WHERE due_on<current_day),0) AS past,',
+    'coalesce(sum(amount) FILTER (WHERE due_on<=current_day),0) AS through_today,count(*) AS installments,count(*) FILTER (WHERE running<=p.paid) AS paid_installments',
+    'FROM (SELECT due_on,principal_bdt+profit_bdt AS amount,sum(principal_bdt+profit_bdt) OVER(ORDER BY installment_no) AS running',
+    'FROM vidyanidhi.loan_installments WHERE (society_id,application_id)=(d.society_id,d.application_id)) schedule',
+    'CROSS JOIN (SELECT (clock_timestamp() AT TIME ZONE \'Asia/Dhaka\')::date AS current_day) t) due',
     'WHERE d.settled_at IS NULL AND (d.society_id,d.member_id) IN (SELECT m.society_id,m.id ' + scope + ')) r;',
   ].join(' '));
   const activeLoan = loan ? JSON.parse(loan) : null;
@@ -1787,7 +1878,7 @@ async function memberProfile(request,response,url) {
     'SELECT l.id::text AS id, (SELECT count(*) + CASE WHEN d.application_id IS NULL THEN 1 ELSE 0 END',
     'FROM vidyanidhi.disbursed_loans prior WHERE (prior.society_id,prior.member_id)=(l.society_id,l.member_id)',
     'AND prior.application_id<=l.id)::text AS cycle_no, l.requested_bdt::text AS amount, l.purpose, l.decision,',
-    'l.submitted_at::date::text AS submitted_on, d.disbursed_on::text AS disbursed_on,',
+    "l.submitted_at::date::text AS submitted_on, d.disbursed_on::text AS disbursed_on,(d.settled_at AT TIME ZONE 'Asia/Dhaka')::date::text AS settled_on,",
     'CASE WHEN d.application_id IS NULL THEN NULL ELSE round(greatest(coalesce(d.legacy_principal_due,d.principal_bdt)+d.profit_bdt-',
     "(SELECT coalesce(sum(p.amount_bdt),0) FROM vidyanidhi.loan_receipt_postings p WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='repayment'),0),2)::text END AS balance",
     'FROM vidyanidhi.loan_applications l LEFT JOIN vidyanidhi.disbursed_loans d ON (d.society_id,d.application_id)=(l.society_id,l.id)',
@@ -1805,8 +1896,6 @@ async function memberProfile(request,response,url) {
     '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form>'+photoQrButton('member',id)+'</details>' : '';
-  const dateLabel=new Intl.DateTimeFormat('bn-BD',{dateStyle:'medium',timeZone:'Asia/Dhaka'});
-  const memberDate=value=>value?dateLabel.format(new Date(value+'T00:00:00Z')):'তথ্য বাকি';
   const identity = access.role==='credit_officer' && !canEdit?'':'<section class="profile-panel"><h3>নিবন্ধনের তথ্য</h3><dl>'+
     '<dt>জন্মতারিখ</dt><dd>'+memberDate(member.birth_on)+'</dd><dt>যোগদানের তারিখ</dt><dd>'+memberDate(member.joined_on)+'</dd>'+
     '<dt>বর্তমান ঠিকানা</dt><dd>'+escapeHtml(member.current_address??'তথ্য বাকি')+'</dd>'+
@@ -1835,36 +1924,39 @@ async function memberProfile(request,response,url) {
       '<button>তথ্য সংরক্ষণ করুন</button></form></details>':'')+'</section>';
   const accounts = savings.accounts.map(item => '<li>' + escapeHtml(item.label) + ' · ' +
     escapeHtml(moneyLabel(item.balance)) + '</li>').join('');
-  const metrics = [['মোট সঞ্চয়',moneyLabel(savings.savings_total)]];
-  if (activeLoan) metrics.push(['ঋণের অবশিষ্ট',moneyLabel(activeLoan.balance)],
-    ['আগের বকেয়া',moneyLabel(activeLoan.overdue)],['আজকের কিস্তি বাকি',moneyLabel(activeLoan.today)]);
-  const profileLinks = [
-    ...(access.canCollect && member.own_assignment ? [['/members/collection?id=', 'আদায় নিন']] : []),
-    ['/members/savings?id=', 'সঞ্চয় হিসাব'],
-    ['/members/savings?id=', 'প্রিন্টযোগ্য বিবরণী', '&amp;view=statement'],
+  const completed = cycles.filter(cycle=>cycle.settled_on).sort((a,b)=>Number(b.cycle_no)-Number(a.cycle_no));
+  const currentCycle = cycles.find(cycle=>cycle.id===activeLoan?.id);
+  const loanCount = cycles.filter(cycle=>cycle.disbursed_on).reduce((max,cycle)=>Math.max(max,Number(cycle.cycle_no)),0);
+  const nextLoan = loanOrdinal(loanCount+1)+' ঋণ';
+  const bn = new Intl.NumberFormat('bn-BD');
+  const officerName = member.officer ? [officeRoles[member.officer.role],member.officer.name].filter(Boolean).join(' ') : 'বরাদ্দ হয়নি';
+  const overdue = activeLoan ? Number(activeLoan.overdue) : 0;
+  const metrics = [
+    ['দায়িত্বপ্রাপ্ত অফিসার',officerName,member.officer?.manager?'তত্ত্বাবধানে '+member.officer.manager:''],
+    ['মোট সঞ্চয় স্থিতি',moneyLabel(savings.savings_total),''],
+    ['চলতি ঋণ'+(currentCycle?' ('+loanOrdinal(currentCycle.cycle_no)+' ঋণ)':''),activeLoan?moneyLabel(activeLoan.principal):'নেই',activeLoan?'অবশিষ্ট '+moneyLabel(activeLoan.balance):''],
+    ['পরিশোধিত',activeLoan?moneyLabel(activeLoan.paid):'—',activeLoan?bn.format(activeLoan.paid_installments)+'/'+bn.format(activeLoan.installments)+' কিস্তি':''],
+    ['বকেয়া',overdue>0?moneyLabel(activeLoan.overdue):'নেই',activeLoan && Number(activeLoan.today)>0?'আজ বাকি '+moneyLabel(activeLoan.today):''],
+    ['ঋণ চক্র ইতিহাস',loanCount?loanOrdinal(loanCount)+' ঋণ':'চক্র নেই',completed[0]?loanOrdinal(completed[0].cycle_no)+' ঋণ পরিশোধিত':''],
   ];
-  if (access.canAssign && member.status==='active') profileLinks.push(['/members/assignment?id=', 'দায়িত্ব বণ্টন']);
-  if (member.status==='active' && (access.role==='admin' || member.own_assignment)) profileLinks.push(['/loans/new?id=', 'ঋণ আবেদন করুন']);
-  const links = '<nav class="profile-actions" aria-label="সদস্যের কাজ">' +
-    profileLinks.map(([base,label,suffix=''],index) =>
-      '<a'+(index===0?' class="profile-primary"':'')+' href="' + base + id + suffix + '">' + label + '</a>').join('') + '</nav>';
-  const receipts = savings.activity.slice(0,5).map(row =>
-    '<li><a href="/print/receipt?id=' + escapeHtml(row.receipt) + '">রসিদ ' + escapeHtml(row.receipt) + '</a> · ' +
-    escapeHtml(row.day) + ' · ৳' + escapeHtml(row.amount) + (row.status === 'pending' ? ' · পোস্ট অপেক্ষমাণ' : ' · পোস্ট হয়েছে') + '</li>').join('');
-  const withdrawals = savings.withdrawals.slice(0,5).map(row =>
-    '<li><a href="/print/voucher?id=' + escapeHtml(row.journal) + '">ভাউচার ' + escapeHtml(row.journal) + '</a> · ' +
-    escapeHtml(row.day) + ' · ' + escapeHtml(row.label) + ' · ৳' + escapeHtml(row.amount) + '</li>').join('');
-  const activity = '<section id="transactions" class="profile-panel profile-ledger"><h3>ঋণ ও সঞ্চয় লেনদেন লেজার</h3>' + (receipts || withdrawals ? '<div class="profile-grid">' +
-    (receipts ? '<section class="profile-panel"><h3>সাম্প্রতিক আদায়ের রসিদ</h3><ul>' + receipts + '</ul></section>' : '') +
-    (withdrawals ? '<section class="profile-panel"><h3>সাম্প্রতিক সঞ্চয় উত্তোলন</h3><ul>' + withdrawals + '</ul></section>' : '') + '</div>' : '<p class="profile-empty">এখনও কোনো পোস্ট করা লেনদেন নেই।</p>') + '</section>';
+  const profileLinks = [];
+  if (access.canCollect && member.own_assignment && member.status==='active') profileLinks.push(['/members/collection?id='+id,'＋ কিস্তি ও সঞ্চয় জমা','profile-primary']);
+  if (member.status==='active' && (access.role==='admin' || member.own_assignment)) profileLinks.push(['/loans/new?id='+id,'নতুন ঋণ আবেদন ('+nextLoan+')']);
+  profileLinks.push([path+'&amp;view=id-card','▣ আইডি কার্ড প্রিন্ট করুন']);
+  if (canEdit) profileLinks.push([path+'&amp;tab=documents#documents','✎ প্রোফাইল এডিট']);
+  if (access.canAssign && member.status==='active') profileLinks.push(['/members/assignment?id='+id,'কর্মকর্তা বরাদ্দ']);
+  const links = '<span class="profile-quick-label">Quick Action</span><nav class="profile-actions" aria-label="সদস্যের কাজ">'+
+    profileLinks.map(([href,label,style])=>'<a'+(style?' class="'+style+'"':'')+' href="'+href+'">'+label+'</a>').join('')+'</nav>';
   const cycleRows = cycles.map(cycle => {
-    const state = cycle.balance === null ?
-      (cycle.decision === 'approved' ? 'অনুমোদিত · বিতরণ অপেক্ষমাণ' : cycle.decision === 'pending' ? 'অনুমোদনের অপেক্ষায়' : cycle.decision === 'rejected' ? 'বাতিল' : escapeHtml(cycle.decision)) :
-      (Number(cycle.balance) <= 0 ? 'পরিশোধিত' : 'চলমান');
-    return '<tr><td>' + escapeHtml(cycle.cycle_no) + 'ম ঋণ</td><td>' + escapeHtml(memberDate(cycle.submitted_on)) + '</td><td>' + escapeHtml(moneyLabel(cycle.amount)) + '</td><td>' + escapeHtml(cycle.purpose || '—') + '</td><td>' + state + '</td><td>' + (cycle.balance === null ? '—' : escapeHtml(moneyLabel(cycle.balance))) + '</td></tr>';
+    const state = cycle.settled_on?'পরিশোধিত':cycle.balance!==null?'চলমান':
+      cycle.decision==='approved'?'অনুমোদিত · বিতরণ অপেক্ষমাণ':cycle.decision==='rejected'?'বাতিল':'অনুমোদনের অপেক্ষায়';
+    return '<tr><td>'+loanOrdinal(cycle.cycle_no)+' ঋণ</td><td>'+escapeHtml(memberDate(cycle.disbursed_on || cycle.submitted_on))+'</td><td>'+
+      moneyLabel(cycle.amount)+'</td><td>'+escapeHtml(cycle.purpose || '—')+'</td><td>'+state+'</td><td>'+
+      (cycle.balance===null?'—':moneyLabel(cycle.balance))+'</td></tr>';
   }).join('');
-  const loanCycles = '<section id="loan-cycles" class="profile-panel profile-cycle-history"><h3>ঋণ চক্রের ইতিহাস</h3>' + (cycles.length ?
-    '<div class="table-scroll"><table class="data-table"><thead><tr><th>চক্র</th><th>আবেদনের তারিখ</th><th>আবেদনের পরিমাণ</th><th>উদ্দেশ্য</th><th>অবস্থা</th><th>অবশিষ্ট</th></tr></thead><tbody>' + cycleRows + '</tbody></table></div>' : '<p class="profile-empty">ঋণের কোনো আবেদন বা চক্র নেই।</p>') + '</section>';
+  const loanCycles = '<section id="loan-cycles" class="profile-panel profile-cycle-history"><h3>ঋণ চক্রের ইতিহাস</h3>'+(cycles.length ?
+    '<div class="table-scroll"><table><thead><tr><th>চক্র</th><th>তারিখ</th><th>আবেদনের পরিমাণ</th><th>উদ্দেশ্য</th><th>অবস্থা</th><th>অবশিষ্ট</th></tr></thead><tbody>'+
+    cycleRows+'</tbody></table></div>':'<p class="profile-empty">ঋণের কোনো আবেদন বা চক্র নেই।</p>')+'</section>';
   const statusForm=access.role==='admin'?'<details class="profile-panel"><summary>সদস্যের অবস্থা বদলান</summary>'+
     '<form action="/members/status?id='+id+'" method="post"><label for="membership-status">সদস্যের অবস্থা</label>'+
     '<select id="membership-status" name="status">'+Object.entries(memberStatuses).map(([value,label])=>
@@ -1887,21 +1979,48 @@ async function memberProfile(request,response,url) {
     '<div class="profile-detail-grid">'+basicForm+form+identity+contact+statusForm+deleteForm+
     (access.role==='admin' && member.has_nid_document?'<section class="profile-panel"><h3>NID নথি</h3><p><a href="/members/nid-image?id='+id+'&amp;side=front">সামনের ছবি</a> · <a href="/members/nid-image?id='+id+'&amp;side=back">পেছনের ছবি</a></p></section>':'')+
       '</div></section>':'';
-  const profileTabs='<nav class="member-profile-tabs" aria-label="সদস্য প্রোফাইল বিভাগ"><a href="#transactions">লেনদেন লেজার</a><a href="#loan-cycles">ঋণ চক্র</a>'+(hasDetails?'<a href="#documents">সদস্য তথ্য ও নথি</a>':'')+'</nav>';
-  return send(response,200,renderWorkspace('সদস্য প্রোফাইল','members',access.role,
-     registered + (url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'') + '<div class="member-profile"><a class="profile-link member-profile-back" href="/members">সদস্য তালিকায় ফিরুন</a><section class="member-profile-overview"><div class="member-identity">' + photo + '<div><h2>' + escapeHtml(member.full_name) +
-    '</h2><p>সদস্য নম্বর <bdi>' + escapeHtml(member.member_number) + '</bdi>' + memberStatusBadge(member.status) + '</p>' +
-     (member.officer ? '<p>দায়িত্বপ্রাপ্ত অফিসার ' + escapeHtml(member.officer) + '</p>' : '') +
-     (access.role==='credit_officer'&&!canEdit?'':'<p>যোগদানের তারিখ · '+escapeHtml(memberDate(member.joined_on))+'</p>'+ (member.mobile?'<p>ফোন · '+escapeHtml(member.mobile.slice(0,4)+'••••••')+'</p>':'')) + '</div></div><div class="profile-overview-main">' +
-    '<dl class="profile-metrics">' + metrics.map(([label,value]) => '<div><dt>' + escapeHtml(label) + '</dt><dd>' +
-        escapeHtml(value) + '</dd></div>').join('') + '</dl>' + links + profileTabs + '</div></section>' +
-    (accounts || activeLoan ? '<div class="profile-grid">' +
-      (accounts ? '<section class="profile-panel"><h3>সঞ্চয় হিসাব</h3><ul>' + accounts + '</ul></section>' : '') +
-      (activeLoan ? '<section class="profile-panel"><h3>চলমান ঋণ</h3>' + loanSummary + '</section>' : '') + '</div>' :
-      '<p class="profile-empty">কোনো সঞ্চয় হিসাব বা চলমান ঋণ নেই।</p>') +
-     activity + loanCycles + details + '</div>'));
+  const selectedTab=url.searchParams.get('tab');
+  const wasEdited=['created','status_saved','basic_saved','identity_saved','contact_saved'].some(key=>url.searchParams.has(key));
+  const tab=selectedTab==='cycles'?'cycles':(selectedTab==='documents' || wasEdited) && hasDetails?'documents':'ledger';
+  const tabs = [['ledger','▤ ঋণ ও সঞ্চয় লেনদেন লেজার (Transaction History)'],['cycles','⟳ ঋণ চক্র ইতিহাস (Loan Cycles)'],...(hasDetails?[['documents','▧ গ্রাহক তথ্য ও ডকুমেন্ট']]:[])];
+  const profileTabs='<nav class="member-profile-tabs" aria-label="সদস্য প্রোফাইল বিভাগ">'+tabs.map(([key,label])=>
+    '<a href="'+path+(key==='ledger'?'':'&amp;tab='+key)+(key==='documents'?'#documents':'')+'"'+(key===tab?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>';
+  const meta = access.role==='credit_officer' && !canEdit ? '' :
+    '<p>ফোন: '+(member.mobile?escapeHtml(member.mobile.slice(0,5))+'-XXXXXX':'তথ্য বাকি')+'</p>'+
+    '<p>যোগদানের তারিখ: '+escapeHtml(memberDate(member.joined_on))+'</p>'+
+    '<p>জাতীয় পরিচয়পত্র: '+(member.nid_suffix?'•••• '+escapeHtml(member.nid_suffix):'তথ্য বাকি')+'</p>';
+  const previous = '<section class="profile-panel"><h3>পূর্ববর্তী ঋণ চক্র</h3>'+
+    (completed.length?'<ul>'+completed.map(cycle=>'<li>'+loanOrdinal(cycle.cycle_no)+' ঋণ ('+moneyLabel(cycle.amount)+
+      ') · সম্পূর্ণ পরিশোধিত '+escapeHtml(memberDate(cycle.settled_on))+'</li>').join('')+'</ul>':'<p class="profile-empty">পরিশোধিত ঋণ চক্র নেই।</p>')+'</section>';
+  const extra = accounts || activeLoan ? '<div class="profile-grid">'+
+    (accounts?'<section class="profile-panel"><h3>সঞ্চয় হিসাব</h3><ul>'+accounts+'</ul><a href="/members/savings?id='+id+'&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a></section>':'')+
+    (activeLoan?'<section class="profile-panel"><h3>চলমান ঋণ</h3>'+loanSummary+'</section>':'')+'</div>':'';
+  const ledger=tab==='ledger'?memberLedgerTable(await memberLedger(scope,access.role!=='credit_officer'),moneyLabel):'';
+  const role=access.role;
+  const navItems=[
+    ['▦','অফিস ডেস্ক','Dashboard','/office'],['♧','সদস্য','Member Platform','/members'],
+    ['৳','ঋণ ব্যবস্থাপনা','Loan Management','/loans'],['▣','সঞ্চয় হিসাব','Savings','/members?view=savings'],
+    ['▤','দৈনিক আদায়','Collection','/collection'],['◫','রিপোর্ট ও হিসাব','Reports','/reports/daily'],
+    ['⚙','সেটিংস','Settings',role==='admin'?'/admin/officers':'/admin/officer?id='+session.accountId],
+  ];
+  const nav=navItems.map(([icon,label,en,href])=>'<a href="'+href+'"'+(href==='/members'?' aria-current="page"':'')+
+    '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span><span class="nav-caption">'+label+'<small>'+en+'</small></span></a>').join('');
+  const operatorPath='/admin/officer?id='+session.accountId;
+  const deskSession='<details class="desk-header-pop"><summary aria-label="অফিসের বিজ্ঞপ্তি">🔔</summary><div><a href="/office">অফিস ডেস্ক</a></div></details>'+
+    '<a class="desk-identity" href="'+operatorPath+'">'+(member.operator_photo?'<img src="/admin/officer/photo?id='+session.accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
+    '<span><strong>'+escapeHtml(member.operator_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
+    '<form method="post" action="/logout"><button>লগ আউট</button></form>';
+  const breadcrumb='<nav class="profile-breadcrumb" aria-label="বর্তমান অবস্থান"><a href="/members">সদস্য তালিকা</a><span aria-hidden="true">/</span><span>সদস্য প্রোফাইল</span></nav>';
+  return send(response,200,renderWorkspace('সদস্য প্রোফাইল ও লেনদেন লেজার — আইডি: '+escapeHtml(member.member_number),'members',role,
+    registered+(url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'')+
+    '<div class="member-profile"><section class="member-profile-overview"><div class="member-identity">'+photo+'<div><h2>'+escapeHtml(member.full_name)+'</h2>'+
+    '<p>ID: <bdi>'+escapeHtml(member.member_number)+'</bdi> '+memberStatusBadge(member.status)+'</p>'+meta+
+    '<p class="profile-member-qr">সদস্য QR কোড <a href="'+qrPath+'"><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR"></a></p></div></div>'+
+    '<div class="profile-overview-main"><dl class="profile-metrics">'+metrics.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+
+      (note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl>'+links+'</div></section>'+
+    profileTabs+(tab==='cycles'?loanCycles+extra:tab==='documents'?details:ledger+previous)+
+    '</div>',{directory:{nav,action:'',breadcrumb},deskSession}));
 }
-
 function normalizeMemberMobile(value) {
   const mobile = (value ?? '').trim().replace(/[০-৯]/g, digit => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)))
     .replace(/[ -]/g, '').replace(/^(?:\+88|88)(?=01)/, '');
@@ -2103,7 +2222,7 @@ function renderMemberDirectory(rows, access, options) {
       '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
       '<td data-label="স্ট্যাটাস"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span></td>'+
       '<td data-label="অ্যাকশন"><div class="directory-actions">'+(canCollect&&own&&active?'<a class="directory-primary" href="/members/collection?id='+id+'">＋ এন্ট্রি করুন</a>':'')+
-      '<a href="'+profile+'">◎ প্রোফাইল</a>'+(editable?'<a href="'+profile+'#documents">✎ এডিট</a>':'')+more+'</div></td></tr>';
+      '<a href="'+profile+'">◎ প্রোফাইল</a>'+(editable?'<a href="'+profile+'&amp;tab=documents#documents">✎ এডিট</a>':'')+more+'</div></td></tr>';
   }).join('');
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(value => value>=1 && value<=last).sort((a,b)=>a-b);
   const pageLink = (value,label) => '<a href="'+href({page:value})+'"'+(value===page?' aria-current="page"':'')+'>'+label+'</a>';
