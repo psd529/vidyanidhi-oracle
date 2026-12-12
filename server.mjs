@@ -11,7 +11,34 @@ const autoNidScript = "document.getElementById('auto-nid').submit();";
 const autoNidHash = createHash('sha256').update(autoNidScript).digest('base64');
 const phonePhotoScript = "const form=document.getElementById('phone-photo');\nform.elements.photo.addEventListener('change',()=>{if(form.elements.photo.files.length)form.requestSubmit();});\nform.addEventListener('submit',async event=>{\n  const input=form.elements.photo,file=input.files[0];\n  const maxBytes=Number(form.dataset.maxBytes);\n  if(!file || file.size<=maxBytes)return;\n  event.preventDefault();\n  if(file.size>20000000){document.getElementById('phone-error').textContent='ছবি ২০ মেগাবাইটের মধ্যে রাখুন।';return;}\n  const button=form.querySelector('button');\n  button.disabled=true;\n  let bitmap;\n  try{\n    bitmap=await createImageBitmap(file);\n    const ratio=Math.min(1,(maxBytes>500000?2000:900)/Math.max(bitmap.width,bitmap.height));\n    const canvas=document.createElement('canvas');\n    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));\n    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));\n    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);\n    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.75));\n    if(!blob || blob.size>maxBytes)throw Error('Image too large');\n    const files=new DataTransfer();\n    files.items.add(new File([blob],'portrait.jpg',{type:'image/jpeg'}));\n    input.files=files.files;\n    form.submit();\n  }catch{\n    document.getElementById('phone-error').textContent='ছবির আকার কমানো যায়নি। ছোট ছবি বেছে আবার চেষ্টা করুন।';\n  }finally{bitmap?.close();button.disabled=false;}\n});";
 const phonePhotoHash = createHash('sha256').update(phonePhotoScript).digest('base64');
-const qrPollScript = "(function(){\n  const root = document.getElementById('qr-sync-box');\n  if (!root) return;\n  const key = root.dataset.key;\n  const isNid = root.dataset.nid === '1';\n  setInterval(async () => {\n    try {\n      const r = await fetch('/photo-transfer/status?key=' + encodeURIComponent(key), {cache:'no-store'});\n      if (!r.ok) return;\n      const d = await r.json();\n      if (d.ready || (!isNid && d.hasFront)) {\n        location.reload();\n      } else if (isNid && d.hasFront && !root.dataset.frontShown) {\n        location.reload();\n      }\n    } catch {}\n  }, 2000);\n})();";
+function pollPhotoTransfer() {
+  const box=document.getElementById('qr-sync-box');
+  if(!box)return;
+  const status=document.getElementById('qr-sync-status');
+  const endpoint='/photo-transfer/status?key='+encodeURIComponent(box.dataset.key);
+  async function check() {
+    try {
+      const response=await fetch(endpoint,{cache:'no-store'});
+      if(response.status===403 || response.status===404) {
+        box.querySelector('img').hidden=true;
+        status.textContent='QR আর সক্রিয় নেই। নিচের বোতাম থেকে নতুন QR খুলুন।';
+        return;
+      }
+      if(response.ok) {
+        const data=await response.json();
+        if(data.ready || (box.dataset.nid==='1'&&data.hasFront&&!box.dataset.frontShown)) {
+          location.reload();
+          return;
+        }
+      }
+    } catch {
+      // Retry when the connection returns.
+    }
+    setTimeout(check,2000);
+  }
+  setTimeout(check,2000);
+}
+const qrPollScript='('+pollPhotoTransfer.toString()+')();';
 const qrPollHash = createHash('sha256').update(qrPollScript).digest('base64');
 const sessionAgeSeconds = 1800;
 const cookieName = '__Host-vidyanidhi';
@@ -743,6 +770,12 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .permissions-editor .settings-line { margin:.45rem 0; }
     .permissions-page .permission-note { margin:.25rem 0 .85rem; }
     .permissions-page .permission-editor-tools { display:grid; gap:.45rem; }
+    .permissions-editor.officer-create { max-width:32rem; margin-block:0 1rem; }
+    .officer-create form { max-width:none; }
+    .officer-create .onboard-actions { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+    .permissions-editor .officer-login-qr { display:block; width:12rem; max-width:100%; height:auto; background:white; padding:.35rem; border-radius:.4rem; }
+    .permissions-page .officer-row-actions { display:flex; flex-wrap:wrap; gap:.35rem; min-width:0; }
+    .permissions-page .officer-row-actions a { white-space:normal; overflow-wrap:anywhere; }
     @media(max-width:720px) { .permissions-settings .settings-line { flex-wrap:wrap; } .permissions-page .admin-header-date { width:100%; } }
     @media (max-width:960px) { .admin-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }.admin-columns { grid-template-columns:repeat(2,minmax(0,1fr)); }.admin-stack { grid-column:1/-1; } }
     @media (max-width:620px) { .admin-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }.admin-columns { grid-template-columns:1fr; }.admin-master .topbar { flex-wrap:wrap; } }
@@ -1555,7 +1588,7 @@ function permissionToggle(action,scope,id,kind,label,on) {
     '"><span class="desk-mode-indicator" aria-hidden="true"></span>'+escapeHtml(label)+'</button></span></form>';
 }
 
-function officerPanel({error='',created='',password='',accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false} = {}) {
+function officerPanel({error='',created='',createdId='',password='',accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false,draft={}} = {}) {
   const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const managerOptions=accounts.filter(account=>account.role==='manager' && account.enabled);
   const selected=accounts.find(account=>account.id===edit);
@@ -1567,9 +1600,9 @@ function officerPanel({error='',created='',password='',accounts=[],settings={},o
     status('কিউআর ছবি / NID সিঙ্ক',settings.mobile_photo_sync&&account.allow_photo_sync&&(account.can_register_members||account.can_edit_members))+
     status('ঋণ অনুমোদন',account.role==='manager')+
     (account.role==='manager'?status('সদস্য বরাদ্দ',account.can_manage_assignments):'');
-  const actions=account=>'<a class="permission-action" href="'+officerPermissionsPath+'?edit='+account.id+'#permission-editor">✎ এডিট পারমিশন</a><br>'+
-    '<a class="permission-action" href="'+officerPermissionsPath+'?history='+account.id+'#permission-extra">◷ লগইন হিস্ট্রি</a> '+
-    '<a class="permission-action" href="'+officerPermissionsPath+'?device='+account.id+'#permission-extra">▯ মোবাইল QR</a>';
+  const actions=account=>'<div class="officer-row-actions"><a class="permission-action" href="'+officerPermissionsPath+'?edit='+account.id+'#permission-editor">✎ এডিট পারমিশন</a>'+
+    '<a class="permission-action" href="'+officerPermissionsPath+'?history='+account.id+'#permission-extra">◷ লগইন হিস্ট্রি</a>'+
+    (account.enabled?'<a class="permission-action" href="'+officerPermissionsPath+'?device='+account.id+'#permission-extra">▯ মোবাইল লগইন QR</a>':'')+'</div>';
   const rows=accounts.map(account=>'<tr><td data-label="অফিসারের নাম"><a href="/admin/officer?id='+account.id+'"><strong>'+
     escapeHtml(staffLabel(account))+'</strong></a><small>'+escapeHtml(account.email)+'</small></td><td data-label="পদবি">'+officeRoles[account.role]+
     '</td><td data-label="সদস্য সংখ্যা">'+number.format(account.member_count)+' জন সদস্য</td><td data-label="অ্যাক্সেস পারমিশন"><div class="permission-switches">'+
@@ -1591,22 +1624,28 @@ function officerPanel({error='',created='',password='',accounts=[],settings={},o
       '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>')+'</div>'+
     '<p class="permission-note">ঋণ অনুমোদন ম্যানেজারের ভূমিকা অনুযায়ী হয়। আদায়ে বরাদ্দপ্রাপ্ত অফিসার ও যিনি এন্ট্রি করেছেন, দুজনের পরিচয় নথিভুক্ত হয়।</p></section>':'';
   const configuration=Object.hasOwn(settings,'shared_pc_mode')?officeSettingsControls(settings,adminSettingsPath,'permissions-settings'):'';
-  const form='<details class="permissions-editor" id="new-officer"'+(error||add?' open':'')+'><summary>＋ নতুন অফিসার যুক্ত করুন</summary>'+
-    '<form method="post" action="'+officerPermissionsPath+'" autocomplete="off"><label for="office-email">অফিসারের ইমেইল</label>'+
-    '<input id="office-email" name="email" type="email" maxlength="254" required><label for="role">পদবি</label>'+
-    '<select id="role" name="role" required><option value="">পদবি বেছে নিন</option><option value="manager">ম্যানেজার</option><option value="credit_officer">ক্রেডিট অফিসার</option></select>'+
-    '<button>অ্যাকাউন্ট তৈরি করুন</button></form></details>';
-  const confirmation=created?'<section class="permissions-editor"><p role="status">অ্যাকাউন্ট তৈরি হয়েছে: <strong>'+escapeHtml(created)+'</strong></p>'+
+  const form=add?'<section class="permissions-editor officer-create" id="new-officer"><h2>নতুন অফিসার যুক্ত করুন</h2>'+
+    '<form method="post" action="'+officerPermissionsPath+'"><label for="officer-name">পূর্ণ নাম</label>'+
+    '<input id="officer-name" name="display_name" maxlength="100" value="'+escapeHtml(draft.name??'')+'" required>'+
+    '<label for="office-email">অফিসারের ইমেইল</label>'+
+    '<input id="office-email" name="email" type="email" maxlength="254" value="'+escapeHtml(draft.email??'')+'" required><label for="role">পদবি</label>'+
+    '<select id="role" name="role" required><option value="">পদবি বেছে নিন</option>'+Object.entries(assignableRoles).map(([key,label])=>
+    '<option value="'+key+'"'+(key===draft.role?' selected':'')+'>'+label+'</option>').join('')+'</select>'+
+    '<div class="onboard-actions"><button>অ্যাকাউন্ট তৈরি করুন</button><a class="permission-action" href="'+officerPermissionsPath+'">ফিরুন</a></div></form></section>':'';
+  const confirmation=created?'<section class="permissions-editor officer-create"><h2>অফিসার যুক্ত হয়েছে</h2><p role="status">'+escapeHtml(created)+'</p>'+
     '<label for="temporary-password">একবার দেখানো অস্থায়ী পাসওয়ার্ড</label><input id="temporary-password" value="'+escapeHtml(password)+
-    '" readonly autocomplete="off" spellcheck="false"><p>নিরাপদভাবে অফিসারকে দিন। প্রথমবার সাইন ইন করে তিনি এটি বদলাবেন।</p><a class="permission-action" href="'+officerPermissionsPath+'">কর্মকর্তা তালিকায় ফিরুন</a></section>':'';
-  const deskSession='<a class="desk-identity" href="/admin/officer?id='+accountId+'">'+
+    '" readonly autocomplete="off" spellcheck="false"><p>নিরাপদভাবে অফিসারকে দিন। প্রথমবার সাইন ইন করে তিনি এটি বদলাবেন।</p>'+
+    '<div class="onboard-actions"><a class="permission-action" href="'+officerPermissionsPath+'?device='+createdId+'#permission-extra">মোবাইল লগইন QR</a>'+
+    '<a class="permission-action" href="'+officerPermissionsPath+'?edit='+createdId+'#permission-editor">পারমিশন সেট করুন</a></div>'+
+    '<p>প্রথমবার পাসওয়ার্ড বদলানোর পর কর্মকর্তার নামে সদস্য বরাদ্দ করা যাবে।</p></section>':'';
+  const deskSession=accountId?'<a class="desk-identity" href="/admin/officer?id='+accountId+'">'+
     (operator.has_photo?'<img src="/admin/officer/photo?id='+accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">অ</span>')+
     '<span><strong>'+escapeHtml(operator.display_name || 'অ্যাডমিন')+'</strong><small>অ্যাডমিন</small></span></a>'+
-    '<form method="post" action="/logout"><button>লগ আউট</button></form>';
+    '<form method="post" action="/logout"><button>লগ আউট</button></form>':'';
   return renderWorkspace('অফিসার ও পারমিশন কন্ট্রোল (Officer & Permissions Management)','officers','admin',
     '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
-    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+(created?confirmation:table+editor+aux+configuration+form),
-    {directory:{action:created?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
+    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+(created?confirmation:form+aux+editor+table+configuration),
+    {directory:{action:created||add?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
 }
 
 async function officerBulkMembers(request,response,url) {
@@ -1800,9 +1839,9 @@ async function quickAssignment(request,response,url) {
     {directory:{action:'<a href="/members">সদস্য তালিকায় ফিরুন</a>'}}));
 }
 
-function photoQrButton(kind,id) {
+function photoQrButton(kind,id,label='মোবাইল দিয়ে ছবি তুলুন · QR') {
   return '<form method="post" action="/photo-transfer/start"><input type="hidden" name="kind" value="'+kind+'">'+
-    '<input type="hidden" name="id" value="'+id+'"><button>মোবাইল দিয়ে ছবি তুলুন · QR</button></form>';
+    '<input type="hidden" name="id" value="'+id+'"><button>'+label+'</button></form>';
 }
 
 function startPhotoTransfer(session, kind, id, reuse = false) {
@@ -1847,7 +1886,8 @@ async function photoTransfer(request,response,url) {
   }
   const key=url.searchParams.get('key');
   const transfer=photoTransfers.get(key);
-  if (!transfer || transfer.expires<=Date.now() || transfer.session.expiresAt<=Date.now()) return send(response,404,render('<p>ছবি পাঠানোর লিংকের মেয়াদ শেষ। আবার QR খুলুন।</p>'));
+  if (!transfer || transfer.expires<=Date.now() || transfer.session.expiresAt<=Date.now()) return send(response,404,render(
+    '<h1>QR লিংকের মেয়াদ শেষ</h1><p>অফিসের পেজ থেকে নতুন QR খুলুন।</p>'+(session?'<p><a href="/members/nid">NID সিঙ্ক পেজ খুলুন</a> · <a href="/office">অফিসে ফিরুন</a></p>':'')));
   const transferAccess=await officerAccess(transfer.session);
   if(!transferAccess?.photoSync || transferAccess.temporary ||
     (transfer.kind==='nid' && !transferAccess.canRegister) ||
@@ -1900,12 +1940,14 @@ async function photoTransfer(request,response,url) {
   const confirmRoute=route+(nid?'?':'&amp;')+'transfer='+key;
   const body=transfer.photo && (!nid || transfer.back)?'<img src="/photo-transfer/image?key='+key+'" alt="'+(nid?'NID-এর সামনের ছবি':'পাঠানো ছবির পূর্বরূপ')+'" width="160">'+
     (nid?'<img src="/photo-transfer/image?key='+key+'&amp;side=back" alt="NID-এর পেছনের ছবি" width="160">':'')+
-    (nid?'<p role="status">NID-এর দুই পাশ থেকে তথ্য পড়া হচ্ছে…</p><form id="auto-nid" method="post" action="'+confirmRoute+'"></form><script>'+autoNidScript+'</script>':
+    (nid?'<p role="status">NID-এর দুই পাশ পাওয়া গেছে।</p><form id="auto-nid" method="post" action="'+confirmRoute+'"><button>ছবি থেকে তথ্য পড়ুন</button></form><script>'+autoNidScript+'</script>':
       '<form method="post" action="'+confirmRoute+'"><button>এই ছবি সংরক্ষণ করুন</button></form>'):
     '<div id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-nid="'+(nid?'1':'0')+'"'+(transfer.photo?' data-front-shown="1"':'')+'>'+
-    '<img src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="220">'+
-    '<p role="status">'+(nid?(transfer.photo?'সামনের ছবি এসেছে। এখন ফোনে পেছনের ছবি তুলে পাঠান। ফোনের পেজ বন্ধ হলে এই QR আবার স্ক্যান করুন।':'একবার QR স্ক্যান করে প্রথমে সামনে, তারপর পেছনের ছবি পাঠান।'):'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+'</p><p>QR পাঁচ মিনিট কার্যকর · ফোন থেকে ছবি তুললেই অটো সিঙ্ক হবে।</p><p><a href="/photo-transfer?key='+key+'">ছবি এসেছে কি না দেখুন</a></p></div><script>'+qrPollScript+'</script>';
-  return send(response,200,render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">প্রোফাইলে ফিরুন</a></p>'));
+    '<img src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="256" height="256" style="display:block;max-width:100%;height:auto;background:white">'+
+    '<p id="qr-sync-status" role="status">'+(nid?(transfer.photo?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ফোনে QR স্ক্যান করে NID-এর দুই পাশ পাঠান।'):'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+'</p>'+
+    '<p>QR পাঁচ মিনিট কার্যকর।</p><p><a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a> · <a href="/photo-transfer?key='+key+'">সিঙ্কের অবস্থা দেখুন</a></p></div>'+
+    photoQrButton(transfer.kind,transfer.id,'নতুন QR তৈরি করুন')+'<script>'+qrPollScript+'</script>';
+  return send(response,200,render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">'+(nid?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p>'));
 }
 
 async function readProfilePhoto(request, maxBytes=500000) {
@@ -2032,7 +2074,7 @@ async function adminOfficers(request, response, url) {
       const date=new Intl.DateTimeFormat('bn-BD',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dhaka'});
       aux='<section id="permission-extra" class="permissions-editor"><h2>'+escapeHtml(staffLabel(history))+' · লগইন হিস্ট্রি</h2>'+
         (logs.length?'<ul>'+logs.map(log=>'<li>'+date.format(new Date(log.signed_in_at))+' · '+(log.source==='mobile'?'মোবাইল':'ডেস্কটপ')+'</li>').join('')+'</ul>':'<p>লগইন হিস্ট্রি চালুর পর এই কর্মকর্তার কোনো সাইন ইন নথিভুক্ত হয়নি।</p>')+'</section>';
-    } else if(device) {
+    } else if(device?.enabled) {
       const loginPath='/login?role='+device.role;
       if(url.searchParams.has('qr')) {
         const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
@@ -2040,9 +2082,11 @@ async function adminOfficers(request, response, url) {
         return send(response,200,png.stdout,'image/png');
       }
       aux='<section id="permission-extra" class="permissions-editor"><h2>'+escapeHtml(staffLabel(device))+' · মোবাইল লগইন</h2>'+
-        '<img width="140" height="140" src="'+officerPermissionsPath+'?device='+device.id+'&amp;qr=1" alt="মোবাইলে কর্মকর্তার লগইন খুলুন">'+
-        '<p>ফোনে QR স্ক্যান করে কর্মকর্তা নিজের ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করবেন।</p></section>';
+        '<img class="officer-login-qr" width="192" height="192" src="'+officerPermissionsPath+'?device='+device.id+'&amp;qr=1" alt="মোবাইলে কর্মকর্তার লগইন খুলুন">'+
+        '<p>ফোনে QR স্ক্যান করে কর্মকর্তা নিজের ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করবেন।</p>'+
+        '<a class="permission-action" href="'+loginPath+'">লগইন পেজ খুলুন</a></section>';
     }
+    if(url.searchParams.has('device')&&!device?.enabled)return send(response,404,render('<p>সক্রিয় অফিসারের লগইন QR পাওয়া যায়নি।</p><p><a href="'+officerPermissionsPath+'">অফিসার তালিকায় ফিরুন</a></p>'));
     return send(response,200,officerPanel({...panel,accountId:session.accountId,edit:url.searchParams.get('edit'),add:url.searchParams.has('add'),aux}));
   }
   if (!isFormPost(request)) return send(response, 403, officerPanel({ error: 'অনুমোদন যাচাই করা যায়নি।' }));
@@ -2120,8 +2164,11 @@ async function adminOfficers(request, response, url) {
     }
     const email = fields.get('email')?.trim().toLowerCase();
     const role = fields.get('role');
-    if (!validEmail(email) || !Object.hasOwn(assignableRoles, role)) {
-      return send(response, 400, officerPanel({ error: 'সঠিক ইমেইল ও ভূমিকা দিন।' }));
+    const name=memberContactText(fields.get('display_name'),100);
+    const draft={email:email?.slice(0,254),role,name:fields.get('display_name')?.slice(0,100)};
+    const accountId=session.accountId;
+    if (!name || !validEmail(email) || !Object.hasOwn(assignableRoles, role)) {
+      return send(response, 400, officerPanel({ add:true,draft,accountId,error:'পূর্ণ নাম, সঠিক ইমেইল ও পদবি দিন।' }));
     }
     const temporary = randomBytes(20).toString('base64url');
     const hash = await hashPassword(temporary);
@@ -2130,15 +2177,16 @@ async function adminOfficers(request, response, url) {
     const outcome = await query(
       "WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id = " + session.accountId +
       " AND enabled AND role = 'admin' AND NOT password_change_required AND society_id = " + singleSociety + " FOR SHARE), " +
-      "created AS (INSERT INTO vidyanidhi.staff_accounts(society_id, username, role, password_hash, enabled, password_change_required) " +
-      "SELECT society_id, '" + email + "', '" + role + "', '" + hash + "', true, true FROM actor " +
+      "created AS (INSERT INTO vidyanidhi.staff_accounts(society_id, username, role, display_name, password_hash, enabled, password_change_required) " +
+      "SELECT society_id, "+sqlText(email)+","+sqlText(role)+","+sqlText(name)+","+sqlText(hash)+", true, true FROM actor " +
       "ON CONFLICT (society_id, username) DO NOTHING RETURNING id) " +
-      "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN 'created' " +
+      "SELECT CASE WHEN EXISTS(SELECT 1 FROM created) THEN (SELECT id::text FROM created) " +
       "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
     );
     if (outcome === 'forbidden') return send(response, 403, render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
-    if (outcome === 'duplicate') return send(response, 409, officerPanel({ error: 'এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে।' }));
-    return send(response, 201, officerPanel({ created: email, password: temporary }));
+    if (outcome === 'duplicate') return send(response, 409, officerPanel({add:true,draft,accountId,error:'এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে।'}));
+    if(!validRecordId(outcome))throw Error('Officer creation did not return an ID');
+    return send(response, 201, officerPanel({created:email,createdId:outcome,password:temporary,accountId}));
   } finally {
     checksInProgress--;
   }
@@ -2847,8 +2895,8 @@ function renderMemberDirectory(rows, access, options) {
     stat('▣','আজকের নিবন্ধন ও QR সিঙ্ক',number.format(todayRegistrations)+' জন আজ ('+number.format(todayNidRegistrations)+' NID QR) · '+(qrKey?'সিঙ্ক সক্রিয়':'প্রস্তুত'));
   const qrLink = qrKey ? '/photo-transfer?key='+qrKey : '';
   const qr = canRegister && access.photoSync ? '<details class="directory-qr" open><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
-    (qrKey?'<a href="'+qrLink+'"><img src="/photo-transfer/qr?key='+qrKey+'" alt="NID পাঠানোর QR"></a>':photoQrButton('nid',''))+
-    '<span>ফোনে NID-এর দুই পাশ পাঠান। সদস্যের ছবি যোগ করতে তাঁর প্রোফাইল খুলুন।</span></div></details>' : '';
+    (qrKey?'<a href="'+qrLink+'"><img src="/photo-transfer/qr?key='+qrKey+'" alt="NID পাঠানোর QR বড় করে দেখুন"></a>':'')+
+    '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
   const registrationAction = canRegister ? (qrLink?'<a class="directory-primary" href="'+qrLink+'">▦ নতুন সদস্য (QR স্ক্যান করুন)</a>':
     '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>') : '';
   const action=role==='admin'&&!filters.view?'<div class="directory-actions"><a href="'+quickAssignmentPath+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
