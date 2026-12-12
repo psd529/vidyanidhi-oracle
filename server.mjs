@@ -241,6 +241,42 @@ function workspaceMenu(role, active) {
   }).join('');
 }
 
+function mobileWorkspaceNavigation(role, active, isAdmin, links) {
+  const tabs = [
+    isAdmin ? ['admin-dashboard',adminDashboardPath,'ড্যাশবোর্ড','▦'] : ['office','/office','অফিস ডেস্ক','▦'],
+    ['members','/members','সদস্য','♧'],
+    ['collection','/collection','আদায়','▣'],
+    ['loans','/loans','ঋণ','৳'],
+  ];
+  const renderTab = ([key,href,label,icon]) => '<a class="mobile-tab" href="'+href+'"'+(key===active?' aria-current="page"':'')+
+    '><span class="mobile-tab-icon" aria-hidden="true">'+icon+'</span>'+label+'</a>';
+  const switchDesk = role==='admin' ? (isAdmin ? '<a href="/office">অফিস ডেস্ক</a>' : '<a href="'+adminDashboardPath+'">অ্যাডমিন ড্যাশবোর্ড</a>') : '';
+  return '<nav class="mobile-navigation" aria-label="মোবাইল নেভিগেশন">'+tabs.map(renderTab).join('')+
+    '<details class="mobile-more"'+(tabs.some(([key])=>key===active)?'':' data-current')+'><summary class="mobile-tab">'+
+    '<span class="mobile-tab-icon" aria-hidden="true">⋯</span><span class="mobile-more-label">আরও</span><span class="mobile-close-label">বন্ধ</span></summary>'+
+    '<div class="mobile-menu-panel"><div class="mobile-menu-heading"><strong>'+(isAdmin?'অ্যাডমিন মেনু':'অফিসের মেনু')+'</strong></div>'+
+    '<div class="nav">'+switchDesk+links+'</div></div></details></nav><script>'+mobileNavigationScript+'</script>';
+}
+
+function enhanceMobileNavigation() {
+  const bar=document.querySelector('.mobile-navigation');
+  const menu=bar.querySelector('.mobile-more');
+  const summary=menu.querySelector('summary');
+  const close=()=>{ menu.open=false; };
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&menu.open) {
+      close();
+      summary.focus();
+    }
+  });
+  document.addEventListener('click',event=>{ if(menu.open&&!bar.contains(event.target))close(); });
+  window.addEventListener('pagehide',close);
+  matchMedia('(max-width:720px)').addEventListener('change',close);
+}
+
+const mobileNavigationScript='('+enhanceMobileNavigation.toString()+')();';
+const mobileNavigationHash=createHash('sha256').update(mobileNavigationScript).digest('base64');
+
 function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
@@ -256,7 +292,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
 <html lang="bn">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>${title} | বিদ্যানিধি</title>
   ${favicon}
   <style>
@@ -1019,7 +1055,6 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
         .brand { min-width:0; max-width:100%; overflow-wrap:anywhere; font-size:1.05rem; }
         .surface { padding:1rem; }
         .dashboard-surface { padding:0; }
-        .mobile-navigation > summary { font-weight:700; }
       }
     }
     @media print {
@@ -1038,8 +1073,43 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     @media (max-width: 720px) {
       .workspace { grid-template-columns: minmax(0,1fr); }
       .desktop-navigation { display: none; }
-      .mobile-navigation { display: block; margin: 0; padding: .7rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); }
-      .mobile-navigation .nav { margin-top: .65rem; }
+      .workspace { padding-bottom:calc(5.2rem + env(safe-area-inset-bottom)); }
+      .mobile-navigation {
+        display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.18rem;
+        position:fixed; z-index:12; inset:auto 0 0; padding:.32rem max(.36rem,env(safe-area-inset-right)) calc(.32rem + env(safe-area-inset-bottom)) max(.36rem,env(safe-area-inset-left));
+        isolation:isolate; color:#e7f2f6; background:#103746; border-top:1px solid #326170; box-shadow:0 -4px 24px #10374624;
+      }
+      .mobile-more { margin:0; padding:0; border:0; min-width:0; }
+      .mobile-tab {
+        display:grid; align-content:center; justify-items:center; gap:.1rem; min-height:3.3rem; padding:.22rem .1rem;
+        border-radius:.6rem; text-decoration:none; text-align:center; font-size:.73rem; font-weight:700; line-height:1.28; color:inherit;
+      }
+      .mobile-tab-icon { display:grid; place-items:center; border-radius:.55rem; width:2.1rem; height:1.5rem; font:700 1.15rem/1 system-ui,sans-serif; }
+      .mobile-tab[aria-current=page],.mobile-more[open] > summary,.mobile-more[data-current] > summary { background:#245d60; color:#fff; }
+      .mobile-tab:focus-visible { outline-color:#95edd3; outline-offset:0; }
+      .mobile-more > summary { list-style:none; cursor:pointer; }
+      .mobile-navigation .mobile-more[open] > summary { color:#fff; background:#245d60; }
+      .mobile-more > summary::-webkit-details-marker { display:none; }
+      .mobile-close-label,.mobile-more[open] .mobile-more-label { display:none; }
+      .mobile-more[open] .mobile-close-label { display:inline; }
+      .mobile-menu-panel {
+        position:absolute; inset:auto max(.55rem,env(safe-area-inset-right)) calc(100% + .4rem) max(.55rem,env(safe-area-inset-left));
+        max-height:min(65vh,32rem); max-height:min(65dvh,32rem); overflow:auto; overscroll-behavior:contain;
+        color:#163847; background:#fff; border:1px solid #d5e2e7; border-radius:1rem; box-shadow:0 12px 40px #102f4260;
+      }
+      .mobile-menu-heading { position:sticky; top:0; z-index:1; padding:.85rem 1rem .65rem; background:#f2f8f8; border-bottom:1px solid #dce8eb; }
+      .mobile-menu-panel .nav { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem; border:0; padding:.65rem; background:none; border-radius:0; align-items:start; }
+      .mobile-menu-panel .nav :is(a,summary) {
+        display:flex; align-items:center; gap:.4rem; min-height:2.75rem; padding:.45rem .55rem;
+        background:#f4f8fa; color:#143947; border-radius:.55rem; overflow-wrap:anywhere; line-height:1.35;
+      }
+      .mobile-menu-panel .desk-nav-icon { color:#257166; }
+      .mobile-menu-panel .nav a[aria-current=page] { background:#dfefe9; color:#104d3f; }
+      .mobile-menu-panel .nav .admin-nav-subitem { padding-inline-start:.55rem; font-size:.85rem; }
+      .mobile-menu-panel .nav .nav-group[open] { grid-column:1/-1; }
+      .mobile-menu-panel .nav-group summary::after { content:'+'; margin-inline-start:auto; }
+      .mobile-menu-panel .nav-group[open] summary::after { content:'−'; }
+      .mobile-menu-panel .nav-group > div { display:grid; gap:.28rem; }
       .nav a { padding: .5rem .6rem; }
       .brand { font-size: .9rem; }
     }
@@ -1064,12 +1134,6 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     }
     @media screen and (max-width:720px) {
       .admin-navigation .workspace { grid-template-columns:minmax(0,1fr); }
-      .admin-navigation .mobile-navigation { min-inline-size:0; color:#e1f1f2; background:#103e50; border-color:#235a68; }
-      .admin-navigation .mobile-navigation > summary { color:#f1fbff; }
-      .admin-navigation .mobile-navigation .nav { padding:.35rem 0 0; border:0; background:none; }
-      .admin-navigation .mobile-navigation a { color:inherit; }
-      .admin-navigation .mobile-navigation a:hover { background:#126c70; }
-      .admin-navigation .mobile-navigation a[aria-current=page] { background:#008565; color:#fff; box-shadow:none; }
       .admin-navigation.permissions-page .brand { color:#f1fbff; }
     }
   </style>
@@ -1084,7 +1148,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   ${printable ? printWatermark : ''}
   <div class="workspace">
     <nav class="nav desktop-navigation" aria-label="${adminLinks?'অ্যাডমিনের বিভাগ':'অফিসের বিভাগ'}">${links}</nav>
-    <details class="mobile-navigation"><summary>${adminLinks?'অ্যাডমিন মেনু':'অফিসের মেনু'}</summary><nav class="nav" aria-label="${adminLinks?'অ্যাডমিনের বিভাগ':'অফিসের বিভাগ'}">${links}</nav></details>
+    ${mobileWorkspaceNavigation(role,adminSection || active,Boolean(adminLinks),links)}
     <main id="main-content">${directory ? (directory.breadcrumb || '')+'<div class="directory-heading"><h1>'+title+'</h1>'+directory.action+'</div>' : '<h1>'+title+'</h1>'}${reportActions}<div class="${dashboard || directory ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
@@ -1451,7 +1515,7 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
   response.writeHead(status, {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "'",
+    'Content-Security-Policy': "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "'",
     'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
