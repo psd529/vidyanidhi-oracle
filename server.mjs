@@ -696,27 +696,38 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .admin-kpis dt { font-weight:700; font-size:.92rem; }
     .admin-card dt a { color:inherit; text-decoration:none; }
     .admin-kpis dd { margin:.2rem 0 0; font-size:clamp(1.1rem,1.65vw,1.52rem); font-weight:800; }
-    .admin-kpis .admin-balance { font-size:.95rem; }
     .admin-card small { display:block; color:#49616f; font-weight:400; }
     .admin-card h2 { margin:0 0 .45rem; font-size:1.13rem; line-height:1.35; }
     .admin-card h2 small { font-size:.86em; color:inherit; }
     .admin-icon { display:inline-grid; place-items:center; flex:0 0 2rem; width:2rem; height:2rem; border-radius:50%; color:white; background:#087eb1; font-size:1.15rem; }
     .admin-kpis .admin-icon { margin-bottom:.48rem; }
     .admin-icon.green { background:#088561; }.admin-icon.red { background:#c94343; }.admin-icon.gold { background:#9c671b; }
-    .admin-stack { display:grid; gap:1rem; align-content:start; min-width:0; }
     .admin-list { list-style:none; padding:0; margin:0; }
     .admin-list li { display:flex; align-items:center; gap:.6rem; padding:.62rem 0; margin:0; border-bottom:1px solid #e1e7eb; }
     .admin-list li:last-child { border:0; }
     .admin-list a { flex:1; min-width:0; text-decoration:none; color:inherit; }
     .admin-list a:hover { text-decoration:underline; }
     .admin-list b { margin-inline-start:auto; white-space:nowrap; }
-    .admin-list .desk-avatar { flex:none; }
-    .admin-list img.desk-avatar { object-fit:cover; }
-    .admin-quick { display:grid; gap:.55rem; }
-    .admin-quick a { display:block; padding:.55rem .65rem; border-radius:.42rem; background:#103e4d; color:#fff; text-decoration:none; font-weight:700; }
-    .admin-quick a:first-child { background:#008565; }
-    .admin-quick a:hover { filter:brightness(1.12); }
     .admin-settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.8rem; }
+    .admin-overview .admin-kpis { grid-template-columns:repeat(auto-fit,minmax(min(100%,11.2rem),1fr)); margin:0 0 1rem; }
+    .admin-overview .admin-kpis .admin-card { display:grid; grid-template-columns:auto minmax(0,1fr); align-content:center; gap:0 .65rem; min-height:6.25rem; }
+    .admin-overview .admin-kpis .admin-icon { grid-row:1/4; align-self:start; margin:.1rem 0 0; border-radius:.6rem; }
+    .admin-overview .admin-kpis dd { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+    .admin-overview .admin-columns { grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); margin-bottom:1rem; }
+    .admin-overview .admin-officer-table { border-collapse:collapse; width:100%; }
+    .admin-overview .admin-officer-table :is(th,td) { padding:.55rem .65rem; text-align:start; overflow-wrap:anywhere; }
+    .admin-overview .admin-officer-table :is(th,td):last-child { text-align:end; }
+    .admin-overview .admin-officer-table a { color:inherit; }
+    .admin-overview .admin-officer-table small { margin-top:.15rem; }
+    .admin-overview .admin-secondary { display:flex; flex-wrap:wrap; gap:.45rem 1rem; align-items:center; margin:0 0 1rem; }
+    .admin-overview .admin-secondary a { color:#14594b; }
+    .admin-overview .admin-trend { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:clamp(.24rem,1vw,.65rem); padding:0; margin:.75rem 0 0; list-style:none; }
+    .admin-overview .admin-trend a { display:grid; gap:.3rem; text-align:center; text-decoration:none; color:inherit; font-size:.86rem; }
+    .admin-overview .admin-trend a:hover strong { text-decoration:underline; }
+    .admin-overview .admin-trend-track { height:6rem; display:flex; align-items:end; border-bottom:1px solid #cadfe2; background:#f0f7f6; }
+    .admin-overview .admin-trend-bar { display:block; width:100%; height:var(--bar); background:#12816b; border-radius:.35rem .35rem 0 0; }
+    @media(max-width:850px) { .admin-overview .admin-columns { grid-template-columns:minmax(0,1fr); } }
+    @media(max-width:500px) { .admin-overview .admin-trend { grid-template-columns:repeat(4,minmax(0,1fr)); } }
     .admin-configuration { margin-bottom:1rem; }
     .admin-configuration .settings-line { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.6rem 1rem; padding:.7rem 0; border-bottom:1px solid var(--admin-border); }
     .admin-configuration form,.admin-configuration label { margin:0; }
@@ -777,7 +788,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .permissions-page .officer-row-actions { display:flex; flex-wrap:wrap; gap:.35rem; min-width:0; }
     .permissions-page .officer-row-actions a { white-space:normal; overflow-wrap:anywhere; }
     @media(max-width:720px) { .permissions-settings .settings-line { flex-wrap:wrap; } .permissions-page .admin-header-date { width:100%; } }
-    @media (max-width:960px) { .admin-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }.admin-columns { grid-template-columns:repeat(2,minmax(0,1fr)); }.admin-stack { grid-column:1/-1; } }
+    @media (max-width:960px) { .admin-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }.admin-columns { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media (max-width:620px) { .admin-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }.admin-columns { grid-template-columns:1fr; }.admin-master .topbar { flex-wrap:wrap; } }
     .directory-page .nav-caption small { display:block; color:#c6dce7; font-weight:400; }
     .directory-top-search { margin:0; }
@@ -794,7 +805,8 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .quick-assignment .assignment-search { display:flex; align-items:end; gap:.4rem; }
     .quick-assignment .assignment-search .assignment-field { flex:1; }
     .quick-assignment .assignment-roster { border-top:1px solid var(--directory-line); }
-    .quick-assignment .assignment-line { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) auto; gap:.55rem; align-items:center; padding:.5rem .9rem; border-bottom:1px solid var(--directory-line); }
+    .quick-assignment .assignment-line { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,.7fr) minmax(0,1fr) auto; gap:.55rem; align-items:center; padding:.5rem .9rem; border-bottom:1px solid var(--directory-line); }
+    .quick-assignment .assignment-line :is(.assignment-area,.assignment-current) { overflow-wrap:anywhere; }
     .quick-assignment .assignment-table-head { background:#eff5f8; }
     .quick-assignment .assignment-person { display:flex; gap:.55rem; align-items:center; min-height:2.4rem; overflow-wrap:anywhere; }
     .quick-assignment .assignment-person small { display:block; color:#475e6c; }
@@ -803,10 +815,22 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .quick-assignment .assignment-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem; padding:.75rem .9rem; }
     .quick-assignment .assignment-footer nav { display:flex; gap:.65rem; align-items:center; }
     .quick-assignment .assignment-note { margin:.6rem .9rem; }
+    .assignment-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(14rem,29%); gap:1rem; align-items:start; }
+    .assignment-sidebar { min-width:0; padding:1rem; position:sticky; top:1rem; display:grid; gap:.8rem; align-content:start; }
+    .assignment-sidebar h2 { margin:0; font-size:1.15rem; }
+    .assignment-sidebar .assignment-field { display:grid; gap:.3rem; }
+    .assignment-sidebar :is(label,select,button) { margin:0; }
+    .assignment-sidebar ol { margin:0; padding:0; list-style:none; max-height:16rem; overflow:auto; }
+    .assignment-sidebar li { overflow-wrap:anywhere; padding:.45rem 0; border-bottom:1px solid #dce6e9; }
+    .assignment-sidebar li small { display:block; color:#475e6c; }
+    .assignment-sidebar .assignment-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; }
+    .assignment-sidebar :disabled { opacity:.55; cursor:default; }
+    @media(max-width:870px) { .assignment-workspace { grid-template-columns:minmax(0,1fr); } .assignment-sidebar { position:static; } }
     @media(max-width:560px) {
       .quick-assignment .assignment-line { grid-template-columns:minmax(0,1fr) auto; }
+      .quick-assignment .assignment-area { grid-column:1; padding-inline-start:1.45rem; }
       .quick-assignment .assignment-current { grid-column:1; padding-inline-start:1.45rem; }
-      .quick-assignment .assignment-row button { grid-column:2; grid-row:1/3; }
+      .quick-assignment .assignment-row button { grid-column:2; grid-row:1/4; }
       .quick-assignment .assignment-table-head > span { display:none; }
       .quick-assignment .assignment-footer > button { width:100%; }
     }
@@ -1101,9 +1125,12 @@ async function adminDashboardData(session,date) {
     'member_totals AS (SELECT count(*) AS total,count(*) FILTER(WHERE m.status=\'active\') AS active FROM actor JOIN vidyanidhi.members m USING(society_id)),',
     'assignments AS (SELECT ma.officer_id,count(*) AS members FROM actor JOIN vidyanidhi.member_assignments ma USING(society_id) JOIN vidyanidhi.members m ON (m.society_id,m.id)=(ma.society_id,ma.member_id)',
     "WHERE ma.released_at IS NULL AND m.status='active' GROUP BY ma.officer_id),",
-    'daily AS (SELECT ma.officer_id,ma.member_id,c.amount_bdt,c.entry_source,NOT EXISTS(SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL) AS pending',
+    'week_receipts AS (SELECT ma.officer_id,ma.member_id,c.society_id,c.id,c.amount_bdt,c.entry_source,(c.recorded_at AT TIME ZONE \'Asia/Dhaka\')::date AS receipt_day',
     'FROM actor JOIN vidyanidhi.member_collections c USING(society_id) JOIN vidyanidhi.member_assignments ma ON (ma.society_id,ma.id)=(c.society_id,c.assignment_id)',
-    "WHERE c.recorded_at>=("+day+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND c.recorded_at<(("+day+"+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),",
+    "WHERE c.recorded_at>=(("+day+"-6)::timestamp AT TIME ZONE 'Asia/Dhaka') AND c.recorded_at<(("+day+"+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),",
+    'daily AS (SELECT w.*,NOT EXISTS(SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(w.society_id,w.id) AND j.posted_at IS NOT NULL) AS pending FROM week_receipts w WHERE receipt_day='+day+'),',
+    'week_totals AS (SELECT receipt_day,sum(amount_bdt) AS total FROM week_receipts GROUP BY receipt_day),',
+    'trend AS (SELECT ('+day+'-n)::text AS day,coalesce(w.total,0) AS total FROM generate_series(0,6) n LEFT JOIN week_totals w ON w.receipt_day='+day+'-n),',
     'by_officer AS (SELECT officer_id,sum(amount_bdt) AS total,count(*) FILTER(WHERE pending) AS pending FROM daily GROUP BY officer_id),',
     "officers AS (SELECT s.id::text AS id,s.role,s.display_name,s.has_photo,s.enabled,coalesce(a.members,0) AS members,coalesce(d.total,0) AS total,coalesce(d.pending,0) AS pending",
     "FROM staff s LEFT JOIN assignments a ON a.officer_id=s.id LEFT JOIN by_officer d ON d.officer_id=s.id WHERE s.role IN ('manager','credit_officer') AND (s.enabled OR d.officer_id IS NOT NULL)),",
@@ -1119,6 +1146,7 @@ async function adminDashboardData(session,date) {
     "'staff',(SELECT count(*) FROM staff WHERE enabled),'managers',(SELECT count(*) FROM staff WHERE enabled AND role='manager'),'credit_officers',(SELECT count(*) FROM staff WHERE enabled AND role='credit_officer'),",
     "'members',(SELECT total FROM member_totals),'active_members',(SELECT active FROM member_totals),",
     "'total',(SELECT coalesce(sum(amount_bdt),0) FROM daily),'members_collected',(SELECT count(DISTINCT member_id) FROM daily),",
+    "'trend',(SELECT json_agg(trend ORDER BY day) FROM trend),",
     "'mobile',(SELECT coalesce(sum(amount_bdt),0) FROM daily WHERE entry_source='mobile'),'desktop',(SELECT coalesce(sum(amount_bdt),0) FROM daily WHERE entry_source='desktop'),",
     "'unknown',(SELECT coalesce(sum(amount_bdt),0) FROM daily WHERE entry_source IS NULL),",
     "'cash',(SELECT amount FROM balances WHERE account_code='cash_on_hand'),'bank',(SELECT amount FROM balances WHERE account_code='bank_balance'),",
@@ -1152,19 +1180,19 @@ function adminMasterPage(date, data, accountId) {
   ];
   const memberChanges=['♙','red','আজ সদস্য বাতিল / অবস্থা পরিবর্তন',number.format(data.member_changes)+'টি','/reports/audit?kind=member&amp;day='+date];
   const cards=[
-    ['♙','','মোট অফিসার ও স্টাফ',number.format(data.staff)+' জন',number.format(data.credit_officers)+' জন CO, '+number.format(data.managers)+' জন ম্যানেজার','/admin/officers'],
-    ['♧','','মোট সদস্য (সকল অফিসার)',number.format(data.members)+' জন',number.format(data.active_members)+' জন সক্রিয়','/members'],
     ['↗','green','আজকের মোট আদায়',taka(data.total),number.format(data.members_collected)+' জন সদস্য','/reports/daily'],
+    ['♧','','সক্রিয় সদস্য',number.format(data.active_members)+' জন',number.format(data.members)+' জন নিবন্ধিত','/members'],
     ['%','red','মোট বকেয়া (Overdue)',taka(data.overdue),Number(data.outstanding)>0?percent(data.overdue,data.outstanding)+' · অবশিষ্ট ঋণের অংশ':'অবশিষ্ট ঋণ নেই','/reports/loan-arrears'],
-    ['▤','green','হাতে নগদ ও ব্যাংক ব্যালেন্স','নগদ: '+taka(data.cash)+'<br>ব্যাংক: '+taka(data.bank),'',cashbook],
+    ['▤','green','হাতে নগদ',taka(data.cash),'ব্যাংক: '+taka(data.bank),cashbook],
   ];
-  const kpis='<dl class="admin-kpis">'+cards.map(([glyph,style,label,value,note,href],i)=>'<div class="admin-card">'+icon(glyph,style)+
-    '<dt><a href="'+href+'">'+label+'</a></dt><dd'+(i===4?' class="admin-balance"':'')+'>'+value+'</dd>'+(note?'<small>'+note+'</small>':'')+'</div>').join('')+'</dl>';
+  const kpis='<dl class="admin-kpis">'+cards.map(([glyph,style,label,value,note,href])=>'<div class="admin-card">'+icon(glyph,style)+
+    '<dt><a href="'+href+'">'+label+'</a></dt><dd>'+value+'</dd><small>'+note+'</small></div>').join('')+'</dl>';
   const performance=data.officers.map(row=>{
     const name=staffLabel(row,row.role==='credit_officer'?'CO':'ম্যানেজার');
     const label=row.display_name?(row.role==='credit_officer'?'CO ':'ম্যানেজার ')+name:name;
-    return '<li>'+avatar(row.id,row.has_photo,name)+'<a href="/admin/officer?id='+escapeHtml(row.id)+'"><strong>'+escapeHtml(label)+'</strong>'+
-      '<small>'+number.format(row.members)+' জন সদস্য · আদায় '+taka(row.total)+' · পোস্ট বাকি '+number.format(row.pending)+(row.enabled?'':' · নিষ্ক্রিয় অফিসার')+'</small></a></li>';
+    return '<tr><th scope="row"><a href="/admin/officer?id='+escapeHtml(row.id)+'">'+escapeHtml(label)+'</a>'+
+      (!row.enabled?'<small>নিষ্ক্রিয় অফিসার</small>':'')+'</th><td>'+number.format(row.members)+' জন</td>'+
+      '<td>'+taka(row.total)+(Number(row.pending)?'<small>'+number.format(row.pending)+'টি পোস্ট বাকি</small>':'')+'</td></tr>';
   }).join('');
   const channels=[['▯','','মোবাইল ব্রাউজার আদায়',data.mobile],['▣','green','ডেস্কটপ এন্ট্রি',data.desktop],...(Number(data.unknown)>0?[['?','gold','মাধ্যম নথিভুক্ত নেই',data.unknown]]:[])];
   const operatorName=data.display_name || 'অ্যাডমিন';
@@ -1173,18 +1201,21 @@ function adminMasterPage(date, data, accountId) {
     '<form method="post" action="/logout"><button>লগ আউট</button></form></div></details>'+
     '<a class="desk-identity" href="/admin/officer?id='+escapeHtml(accountId)+'">'+avatar(accountId,data.has_photo,operatorName)+
     '<span><strong>'+escapeHtml(operatorName)+'</strong><small>অ্যাডমিন</small></span></a>';
-  const panels='<div class="admin-columns"><section class="admin-card"><h2>অফিসারভিত্তিক আদায় ও সদস্য বিভাজন<small>(Officer Performance)</small></h2>'+
-    (performance?'<ul class="admin-list">'+performance+'</ul>':'<p>সক্রিয় ম্যানেজার বা ক্রেডিট অফিসার নেই।</p>')+'</section>'+
-    '<section class="admin-card"><h2>কালেকশন চ্যানেল মনিটরিং</h2><ul class="admin-list">'+channels.map(([glyph,style,label,amount])=>
-      '<li>'+icon(glyph,style)+'<span>'+label+'<small>'+taka(amount)+'</small></span><b>'+percent(amount,data.total)+'</b></li>').join('')+
-    '</ul><small>আজকের মোট আদায়ের টাকার ভাগ</small></section>'+
-    '<div class="admin-stack"><section class="admin-card"><h2>অ্যাডমিন পেন্ডিং অনুমোদন<small>(Pending Approvals)</small></h2><ul class="admin-list">'+
-    [...pending,memberChanges].map(([glyph,style,label,value,href])=>'<li>'+icon(glyph,style)+'<a href="'+href+'">'+label+'</a><b>'+value+'</b></li>').join('')+'</ul></section>'+
-    '<nav class="admin-card admin-quick" aria-label="অ্যাডমিনের দ্রুত কাজ"><a href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>'+
-    '<a href="'+closingLink+'">'+(data.closed?'▣ আজকের সমাপনী দেখুন':closingPending?'▣ সমাপনীতে পোস্ট বাকি রসিদ দেখুন':'▣ আজকের কালেকশন লক করুন')+'</a>'+
-    '<a href="/reports/audit?download=csv">↓ অডিট রিপোর্ট ডাউনলোড</a></nav></div></div>';
-  return renderWorkspace('অ্যাডমিন ড্যাশবোর্ড — সামগ্রিক মনিটরিং ও নিয়ন্ত্রণ (Admin Master Dashboard)',
-    'admin-dashboard','admin',kpis+panels,
+  const tasks=[...pending,memberChanges].map(([glyph,style,label,value,href])=>'<li>'+icon(glyph,style)+'<a href="'+href+'">'+label+'</a><b>'+value+'</b></li>').join('');
+  const shortDay=new Intl.DateTimeFormat('bn-BD',{day:'numeric',month:'short',timeZone:'Asia/Dhaka'});
+  const peak=Math.max(1,...data.trend.map(row=>Number(row.total)));
+  const trend=data.trend.map(row=>'<li><a href="/reports/daily?day='+row.day+'"><strong>'+taka(row.total)+'</strong>'+
+    '<span class="admin-trend-track" aria-hidden="true"><span class="admin-trend-bar" style="--bar:'+Math.round(Number(row.total)/peak*100)+'%"></span></span>'+
+    '<time datetime="'+row.day+'">'+shortDay.format(new Date(row.day+'T00:00:00Z'))+'</time></a></li>').join('');
+  const panels='<div class="admin-columns"><section class="admin-card"><h2>অফিসারভিত্তিক আদায়</h2>'+
+    (performance?'<table class="admin-officer-table"><thead><tr><th scope="col">অফিসার</th><th scope="col">বরাদ্দ সদস্য</th><th scope="col">আজকের আদায়</th></tr></thead><tbody>'+performance+'</tbody></table>':'<p>অফিসারের তথ্য নেই।</p>')+'</section>'+
+    '<section class="admin-card"><h2>অপেক্ষমাণ কাজ</h2><ul class="admin-list">'+tasks+'</ul></section></div>'+
+    '<section class="admin-card"><h2>গত ৭ দিনের আদায়</h2><ol class="admin-trend">'+trend+'</ol>'+
+    '<p class="member-meta">'+channels.map(([, ,label,amount])=>label+' '+taka(amount)+' ('+percent(amount,data.total)+')').join(' · ')+'</p></section>';
+  const shortcuts='<nav class="admin-secondary" aria-label="অ্যাডমিনের দ্রুত কাজ"><a href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার</a>'+
+    '<a href="'+officerPermissionsPath+'">'+number.format(data.staff)+' জন সক্রিয় স্টাফ</a><a href="/reports/audit?download=csv">↓ অডিট CSV</a></nav>';
+  return renderWorkspace('অ্যাডমিন ড্যাশবোর্ড',
+    'admin-dashboard','admin','<div class="admin-overview">'+kpis+shortcuts+panels+'</div>',
     {directory:{action:'',admin:true},deskSession});
 }
 
@@ -1732,7 +1763,8 @@ function quickAssignmentRows(result,filters) {
     const same=row.officer_id===filters.officer;
     return '<div class="assignment-line assignment-row" data-officer="'+(row.officer_id??'')+'"><label class="assignment-person">'+
       '<input type="checkbox" name="member" value="'+key+'"'+(same?' disabled':'')+'><span><strong>'+escapeHtml(row.full_name)+'</strong>'+
-      '<small>'+escapeHtml(row.member_number)+' · '+escapeHtml(row.area||'এলাকা দেওয়া হয়নি')+'</small></span></label>'+
+      '<small>'+escapeHtml(row.member_number)+'</small></span></label>'+
+      '<span class="assignment-area">'+escapeHtml(row.area||'এলাকা দেওয়া হয়নি')+'</span>'+
       '<span class="assignment-current">'+escapeHtml(officer)+'</span>'+
       '<button type="submit" name="single" value="'+key+'"'+(same?' disabled':'')+' aria-label="'+escapeHtml(row.full_name)+' · বরাদ্দ">'+
       (same?'বরাদ্দ আছে':row.officer_id?'পরিবর্তন':'বরাদ্দ দিন')+'</button></div>';
@@ -1806,7 +1838,7 @@ async function quickAssignment(request,response,url) {
   ].join(' '))]);
   if(!raw)return send(response,403,render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
   const {officers,areas}=JSON.parse(raw);
-  if(!officers.some(o=>o.id===filters.officer))filters.officer=officers[0]?.id??'';
+  if(!officers.some(o=>o.id===filters.officer))filters.officer='';
   filters.page=result.page;
   const list=quickAssignmentRows(result,filters);
   const route=escapeHtml(quickAssignmentLink(filters));
@@ -1821,21 +1853,26 @@ async function quickAssignment(request,response,url) {
   };
   const notice=url.searchParams.get('notice');
   const message=Object.hasOwn(messages,notice)?messages[notice]:'';
-  const content='<section id="quick-assignment" class="directory-frame quick-assignment" data-limit="'+quickAssignmentLimit+'">'+
-    '<div class="assignment-tools"><label class="assignment-field" for="assignment-officer">যাঁর কাছে বরাদ্দ হবে<select id="assignment-officer" name="officer" form="assignment-submit" required>'+
-    (officers.length?officers.map(o=>'<option value="'+o.id+'"'+(o.id===filters.officer?' selected':'')+'>'+escapeHtml(staffLabel(o))+'</option>').join(''):'<option value="">সক্রিয় অফিসার নেই</option>')+'</select></label>'+
-    '<form id="assignment-filters" method="get" action="'+quickAssignmentPath+'" style="display:contents">'+
+  const content=(message?'<p role="status">'+message+'</p>':'')+
+    '<div id="quick-assignment" class="assignment-workspace" data-limit="'+quickAssignmentLimit+'"><section class="directory-frame quick-assignment" aria-label="সদস্য তালিকা">'+
+    '<form class="assignment-tools" id="assignment-filters" method="get" action="'+quickAssignmentPath+'">'+
     '<input type="hidden" name="officer" value="'+filters.officer+'"><label class="assignment-field" for="assignment-area">এলাকা<select id="assignment-area" name="area"><option value="">সব এলাকা</option>'+
     areas.map(area=>'<option'+(area===filters.area?' selected':'')+'>'+escapeHtml(area)+'</option>').join('')+'</select></label>'+
-    '<div class="assignment-search"><label class="assignment-field">সদস্য খুঁজুন<input type="search" name="q" maxlength="100" placeholder="নাম বা সদস্য আইডি" value="'+escapeHtml(filters.q)+'"></label><button>খুঁজুন</button></div></form></div>'+
+    '<div class="assignment-search"><label class="assignment-field">সদস্য খুঁজুন<input type="search" name="q" maxlength="100" placeholder="নাম বা সদস্য আইডি" value="'+escapeHtml(filters.q)+'"></label><button>খুঁজুন</button></div></form>'+
     '<form id="assignment-submit" class="assignment-roster" method="post" action="'+route+'">'+
-    '<div class="assignment-line assignment-table-head"><label class="assignment-person"><input id="assignment-all" type="checkbox" hidden> দেখানো সদস্য</label><span>বর্তমান অফিসার</span><span>বরাদ্দ</span></div>'+
-    '<div id="assignment-list">'+list.rows+'</div><div class="assignment-footer"><div><span id="assignment-total">'+list.total+'</span><br><small id="assignment-selection" aria-live="polite"></small></div>'+
-    '<nav id="assignment-pages" aria-label="সদস্য তালিকার পৃষ্ঠা">'+list.paging+'</nav><button id="assignment-bulk"'+(officers.length?'':' disabled')+'>নির্বাচিতদের বরাদ্দ করুন</button></div></form>'+
-    (message?'<p class="assignment-note" role="status">'+message+'</p>':'')+
-    (undo?'<form class="assignment-note" method="post" action="'+route+'"><button name="undo" value="'+undo.token+'">শেষ বরাদ্দ ফিরিয়ে নিন</button></form>':'')+
-    '</section><script>'+quickAssignmentScript+'</script>';
-  return send(response,200,renderWorkspace('দ্রুত সদস্য বরাদ্দ','members','admin',content,
+    '<div class="assignment-line assignment-table-head"><label class="assignment-person"><input id="assignment-all" type="checkbox" hidden> দেখানো সদস্য</label><span>এলাকা</span><span>বর্তমান অফিসার</span><span>বরাদ্দ</span></div>'+
+    '<div id="assignment-list">'+list.rows+'</div><div class="assignment-footer"><span id="assignment-total">'+list.total+'</span>'+
+    '<nav id="assignment-pages" aria-label="সদস্য তালিকার পৃষ্ঠা">'+list.paging+'</nav></div></form></section>'+
+    '<aside class="directory-frame assignment-sidebar" aria-labelledby="assignment-title"><h2 id="assignment-title">দ্রুত বরাদ্দ</h2>'+
+    '<label class="assignment-field" for="assignment-officer">নতুন অফিসার<select id="assignment-officer" name="officer" form="assignment-submit" required>'+
+    '<option value="">'+(officers.length?'অফিসার বাছুন':'সক্রিয় অফিসার নেই')+'</option>'+
+    officers.map(o=>'<option value="'+o.id+'"'+(o.id===filters.officer?' selected':'')+'>'+escapeHtml(staffLabel(o))+'</option>').join('')+'</select></label>'+
+    '<p id="assignment-selection" aria-live="polite"></p><ol id="assignment-picked" aria-label="নির্বাচিত সদস্য" hidden></ol>'+
+    '<div class="assignment-actions"><button type="button" class="permission-action" id="assignment-clear" hidden>বাছাই সরান</button>'+
+    '<button type="submit" class="directory-primary" form="assignment-submit" id="assignment-bulk"'+(officers.length?'':' disabled')+'>নির্বাচিতদের বরাদ্দ করুন</button></div>'+
+    (undo?'<form method="post" action="'+route+'"><button name="undo" value="'+undo.token+'">শেষ বরাদ্দ ফিরিয়ে নিন</button></form>':'')+
+    '</aside></div><script>'+quickAssignmentScript+'</script>';
+  return send(response,200,renderWorkspace('সদস্য ব্যবস্থাপনা','members','admin',content,
     {directory:{action:'<a href="/members">সদস্য তালিকায় ফিরুন</a>'}}));
 }
 
@@ -2899,7 +2936,7 @@ function renderMemberDirectory(rows, access, options) {
     '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
   const registrationAction = canRegister ? (qrLink?'<a class="directory-primary" href="'+qrLink+'">▦ নতুন সদস্য (QR স্ক্যান করুন)</a>':
     '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>') : '';
-  const action=role==='admin'&&!filters.view?'<div class="directory-actions"><a href="'+quickAssignmentPath+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
+  const action=role==='admin'&&!filters.view?'<div class="directory-actions"><a href="'+escapeHtml(quickAssignmentLink({q:filters.q}))+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
   const statusFilters = [['','সকল'],['regular','নিয়মিত'],['overdue','বকেয়া'],['no_loan','ঋণহীন']];
   const tabs = statusFilters.map(([value,label]) => '<a href="'+href({loan:value})+'"'+((filters.loan||'')===value?' aria-current="true"':'')+'>'+label+'</a>').join('');
   const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">সকল কর্মকর্তা</option>'+
@@ -4333,6 +4370,8 @@ function enhanceQuickAssignment() {
   const pages=root.querySelector('#assignment-pages');
   const total=root.querySelector('#assignment-total');
   const selection=root.querySelector('#assignment-selection');
+  const picked=root.querySelector('#assignment-picked');
+  const clear=root.querySelector('#assignment-clear');
   const all=root.querySelector('#assignment-all');
   const bulk=root.querySelector('#assignment-bulk');
   const selected=new Map();
@@ -4340,17 +4379,23 @@ function enhanceQuickAssignment() {
   const limit=Number(root.dataset.limit);
   let activeRequest;
   const memberKey=input=>input.value.split(':',1)[0];
+  const memberDetails=input=>{
+    const row=input.closest('.assignment-row');
+    return {value:input.value,officer:row.dataset.officer,name:row.querySelector('strong').textContent,
+      current:row.querySelector('.assignment-current').textContent,area:row.querySelector('.assignment-area').textContent};
+  };
 
   function refreshSelection(message='') {
     const visible=[];
     for(const row of list.querySelectorAll('.assignment-row')) {
       const checkbox=row.querySelector('input');
       const button=row.querySelector('button');
-      const same=!officer.value||row.dataset.officer===officer.value;
-      checkbox.disabled=button.disabled=same;
+      const same=Boolean(officer.value)&&row.dataset.officer===officer.value;
+      checkbox.disabled=same||officer.options.length<2;
+      button.disabled=!officer.value||same;
       checkbox.checked=selected.get(memberKey(checkbox))?.value===checkbox.value;
       button.textContent=same?'বরাদ্দ আছে':row.dataset.officer?'পরিবর্তন':'বরাদ্দ দিন';
-      if(!same)visible.push(checkbox);
+      if(!checkbox.disabled)visible.push(checkbox);
     }
     const checked=visible.filter(input=>input.checked).length;
     all.disabled=!visible.length;
@@ -4359,7 +4404,20 @@ function enhanceQuickAssignment() {
     bulk.disabled=!selected.size||!officer.value;
     bulk.textContent=selected.size?number.format(selected.size)+' জনকে বরাদ্দ করুন':'নির্বাচিতদের বরাদ্দ করুন';
     const hidden=selected.size-checked;
-    selection.textContent=message||(hidden?number.format(hidden)+' জন বর্তমান তালিকার বাইরেও নির্বাচিত':'');
+    selection.textContent=message||(selected.size?number.format(selected.size)+' জন নির্বাচিত'+
+      (hidden?' · '+number.format(hidden)+' জন এই তালিকার বাইরে':''):'সদস্য তালিকা থেকে টিক দিন।');
+    picked.replaceChildren();
+    for(const member of selected.values()) {
+      const item=document.createElement('li');
+      const name=document.createElement('strong');
+      const current=document.createElement('small');
+      name.textContent=member.name;
+      current.textContent=member.area+' · বর্তমান অফিসার: '+member.current;
+      item.append(name,current);
+      picked.append(item);
+    }
+    picked.hidden=!selected.size;
+    clear.hidden=!selected.size;
     return visible;
   }
 
@@ -4380,12 +4438,21 @@ function enhanceQuickAssignment() {
       const data=await response.json();
       if(activeRequest!==controller)return;
       params.set('page',data.page);
+      params.set('officer',officer.value);
       url.search=params;
       form.action=url.href;
       list.innerHTML=data.rows;
       pages.innerHTML=data.paging;
       total.textContent=data.total;
-      refreshSelection();
+      let changed=false;
+      for(const row of list.querySelectorAll('.assignment-row input')) {
+        const key=memberKey(row);
+        if(selected.has(key)&&selected.get(key).value!==row.value) {
+          selected.delete(key);
+          changed=true;
+        }
+      }
+      refreshSelection(changed?'কোনো সদস্যের বরাদ্দ বদলেছে। তালিকা দেখে আবার বাছুন।':'');
     } catch(error) {
       if(error.name!=='AbortError')refreshSelection('সদস্য তালিকা লোড হয়নি। আবার খুঁজুন।');
     }
@@ -4397,7 +4464,7 @@ function enhanceQuickAssignment() {
     if(input.name!=='member')return;
     const key=memberKey(input);
     if(!input.checked)selected.delete(key);
-    else if(selected.has(key)||selected.size<limit)selected.set(key,{value:input.value,officer:input.closest('.assignment-row').dataset.officer});
+    else if(selected.has(key)||selected.size<limit)selected.set(key,memberDetails(input));
     else {refreshSelection('একবারে ১০০ জন পর্যন্ত বরাদ্দ দিন।');return;}
     refreshSelection();
   });
@@ -4407,18 +4474,19 @@ function enhanceQuickAssignment() {
     for(const input of inputs) {
       const key=memberKey(input);
       if(!check)selected.delete(key);
-      else if(selected.has(key)||selected.size<limit)selected.set(key,{value:input.value,officer:input.closest('.assignment-row').dataset.officer});
+      else if(selected.has(key)||selected.size<limit)selected.set(key,memberDetails(input));
     }
     refreshSelection(check&&inputs.some(input=>!selected.has(memberKey(input)))?'একবারে ১০০ জন পর্যন্ত বরাদ্দ দিন।':'');
   });
   officer.addEventListener('change',()=>{
     filters.elements.officer.value=officer.value;
-    for(const [key,current] of selected)if(current.officer===officer.value)selected.delete(key);
+    for(const [key,current] of selected)if(officer.value&&current.officer===officer.value)selected.delete(key);
     const url=new URL(form.action);
     url.searchParams.set('officer',officer.value);
     form.action=url.href;
     refreshSelection();
   });
+  clear.addEventListener('click',()=>{selected.clear();refreshSelection();});
   filters.addEventListener('submit',event=>{event.preventDefault();load(1);});
   filters.elements.area.addEventListener('change',()=>load(1));
   pages.addEventListener('click',event=>{
@@ -4429,7 +4497,9 @@ function enhanceQuickAssignment() {
     for(const input of form.querySelectorAll('[data-selected-member]'))input.remove();
     if(event.submitter?.name==='single')return;
     if(!selected.size){event.preventDefault();return;}
+    const checked=new Set([...list.querySelectorAll('input:checked:not(:disabled)')].map(input=>input.value));
     for(const {value} of selected.values()){
+      if(checked.has(value))continue;
       const input=document.createElement('input');
       input.type='hidden';
       input.name='member';
