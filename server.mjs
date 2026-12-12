@@ -242,15 +242,16 @@ function workspaceMenu(role, active) {
 }
 
 function mobileWorkspaceNavigation(role, active, isAdmin, links) {
+  const officeDesk=role==='admin'?'/office?view=desk':'/office';
   const tabs = [
-    isAdmin ? ['admin-dashboard',adminDashboardPath,'ড্যাশবোর্ড','▦'] : ['office','/office','অফিস ডেস্ক','▦'],
+    isAdmin ? ['admin-dashboard',adminDashboardPath,'ড্যাশবোর্ড','▦'] : ['office',officeDesk,'অফিস ডেস্ক','▦'],
     ['members','/members','সদস্য','♧'],
     ['collection','/collection','আদায়','▣'],
     ['loans','/loans','ঋণ','৳'],
   ];
   const renderTab = ([key,href,label,icon]) => '<a class="mobile-tab" href="'+href+'"'+(key===active?' aria-current="page"':'')+
     '><span class="mobile-tab-icon" aria-hidden="true">'+icon+'</span>'+label+'</a>';
-  const switchDesk = role==='admin' ? (isAdmin ? '<a href="/office">অফিস ডেস্ক</a>' : '<a href="'+adminDashboardPath+'">অ্যাডমিন ড্যাশবোর্ড</a>') : '';
+  const switchDesk = role==='admin' ? (isAdmin ? '<a href="'+officeDesk+'">অফিস ডেস্ক</a>' : '<a href="'+adminDashboardPath+'">অ্যাডমিন ড্যাশবোর্ড</a>') : '';
   return '<nav class="mobile-navigation" aria-label="মোবাইল নেভিগেশন">'+tabs.map(renderTab).join('')+
     '<details class="mobile-more"'+(tabs.some(([key])=>key===active)?'':' data-current')+'><summary class="mobile-tab">'+
     '<span class="mobile-tab-icon" aria-hidden="true">⋯</span><span class="mobile-more-label">আরও</span><span class="mobile-close-label">বন্ধ</span></summary>'+
