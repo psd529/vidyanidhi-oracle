@@ -709,25 +709,36 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .admin-list a:hover { text-decoration:underline; }
     .admin-list b { margin-inline-start:auto; white-space:nowrap; }
     .admin-settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.8rem; }
-    .admin-overview .admin-kpis { grid-template-columns:repeat(auto-fit,minmax(min(100%,11.2rem),1fr)); margin:0 0 1rem; }
+    .admin-overview .admin-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); margin:0 0 1rem; }
     .admin-overview .admin-kpis .admin-card { display:grid; grid-template-columns:auto minmax(0,1fr); align-content:center; gap:0 .65rem; min-height:6.25rem; }
     .admin-overview .admin-kpis .admin-icon { grid-row:1/4; align-self:start; margin:.1rem 0 0; border-radius:.6rem; }
-    .admin-overview .admin-kpis dd { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+    .admin-overview .admin-kpis dd { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; color:#103e50; }
     .admin-overview .admin-columns { grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); margin-bottom:1rem; }
     .admin-overview .admin-officer-table { border-collapse:collapse; width:100%; }
     .admin-overview .admin-officer-table :is(th,td) { padding:.55rem .65rem; text-align:start; overflow-wrap:anywhere; }
     .admin-overview .admin-officer-table :is(th,td):last-child { text-align:end; }
-    .admin-overview .admin-officer-table a { color:inherit; }
+    .admin-overview .admin-officer-table thead th { background:#edf4f7; color:#213e50; }
+    .admin-overview .admin-officer-table tbody th { background:transparent; }
+    .admin-overview .admin-officer-table tbody tr:nth-child(even) { background:#f7fafb; }
+    .admin-overview .admin-officer-table a { color:#14594b; text-underline-offset:.18em; }
     .admin-overview .admin-officer-table small { margin-top:.15rem; }
     .admin-overview .admin-secondary { display:flex; flex-wrap:wrap; gap:.45rem 1rem; align-items:center; margin:0 0 1rem; }
-    .admin-overview .admin-secondary a { color:#14594b; }
+    .admin-overview .admin-secondary a { display:inline-flex; align-items:center; min-height:2.55rem; padding:.38rem .68rem; border:1px solid #c9ded8; border-radius:.55rem; background:#fff; color:#14594b; text-decoration:none; font-weight:650; }
+    .admin-overview .admin-secondary a:hover { background:#edf7f4; }
     .admin-overview .admin-trend { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:clamp(.24rem,1vw,.65rem); padding:0; margin:.75rem 0 0; list-style:none; }
     .admin-overview .admin-trend a { display:grid; gap:.3rem; text-align:center; text-decoration:none; color:inherit; font-size:.86rem; }
     .admin-overview .admin-trend a:hover strong { text-decoration:underline; }
     .admin-overview .admin-trend-track { height:6rem; display:flex; align-items:end; border-bottom:1px solid #cadfe2; background:#f0f7f6; }
     .admin-overview .admin-trend-bar { display:block; width:100%; height:var(--bar); background:#12816b; border-radius:.35rem .35rem 0 0; }
+    @media(max-width:1100px) { .admin-overview .admin-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media(max-width:850px) { .admin-overview .admin-columns { grid-template-columns:minmax(0,1fr); } }
-    @media(max-width:500px) { .admin-overview .admin-trend { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+    @media(max-width:500px) {
+      .admin-overview .admin-kpis .admin-card { padding:.65rem; gap:.3rem; grid-template-columns:minmax(0,1fr); align-content:start; }
+      .admin-overview .admin-kpis .admin-icon { grid-row:auto; margin:0; width:1.75rem; height:1.75rem; }
+      .admin-overview .admin-kpis dd { margin:0; }
+      .admin-overview .admin-trend a { font-size:.72rem; overflow-wrap:anywhere; }
+      .admin-overview .admin-trend-track { height:4rem; }
+    }
     .admin-configuration { margin-bottom:1rem; }
     .admin-configuration .settings-line { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.6rem 1rem; padding:.7rem 0; border-bottom:1px solid var(--admin-border); }
     .admin-configuration form,.admin-configuration label { margin:0; }
@@ -816,6 +827,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .quick-assignment .assignment-footer nav { display:flex; gap:.65rem; align-items:center; }
     .quick-assignment .assignment-note { margin:.6rem .9rem; }
     .assignment-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(14rem,29%); gap:1rem; align-items:start; }
+    .assignment-jump { display:none; }
     .assignment-sidebar { min-width:0; padding:1rem; position:sticky; top:1rem; display:grid; gap:.8rem; align-content:start; }
     .assignment-sidebar h2 { margin:0; font-size:1.15rem; }
     .assignment-sidebar .assignment-field { display:grid; gap:.3rem; }
@@ -825,7 +837,12 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     .assignment-sidebar li small { display:block; color:#475e6c; }
     .assignment-sidebar .assignment-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; }
     .assignment-sidebar :disabled { opacity:.55; cursor:default; }
-    @media(max-width:870px) { .assignment-workspace { grid-template-columns:minmax(0,1fr); } .assignment-sidebar { position:static; } }
+    @media(max-width:870px) {
+      .assignment-workspace { grid-template-columns:minmax(0,1fr); }
+      .assignment-sidebar { position:static; scroll-margin-top:1rem; }
+      .assignment-jump:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:.5rem; position:sticky; top:0; z-index:1; padding:.5rem .85rem; background:#e9f6f1; border-bottom:1px solid #badbd1; }
+      .assignment-jump a { display:inline-flex; align-items:center; min-height:2.75rem; font-weight:700; color:#14594b; }
+    }
     @media(max-width:560px) {
       .quick-assignment .assignment-line { grid-template-columns:minmax(0,1fr) auto; }
       .quick-assignment .assignment-area { grid-column:1; padding-inline-start:1.45rem; }
@@ -1048,6 +1065,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     @media screen and (max-width:720px) {
       .admin-navigation .workspace { grid-template-columns:minmax(0,1fr); }
       .admin-navigation .mobile-navigation { min-inline-size:0; color:#e1f1f2; background:#103e50; border-color:#235a68; }
+      .admin-navigation .mobile-navigation > summary { color:#f1fbff; }
       .admin-navigation .mobile-navigation .nav { padding:.35rem 0 0; border:0; background:none; }
       .admin-navigation .mobile-navigation a { color:inherit; }
       .admin-navigation .mobile-navigation a:hover { background:#126c70; }
@@ -1861,9 +1879,10 @@ async function quickAssignment(request,response,url) {
     '<div class="assignment-search"><label class="assignment-field">সদস্য খুঁজুন<input type="search" name="q" maxlength="100" placeholder="নাম বা সদস্য আইডি" value="'+escapeHtml(filters.q)+'"></label><button>খুঁজুন</button></div></form>'+
     '<form id="assignment-submit" class="assignment-roster" method="post" action="'+route+'">'+
     '<div class="assignment-line assignment-table-head"><label class="assignment-person"><input id="assignment-all" type="checkbox" hidden> দেখানো সদস্য</label><span>এলাকা</span><span>বর্তমান অফিসার</span><span>বরাদ্দ</span></div>'+
+    '<div class="assignment-jump" hidden><span id="assignment-jump-count"></span><a href="#assignment-panel">বরাদ্দ প্যানেলে যান ↓</a></div>'+
     '<div id="assignment-list">'+list.rows+'</div><div class="assignment-footer"><span id="assignment-total">'+list.total+'</span>'+
     '<nav id="assignment-pages" aria-label="সদস্য তালিকার পৃষ্ঠা">'+list.paging+'</nav></div></form></section>'+
-    '<aside class="directory-frame assignment-sidebar" aria-labelledby="assignment-title"><h2 id="assignment-title">দ্রুত বরাদ্দ</h2>'+
+    '<aside id="assignment-panel" class="directory-frame assignment-sidebar" aria-labelledby="assignment-title"><h2 id="assignment-title">দ্রুত বরাদ্দ</h2>'+
     '<label class="assignment-field" for="assignment-officer">নতুন অফিসার<select id="assignment-officer" name="officer" form="assignment-submit" required>'+
     '<option value="">'+(officers.length?'অফিসার বাছুন':'সক্রিয় অফিসার নেই')+'</option>'+
     officers.map(o=>'<option value="'+o.id+'"'+(o.id===filters.officer?' selected':'')+'>'+escapeHtml(staffLabel(o))+'</option>').join('')+'</select></label>'+
@@ -4371,6 +4390,7 @@ function enhanceQuickAssignment() {
   const total=root.querySelector('#assignment-total');
   const selection=root.querySelector('#assignment-selection');
   const picked=root.querySelector('#assignment-picked');
+  const jumpCount=root.querySelector('#assignment-jump-count');
   const clear=root.querySelector('#assignment-clear');
   const all=root.querySelector('#assignment-all');
   const bulk=root.querySelector('#assignment-bulk');
@@ -4416,6 +4436,8 @@ function enhanceQuickAssignment() {
       item.append(name,current);
       picked.append(item);
     }
+    jumpCount.parentElement.hidden=!selected.size;
+    jumpCount.textContent=number.format(selected.size)+' জন নির্বাচিত';
     picked.hidden=!selected.size;
     clear.hidden=!selected.size;
     return visible;
