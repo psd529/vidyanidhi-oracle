@@ -12,7 +12,7 @@ const autoNidHash = createHash('sha256').update(autoNidScript).digest('base64');
 const phonePhotoScript = "const form=document.getElementById('phone-photo');\nform.elements.photo.addEventListener('change',()=>{if(form.elements.photo.files.length)form.requestSubmit();});\nform.addEventListener('submit',async event=>{\n  const input=form.elements.photo,file=input.files[0];\n  const maxBytes=Number(form.dataset.maxBytes);\n  if(!file || file.size<=maxBytes)return;\n  event.preventDefault();\n  if(file.size>20000000){document.getElementById('phone-error').textContent='ছবি ২০ মেগাবাইটের মধ্যে রাখুন।';return;}\n  const button=form.querySelector('button');\n  button.disabled=true;\n  let bitmap;\n  try{\n    bitmap=await createImageBitmap(file);\n    const ratio=Math.min(1,(maxBytes>500000?2000:900)/Math.max(bitmap.width,bitmap.height));\n    const canvas=document.createElement('canvas');\n    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));\n    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));\n    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);\n    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.75));\n    if(!blob || blob.size>maxBytes)throw Error('Image too large');\n    const files=new DataTransfer();\n    files.items.add(new File([blob],'portrait.jpg',{type:'image/jpeg'}));\n    input.files=files.files;\n    form.submit();\n  }catch{\n    document.getElementById('phone-error').textContent='ছবির আকার কমানো যায়নি। ছোট ছবি বেছে আবার চেষ্টা করুন।';\n  }finally{bitmap?.close();button.disabled=false;}\n});";
 const phonePhotoHash = createHash('sha256').update(phonePhotoScript).digest('base64');
 const qrPollScript = "(function(){\n  const root = document.getElementById('qr-sync-box');\n  if (!root) return;\n  const key = root.dataset.key;\n  const isNid = root.dataset.nid === '1';\n  setInterval(async () => {\n    try {\n      const r = await fetch('/photo-transfer/status?key=' + encodeURIComponent(key), {cache:'no-store'});\n      if (!r.ok) return;\n      const d = await r.json();\n      if (d.ready || (!isNid && d.hasFront)) {\n        location.reload();\n      } else if (isNid && d.hasFront && !root.dataset.frontShown) {\n        location.reload();\n      }\n    } catch {}\n  }, 2000);\n})();";
-const qrPollHash = '9ImA4j/ui9hnW+9m/t4HaJ8iH85wQjlHAnkyjFc3vC8=';
+const qrPollHash = createHash('sha256').update(qrPollScript).digest('base64');
 const sessionAgeSeconds = 1800;
 const cookieName = '__Host-vidyanidhi';
 const cookieFlags = '; Path=/; HttpOnly; Secure; SameSite=Strict';
@@ -2761,6 +2761,11 @@ async function createMember(request, response, session, access) {
   const nid=normalizeNid(fields.get('nid'));
   const documentKey=fields.get('nid_document');
   const document=session.nidDocument;
+  if(documentKey && !access.photoSync) {
+    delete session.nidDocument;
+    fields.delete('nid_document');
+    return send(response,403,memberPage([], '',true,'QR সিঙ্ক বন্ধ আছে। তথ্য যাচাই করে হাতে নিবন্ধন সম্পন্ন করতে পারেন।',1,false,access.role,false,false,fields));
+  }
   if(documentKey && (!document || document.key!==documentKey || document.expires<=Date.now())){
     fields.delete('nid_document');
     return send(response,409,memberPage([], '',true,'NID ছবির মেয়াদ শেষ। নতুন করে QR খুলুন অথবা তথ্য মিলিয়ে হাতে সংরক্ষণ করুন।',1,false,access.role,false,false,fields));
@@ -2782,8 +2787,10 @@ async function createMember(request, response, session, access) {
     return send(response, 400, memberPage([], '', true, 'সদস্যের নিজের সচল মোবাইল ও নমিনির সঠিক মোবাইল নম্বর দিন।', 1, false, access.role, false, false, fields));
   }
   const result = await query(
-    'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND id = ' +
-    session.accountId + " AND (role = 'admin' OR (role = 'manager' AND can_register_members)) AND society_id = " + singleSociety + ' FOR SHARE), ' +
+    'WITH actor AS MATERIALIZED (SELECT staff.society_id FROM vidyanidhi.staff_accounts staff JOIN vidyanidhi.societies office ON office.id=staff.society_id '+
+    'WHERE staff.enabled AND NOT staff.password_change_required AND staff.id = ' +
+    session.accountId + " AND (staff.role = 'admin' OR (staff.role = 'manager' AND staff.can_register_members)) AND staff.society_id = " + singleSociety +
+    (documentKey?' AND staff.allow_photo_sync AND office.mobile_photo_sync FOR SHARE OF staff,office':' FOR SHARE OF staff')+'), ' +
     'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by, national_id, area) ' +
     'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).concat(registration.map((value,index)=>sqlText(value)+(index<2?'::date':''))).join(', ') + ', ' + session.accountId + ', '+(nid?sqlText(nid):'NULL')+','+(area?sqlText(area):'NULL')+' FROM actor ' +
     'ON CONFLICT DO NOTHING RETURNING society_id,id) ' +
@@ -3286,7 +3293,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
 
   const cashbookUrl = '/reports/cashbook?day=' + escapeHtml(date) + '#daily-cash-closing';
   const kpiCards = [
-    ['↗','green','আজকের মোট আদায় (সকল অফিসার)',taka(report.total),bn.format(Number(report.count||0))+'টি রসিদ'],
+    ['↗','green',role==='credit_officer'?'নির্বাচিত দিনের আমার আদায়':'নির্বাচিত দিনের মোট আদায়',taka(report.total),bn.format(Number(report.count||0))+'টি রসিদ'],
     ['▯','','মোবাইল থেকে আদায় (CO)',taka(report.mobile_total),'মোবাইল সিঙ্ক'],
     ['▣','','ডেস্কটপ থেকে আদায় (পিসি)',taka(report.desktop_total),'পিসি এন্ট্রি'],
     ['♧','','মোট আদায়কৃত সদস্য',bn.format(Number(report.members_count||0))+' জন','সক্রিয় সংগ্রহ'],
@@ -3321,7 +3328,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
     '<form method="get" action="/reports/daily" style="flex:0 1 auto"><label for="report-day" style="margin:0">হিসাবের তারিখ</label>' +
     '<input id="report-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
     '<button type="submit">রিপোর্ট দেখুন</button></form>' +
-    ((role === 'admin' || role === 'manager') ? '<div class="directory-actions"><a class="directory-primary" href="' + cashbookUrl + '">▣ আজকের কালেকশন লক ও ক্লোজ করুন</a></div>' : '') +
+    ((role === 'admin' || role === 'manager') ? '<div class="directory-actions"><a class="directory-primary" href="' + cashbookUrl + '">▣ '+(report.closed?'সমাপনী দেখুন':'নির্বাচিত দিনের সমাপনী')+'</a></div>' : '') +
     '</div>' +
     '<div class="directory-table-wrap"><table class="directory-table"><thead><tr>' +
     ['অফিসার নাম ও পদবি','সদস্য সংখ্যা','মোবাইল এন্ট্রি (৳)','ডেস্কটপ এন্ট্রি (৳)','মোট আদায় (৳)','সঞ্চয় জমা (৳)','কিস্তি আদায় (৳)','অডিট স্ট্যাটাস']
@@ -3378,7 +3385,7 @@ async function dailyReport(request, response, url) {
     '  SELECT s.id, s.role, coalesce(s.display_name,s.username) AS email,',
     '    (SELECT count(*) FROM vidyanidhi.member_assignments ma JOIN vidyanidhi.members mm ON (mm.society_id,mm.id)=(ma.society_id,ma.member_id) WHERE (ma.society_id,ma.officer_id)=(s.society_id,s.id) AND ma.released_at IS NULL AND mm.status=\'active\') AS member_count',
     '  FROM vidyanidhi.staff_accounts s JOIN actor ON actor.society_id = s.society_id',
-    "  WHERE s.enabled AND s.role IN ('manager','credit_officer') AND (actor.role IN ('admin','manager') OR s.id = actor.id)",
+    "  WHERE (actor.role IN ('admin','manager') OR s.id = actor.id) AND ((s.enabled AND s.role IN ('manager','credit_officer')) OR EXISTS(SELECT 1 FROM scope c WHERE c.officer_id=s.id))",
     '), by_officer AS (',
     '  SELECT st.email, st.role, st.member_count::text,',
     '    coalesce(sum(sc.amount_bdt),0)::text AS total,',
@@ -3403,7 +3410,7 @@ async function dailyReport(request, response, url) {
     "  'desktop_total', coalesce(sum(amount_bdt) FILTER (WHERE entry_source='desktop'), 0)::text,",
     "  'members_count', count(DISTINCT member_id)::text,",
     "  'pending_count', count(*) FILTER (WHERE is_pending)::text,",
-    "  'closed', EXISTS(SELECT 1 FROM vidyanidhi.cash_closings cc JOIN actor ON actor.society_id=cc.society_id WHERE cc.business_day="+daySql+"),",
+    "  'closed', EXISTS(SELECT 1 FROM vidyanidhi.cash_closings cc JOIN actor ON actor.society_id=cc.society_id WHERE cc.business_day>="+daySql+"),",
     "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY by_officer.total::numeric DESC, by_officer.email), '[]'::json) FROM by_officer),",
     "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC,id DESC), '[]'::json) FROM recent)) FROM scope;",
   ].join('\n')));
@@ -5825,7 +5832,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     }
     if ((url.pathname === '/members/profile' && ['GET','POST'].includes(request.method)) ||
         (['/members/photo','/members/nid-image'].includes(url.pathname) && request.method === 'GET') ||
-        (['/members/contact','/members/identity','/members/status','/members/basic','/members/delete'].includes(url.pathname) && request.method === 'POST')) return memberProfile(request,response,url);
+        (['/members/contact','/members/identity','/members/status','/members/basic','/members/delete'].includes(url.pathname) && request.method === 'POST')) return await memberProfile(request,response,url);
     if (['/photo-transfer','/photo-transfer/qr','/photo-transfer/image','/photo-transfer/status'].includes(url.pathname) && request.method==='GET' ||
         url.pathname==='/photo-transfer/start' && request.method==='POST' ||
         url.pathname==='/photo-transfer/phone' && ['GET','POST'].includes(request.method)) return await photoTransfer(request,response,url);
@@ -5839,7 +5846,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname === '/office/calendar' && ['GET','POST'].includes(request.method)) {
       return await societyCalendar(request, response);
     }
-    if (url.pathname === '/loans/second' && ['GET','POST'].includes(request.method)) return secondLoanApproval(request,response);
+    if (url.pathname === '/loans/second' && ['GET','POST'].includes(request.method)) return await secondLoanApproval(request,response);
     if (url.pathname === '/loans' && request.method === 'GET' ||
         ['/loans/new', '/loans/review'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
       return await loanRoutes(request, response, url);
@@ -5847,17 +5854,17 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (['/print/receipt','/print/voucher'].includes(url.pathname) && request.method === 'GET') {
       return await printRecord(request, response, url);
     }
-    if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return loanArrearsReport(request,response,url);
+    if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return await loanArrearsReport(request,response,url);
     if (url.pathname === '/print/fdr-receipt' && request.method === 'GET') return printFdrReceipt(request,response,url);
-    if (url.pathname === '/reports/term-deposits/settlement' && ['GET','POST'].includes(request.method)) return termDepositSettlement(request,response,url);
-    if (url.pathname === '/reports/term-deposits/schedule' && ['GET','POST'].includes(request.method)) return dpsSchedule(request,response,url);
-    if (url.pathname === '/reports/term-deposits/policy' && ['GET','POST'].includes(request.method)) return termDepositPolicy(request,response,url);
-    if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return termDepositRegister(request,response,url);
+    if (url.pathname === '/reports/term-deposits/settlement' && ['GET','POST'].includes(request.method)) return await termDepositSettlement(request,response,url);
+    if (url.pathname === '/reports/term-deposits/schedule' && ['GET','POST'].includes(request.method)) return await dpsSchedule(request,response,url);
+    if (url.pathname === '/reports/term-deposits/policy' && ['GET','POST'].includes(request.method)) return await termDepositPolicy(request,response,url);
+    if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return await termDepositRegister(request,response,url);
     if (url.pathname==='/reports/opening-balances/template' && request.method==='GET') return await openingTemplate(request,response,url);
-    if (url.pathname === '/reports/opening-balances' && ['GET','POST'].includes(request.method)) return openingBalanceReview(request,response);
-    if (url.pathname === '/reports/monthly-payables' && ['GET','POST'].includes(request.method)) return monthlyPayables(request,response,url);
-    if (url.pathname === '/reports/closing' && ['GET','POST'].includes(request.method)) return closingOverview(request,response,url);
-    if (url.pathname === '/reports/annual' && request.method === 'GET') return annualAudit(request,response,url);
+    if (url.pathname === '/reports/opening-balances' && ['GET','POST'].includes(request.method)) return await openingBalanceReview(request,response);
+    if (url.pathname === '/reports/monthly-payables' && ['GET','POST'].includes(request.method)) return await monthlyPayables(request,response,url);
+    if (url.pathname === '/reports/closing' && ['GET','POST'].includes(request.method)) return await closingOverview(request,response,url);
+    if (url.pathname === '/reports/annual' && request.method === 'GET') return await annualAudit(request,response,url);
     if (url.pathname === '/reports/audit' && request.method === 'GET') {
       return await auditLog(request, response, url);
     }
@@ -5896,8 +5903,11 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return send(response,200,officeDashboard(access.role,date,summary,session.accountId,qrKey,access.sharedPc));
     }
     return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
-  } catch {
-    if (!response.headersSent && !response.destroyed) send(response, 503, loginPage(databaseUnavailable));
+  } catch (error) {
+    const code = error.databaseCode || error.code;
+    console.error('Request failed', request.method, typeof code === 'string' ? code : error.name);
+    if (!response.headersSent && !response.destroyed) send(response, 503, render('<h1>পাতাটি এখন খোলা যাচ্ছে না</h1><p>একটু পরে আবার চেষ্টা করুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
+    else if (!response.writableEnded) response.destroy();
   }
 });
 
