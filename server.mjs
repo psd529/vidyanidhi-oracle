@@ -218,7 +218,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
-  const adminLinks = role==='admin' && (adminSection || directory || ['cashbook','loan-approval','audit','arrears'].includes(active))
+  const adminLinks = role==='admin' && !dashboard
     ? adminNavigation(adminSection || active) : '';
   const links = adminLinks || directory?.nav || workspaceMenu(role, active);
   const pageClasses = [
@@ -1030,15 +1030,19 @@ function adminNavigation(active) {
     ['cashbook','▤','ক্যাশ ও ব্যাংক লেজার','/reports/cashbook'],
     ['admin-settings','⚙','সেটিংস ও কনফিগারেশন',adminSettingsPath],
   ];
-  const section = active==='loan-approval'||active==='arrears'?'loans':active==='audit'?'reports':active;
+  const subitems = {
+    loans:[['loan-approval','বড় ঋণের অ্যাডমিন অনুমোদন','/loans/second'],['arrears','ঋণের বকেয়া','/reports/loan-arrears']],
+    reports:[['collection','আদায় এন্ট্রি','/collection'],['audit','অডিট লগ','/reports/audit'],['annual','বার্ষিক অডিট','/reports/annual']],
+    cashbook:[['opening','প্রারম্ভিক হিসাব','/reports/opening-balances'],['deposits','ডিপিএস ও এফডিআর','/reports/term-deposits'],['payables','সমিতির মাসিক দায়','/reports/monthly-payables'],['closing','হিসাব সমাপনী','/reports/closing']],
+    'admin-settings':[['calendar','সমিতির ক্যালেন্ডার','/office/calendar']],
+  };
+  const section = Object.keys(subitems).find(key=>subitems[key].some(([item])=>item===active)) || active;
   if(!items.some(([key])=>key===section)) return '';
+  const current=key=>key===active?' aria-current="page"':'';
   return items.map(([key,icon,label,href])=>{
-    const loanSection=key==='loans'&&section==='loans';
-    const current=key===section&&active!=='loan-approval';
-    return '<a href="'+href+'"'+(current?' aria-current="page"':'')+
+    return '<a href="'+href+'"'+current(key)+
       '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span><span class="nav-caption">'+label+'</span></a>'+
-      (loanSection?'<a class="admin-nav-subitem" href="/loans/second"'+(active==='loan-approval'?' aria-current="page"':'')+'>বড় ঋণের অ্যাডমিন অনুমোদন</a>'+
-        '<a class="admin-nav-subitem" href="/collection">দৈনিক আদায়</a>':'');
+      (key===section?(subitems[key]||[]).map(([item,name,path])=>'<a class="admin-nav-subitem" href="'+path+'"'+current(item)+'>'+name+'</a>').join(''):'');
   }).join('');
 }
 
@@ -1983,7 +1987,7 @@ async function officerProfile(request,response,url) {
   return send(response,200,renderWorkspace('কর্মকর্তার প্রোফাইল','officers',access.role,
     '<div class="member-profile"><header class="member-identity">'+(officer.photo?'<img class="member-photo" src="'+photoPath+'" width="96" height="96" alt="কর্মকর্তার ছবি">':'<span class="member-photo" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(officer.name||officer.email)[Symbol.iterator]().next().value?.segment?.toUpperCase()??'')+'</span>')+'<div><h2>'+escapeHtml(officer.name||officer.email)+'</h2><p>'+
     officeRoles[officer.role]+' · '+(officer.enabled?'সক্রিয়':'অ্যাকাউন্ট বন্ধ')+'</p>'+(officer.name?'<p>'+escapeHtml(officer.email)+'</p>':'')+'</div></header>'+
-    '<details class="profile-panel"><summary>নাম ও প্রোফাইল ছবি</summary><form method="post" action="'+route+'"><label>পূর্ণ নাম<input name="display_name" maxlength="100" value="'+escapeHtml(officer.name??'')+'" required></label><button>নাম সংরক্ষণ করুন</button></form><h3>কর্মকর্তার ছবি '+(officer.photo?'বদলান':'যোগ করুন')+'</h3><form method="post" enctype="multipart/form-data" action="'+route+'"><label>JPG বা PNG · সর্বোচ্চ ৫০০ কিলোবাইট<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি সংরক্ষণ করুন</button></form>'+photoQrButton('officer',id)+'</details>'+
+    '<details class="profile-panel"><summary>নাম ও প্রোফাইল ছবি</summary><form method="post" action="'+route+'"><label>পূর্ণ নাম<input name="display_name" maxlength="100" value="'+escapeHtml(officer.name??'')+'" required></label><button>নাম সংরক্ষণ করুন</button></form><h3>কর্মকর্তার ছবি '+(officer.photo?'বদলান':'যোগ করুন')+'</h3><form method="post" enctype="multipart/form-data" action="'+route+'"><label>JPG বা PNG · সর্বোচ্চ ৫০০ কিলোবাইট<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি সংরক্ষণ করুন</button></form>'+(access.photoSync?photoQrButton('officer',id):'')+'</details>'+
     '<dl class="profile-metrics">'+[['অধীন সদস্য',number.format(officer.count)],['আজকের আদায়','৳'+number.format(officer.total)],['আজকের রসিদ',number.format(officer.receipts)]].map(([label,value])=>
       '<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+
     (access.role==='admin' && ['manager','credit_officer'].includes(officer.role)?'<p><a class="profile-link" href="'+quickAssignmentPath+'?officer='+id+'">দ্রুত সদস্য বরাদ্দ</a></p>':'')+
@@ -2913,7 +2917,8 @@ async function members(request, response, url) {
   if (!access) return redirect(response, '/login');
   if (session.temporary || access.temporary) return redirect(response, '/password/change');
   if (request.method === 'POST') return await createMember(request, response, session, access);
-  if (url.searchParams.has('register') && access.canRegister) {
+  if (url.searchParams.has('register')) {
+    if(!access.canRegister)return send(response,403,render('<p>সদস্য নিবন্ধনের অনুমতি প্রয়োজন।</p><p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>'));
     return send(response,200,memberPage([], '',true,'',1,false,access.role,false,false,undefined,false,false,false,'সদস্যের তথ্য হাতে লিখুন।'));
   }
 
@@ -3149,7 +3154,7 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
   const history = records.length ? '<h3>সাম্প্রতিক আদায়</h3><ul>' + records.map(item =>
     '<li><a href="/print/receipt?id=' + escapeHtml(item.id) + '">রসিদ ' + escapeHtml(item.id) + '</a> · ৳' + escapeHtml(item.amount) + ' · ' + escapeHtml(item.day) + '</li>').join('') +
     '</ul>' : '<p>এখনো কোনো আদায় দেখা যাচ্ছে না।</p>';
-  return renderWorkspace('সদস্যের টাকা আদায়', 'members', role,
+  return renderWorkspace('সদস্যের টাকা আদায়', 'collection', role,
     '<header class="collection-member-heading"><div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর · ' + escapeHtml(member.member_number) + '</p></div>' +
     (Number(member.installment_due)>0?'<span class="collection-due">পরের কিস্তির বাকি · ৳' + escapeHtml(member.installment_due) + '</span>':'<span class="collection-due">বর্তমানে কিস্তির বকেয়া নেই</span>')+'</header>'+
     (message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
