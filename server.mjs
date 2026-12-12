@@ -3159,14 +3159,38 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
     (Number(member.installment_due)>0?'<span class="collection-due">পরের কিস্তির বাকি · ৳' + escapeHtml(member.installment_due) + '</span>':'<span class="collection-due">বর্তমানে কিস্তির বকেয়া নেই</span>')+'</header>'+
     (message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
     '<form action="/members/collection?id=' + escapeHtml(member.id) + '" method="post">' +
-    '<input type="hidden" name="request_id" value="' + escapeHtml(requestId) + '">' +
+    '<input type="hidden" name="request_id" value="' + escapeHtml(requestId) + '"><input type="hidden" name="assignment_id" value="'+escapeHtml(member.assignment_id)+'">' +
     (member.fund_due?'<label for="collection-purpose">আদায়ের খাত</label><select id="collection-purpose" name="purpose">'+
       '<option value="regular">কিস্তি / সঞ্চয়</option><option value="fund"'+(purpose==='fund'?' selected':'')+'>আপৎকালীন তহবিল</option></select>':'')+
     '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" maxlength="15" required>' +
     '<output class="collection-allocation" id="allocation-preview" aria-live="polite" data-due="'+escapeHtml(member.installment_due??'0')+'"></output>'+
-    '<p class="member-meta">কিস্তির বকেয়া মিটিয়ে অতিরিক্ত টাকা সঞ্চয়ে যাবে। কিস্তি না থাকলে নিয়মিত জমার পুরো টাকাই সঞ্চয়ে যাবে।</p>'+
+    '<p class="member-meta">পুরো বাকি কিস্তির সমান টাকা জমা হলে কিস্তি কাটা হবে। অতিরিক্ত টাকা এবং কিস্তির চেয়ে কম নিয়মিত জমা সঞ্চয়ে যাবে।</p>'+
     '<button type="submit">আদায় সংরক্ষণ করুন</button></form><script>'+allocationPreviewScript+'</script>' + history +
     '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
+}
+
+function recordOfficeCollection(session, memberId, assignmentId, requestId, amount, purpose, source) {
+  const channel=source==='mobile'?'allow_mobile_collection':'allow_desktop_collection';
+  return query([
+    'BEGIN;',
+    "SELECT pg_advisory_xact_lock(hashtextextended('member_collection:' || "+singleSociety+" || ':' || '"+requestId+"'::uuid::text, 0));",
+    'WITH actor AS MATERIALIZED (SELECT a.society_id,a.id,a.role,s.shared_pc_mode FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id',
+    'WHERE a.id='+session.accountId+' AND a.society_id='+singleSociety+' AND a.enabled AND NOT a.password_change_required AND a.'+channel,
+    "AND (a.role='credit_officer' OR (a.role='manager' AND a.can_collect_members) OR (a.role='admin' AND s.shared_pc_mode)) FOR SHARE OF a,s),",
+    'retry AS MATERIALIZED (SELECT c.id::text FROM actor JOIN vidyanidhi.member_collections c USING(society_id)',
+    'JOIN vidyanidhi.member_assignments ma ON (ma.society_id,ma.id)=(c.society_id,c.assignment_id)',
+    "WHERE c.request_id='"+requestId+"'::uuid AND c.assignment_id="+assignmentId+' AND ma.member_id='+memberId,
+    'AND coalesce(c.recorded_by,ma.officer_id)=actor.id AND c.amount_bdt='+amount+' AND c.purpose='+sqlText(purpose)+' AND c.entry_source='+sqlText(source)+'),',
+    "active_member AS MATERIALIZED (SELECT m.society_id,m.id FROM actor JOIN vidyanidhi.members m USING(society_id) WHERE m.id="+memberId+" AND m.status='active' FOR SHARE OF m),",
+    'target AS MATERIALIZED (SELECT ma.officer_id,actor.society_id,actor.id FROM active_member JOIN actor USING(society_id)',
+    'JOIN vidyanidhi.member_assignments ma ON (ma.society_id,ma.member_id)=(active_member.society_id,active_member.id)',
+    'WHERE ma.id='+assignmentId+' AND ma.released_at IS NULL',
+    "AND NOT EXISTS(SELECT 1 FROM vidyanidhi.member_collections c WHERE c.society_id=actor.society_id AND c.request_id='"+requestId+"'::uuid)",
+    "AND (ma.officer_id=actor.id OR (actor.shared_pc_mode AND actor.role IN ('manager','admin'))) FOR SHARE OF ma)",
+    'SELECT id FROM retry UNION ALL SELECT vidyanidhi.record_member_collection(society_id,officer_id,'+
+    memberId+",'"+requestId+"'::uuid,"+amount+','+sqlText(purpose)+','+sqlText(source)+',id)::text FROM target;',
+    'COMMIT;',
+  ].join(' '));
 }
 
 async function memberCollection(request, response, url) {
@@ -3180,13 +3204,13 @@ async function memberCollection(request, response, url) {
   const memberId = url.searchParams.get('id');
   if (!validRecordId(memberId)) return send(response, 404, render('<p>সদস্য পাওয়া যায়নি।</p>'));
 
-  // Process a retry before checking current assignments. The database only returns an old receipt to its original officer.
   if (request.method === 'POST' && !isFormPost(request)) {
     return send(response, 403, render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
   }
   const fields = request.method === 'POST' ? await readForm(request) : null;
   if (request.method === 'POST' && !fields) return send(response, 413, render('<p>ফর্মের তথ্য অনেক বড়।</p>'));
   const requestId = fields?.get('request_id');
+  const assignmentId = fields?.get('assignment_id');
   const returnToDesk=fields?.get('return_to')==='desk';
   const purpose = fields?.get('purpose') ?? 'regular';
   const amount = fields && normalizedAmount(fields.get('amount'));
@@ -3195,19 +3219,14 @@ async function memberCollection(request, response, url) {
   let message = '';
 
   if (request.method === 'POST') {
+    if(!validRecordId(assignmentId))return send(response,409,render('<p>আদায়ের ফর্মটি আবার খুলে সদস্যের বর্তমান অফিসার যাচাই করুন।</p><p><a href="/members/collection?id='+memberId+'">আদায়ের ফর্ম খুলুন</a></p>'));
     if (!amount || !validRequest || !['regular','fund'].includes(purpose)) {
       status = 400;
       message = 'টাকার পরিমাণ সঠিকভাবে লিখুন। দশমিকের পরে সর্বোচ্চ দুই ঘর দিন।';
     } else {
       let receipt;
       try {
-        receipt = await query([
-          'WITH actor AS (SELECT a.society_id, a.id, a.role, s.shared_pc_mode FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id WHERE a.id = ' + session.accountId +
-          " AND a.enabled AND NOT a.password_change_required AND (a.role = 'credit_officer' OR (a.role='manager' AND a.can_collect_members) OR (a.role='admin' AND s.shared_pc_mode)) AND a.society_id = " + singleSociety + ' FOR SHARE),',
-          'target_officer AS (SELECT coalesce((SELECT ma.officer_id FROM vidyanidhi.member_assignments ma JOIN actor a ON a.society_id=ma.society_id WHERE ma.member_id=' + memberId + ' AND ma.released_at IS NULL AND (ma.officer_id=a.id OR (a.shared_pc_mode AND a.role IN (\'manager\',\'admin\'))) LIMIT 1),(SELECT id FROM actor)) AS officer_id)',
-          'SELECT vidyanidhi.record_member_collection(actor.society_id, target_officer.officer_id, ' +
-          memberId + ", '" + requestId + "'::uuid, " + amount + ','+sqlText(purpose)+','+sqlText(collectionDevice(request))+', actor.id) FROM actor CROSS JOIN target_officer;'
-        ].join(' '));
+        receipt = await recordOfficeCollection(session,memberId,assignmentId,requestId,amount,purpose,collectionDevice(request));
       } catch (error) {
         if (error.databaseCode === '42501') return send(response, 403, render('<p>এই সদস্য এখন আপনার দায়িত্বে নেই।</p>'));
         if (error.databaseCode === '23514') return send(response, 409, render('<p>দিনের হিসাব বন্ধ হয়েছে। নতুন আদায় নেওয়া যাচ্ছে না।</p>'));
@@ -3216,14 +3235,14 @@ async function memberCollection(request, response, url) {
         message = error.databaseCode==='P0001'?'আপৎকালীন তহবিলের বকেয়া বা আদায়ের পরিমাণ যাচাই করুন।':'এই ফর্ম থেকে ভিন্ন তথ্য দিয়ে আগে আদায় হয়েছে। নতুন ফর্মে আবার দিন।';
       }
       if (status === 200) {
-        if (!validRecordId(receipt)) return send(response, 403, render('<p>অনুমতি যাচাই করা যায়নি।</p>'));
+        if (!validRecordId(receipt)) return send(response,409,render('<p>সদস্যের বর্তমান বরাদ্দ বা আদায়ের অনুমতি বদলেছে।</p><p><a href="/members/collection?id='+memberId+'">আদায়ের ফর্ম খুলুন</a></p>'));
         return redirect(response, returnToDesk?'/collection?receipt='+receipt:'/members/collection?id=' + memberId + '&receipt=' + receipt);
       }
     }
   }
 
   const member = await query(
-    'SELECT row_to_json(m) FROM (SELECT m.id::text, m.full_name, m.member_number, (SELECT greatest(least(r.total-r.paid,r.amount),0)::text FROM ('+
+    'SELECT row_to_json(m) FROM (SELECT m.id::text, m.full_name, m.member_number,a.id::text AS assignment_id, (SELECT greatest(least(r.total-r.paid,r.amount),0)::text FROM ('+
     'SELECT i.installment_no,i.principal_bdt+i.profit_bdt AS amount,sum(i.principal_bdt+i.profit_bdt) OVER (ORDER BY i.installment_no) AS total,'+
     "(SELECT coalesce(sum(p.amount_bdt),0) FROM vidyanidhi.loan_receipt_postings p WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='repayment') AS paid "+
     'FROM vidyanidhi.disbursed_loans d JOIN vidyanidhi.loan_installments i ON (i.society_id,i.application_id)=(d.society_id,d.application_id) '+
@@ -3233,7 +3252,7 @@ async function memberCollection(request, response, url) {
     'JOIN vidyanidhi.member_assignments a ON a.society_id = m.society_id AND a.member_id = m.id ' +
     'JOIN vidyanidhi.staff_accounts actor ON actor.society_id = m.society_id AND actor.id = ' + session.accountId + ' ' +
     'JOIN vidyanidhi.societies soc ON soc.id = m.society_id ' +
-    'WHERE m.id = ' + memberId + ' AND m.society_id = ' + singleSociety + ' AND a.released_at IS NULL ' +
+    'WHERE m.id = ' + memberId + ' AND m.society_id = ' + singleSociety + " AND m.status='active' AND a.released_at IS NULL " +
     "AND (a.officer_id = actor.id OR (soc.shared_pc_mode AND actor.role IN ('manager','admin')))) m;"
   );
   if (!member) return send(response, 404, render('<p>আপনার দায়িত্বে এই সদস্য পাওয়া যায়নি।</p>'));
@@ -3297,12 +3316,14 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
   }
 
   const cashbookUrl = '/reports/cashbook?day=' + escapeHtml(date) + '#daily-cash-closing';
+  const pendingCount=Number(report.pending_count||0);
+  const closingLabel=report.closed?'হিসাব বন্ধ':pendingCount?'পোস্ট অপেক্ষমাণ':Number(report.count)?'রসিদ খাতায় পোস্ট হয়েছে':'আদায় নেই';
   const kpiCards = [
     ['↗','green',role==='credit_officer'?'নির্বাচিত দিনের আমার আদায়':'নির্বাচিত দিনের মোট আদায়',taka(report.total),bn.format(Number(report.count||0))+'টি রসিদ'],
     ['▯','','মোবাইল থেকে আদায় (CO)',taka(report.mobile_total),'মোবাইল সিঙ্ক'],
     ['▣','','ডেস্কটপ থেকে আদায় (পিসি)',taka(report.desktop_total),'পিসি এন্ট্রি'],
     ['♧','','মোট আদায়কৃত সদস্য',bn.format(Number(report.members_count||0))+' জন','সক্রিয় সংগ্রহ'],
-    ['✓',Number(report.pending_count||0)>0?'gold':'green','অডিট স্ট্যাটাস',report.closed?'লক ও ক্লোজড':(Number(report.pending_count||0)>0?'পোস্ট অপেক্ষমাণ':'যাচাইকৃত'),report.closed?'হিসাব বন্ধ':'Verified & Ready to Close'],
+    ['✓',pendingCount?'gold':'green','খাতার অবস্থা',closingLabel,pendingCount?bn.format(pendingCount)+'টি রসিদ বাকি':''],
   ];
   const kpis = '<dl class="admin-kpis">' + kpiCards.map(([g,s,lbl,val,note]) =>
     '<div class="admin-card">' + icon(g,s) + '<dt>' + lbl + '</dt><dd>' + val + '</dd><small>' + note + '</small></div>'
@@ -3314,7 +3335,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
     const statusHtml = Number(row.total || 0) === 0
       ? '<span class="directory-status">আদায় নেই</span>'
       : verified
-        ? '<span class="directory-status regular">অডিট সম্পন্ন (Verified)</span>'
+        ? '<span class="directory-status regular">খাতায় পোস্ট হয়েছে</span>'
         : '<span class="directory-status overdue">পোস্ট বাকি (' + bn.format(Number(row.pending_count)) + ')</span>';
     return '<tr>' +
       '<td data-label="অফিসার নাম ও পদবি"><span class="directory-pill">' + escapeHtml(roleBadge) + '</span> <strong>' + escapeHtml(row.email) + '</strong></td>' +
@@ -3483,7 +3504,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     const source = row.receipt_id ? ({desktop:'ডেস্কটপ এন্ট্রি',mobile:'মোবাইল সিঙ্ক'}[row.entry_source] || 'মাধ্যম নথিভুক্ত নেই') :
       (rowAllowed ? (device==='mobile'?'মোবাইল এন্ট্রি':(row.officer_id!==accountId?'ডেস্কটপ এন্ট্রি (১টি পিসি মোড)':'ডেস্কটপ এন্ট্রি')) : '—');
     const submit = entryDay && rowAllowed && row.eligible ? '<form class="collection-entry-form" action="/collection/quick" method="post">'+postFields()+
-      '<input type="hidden" name="member_id" value="'+id+'">'+inputs('collection-'+id,row.due?.amount)+'<button class="directory-primary">জমা করুন</button></form>' : '';
+      '<input type="hidden" name="member_id" value="'+id+':'+escapeHtml(row.assignment_id)+'">'+inputs('collection-'+id,row.due?.amount)+'<button class="directory-primary">জমা করুন</button></form>' : '';
     const receipt = row.receipt_id ? '<a class="collection-receipt" href="/print/receipt?id='+escapeHtml(row.receipt_id)+'">▤ রসিদ (Receipt)</a>' : '';
     return '<tr><td data-label="সদস্যের তথ্য">'+person(row)+'</td><td data-label="দায়িত্বপ্রাপ্ত অফিসার">'+
       escapeHtml(row.officer_role==='credit_officer'?'CO':officeRoles[row.officer_role] || '')+'<small>'+escapeHtml(row.officer_name)+'</small></td>'+
@@ -3493,7 +3514,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       '<td data-label="অ্যাকশন">'+submit+receipt+'</td></tr>';
   }).join('');
   const options = report.rows.filter(row=>canEnterForRow(row) && row.eligible);
-  const optionMarkup = options.map(row=>'<option value="'+escapeHtml(row.id)+'" data-due="'+escapeHtml(row.due?.amount || '0')+
+  const optionMarkup = options.map(row=>'<option value="'+escapeHtml(row.id)+':'+escapeHtml(row.assignment_id)+'" data-due="'+escapeHtml(row.due?.amount || '0')+
     '" data-cycle="'+escapeHtml(dueLabel(row))+'" data-joined="'+escapeHtml(row.joined_on?memberDate(row.joined_on):'')+'" data-name="'+escapeHtml(row.full_name)+
     '" data-number="'+escapeHtml(row.member_number)+'" data-photo="'+(row.has_photo?'/members/photo?id='+escapeHtml(row.id):'')+'">'+
     escapeHtml(row.full_name)+' · '+escapeHtml(row.member_number)+'</option>').join('');
@@ -3541,7 +3562,7 @@ async function collectionDesk(request,response,url) {
   const day=sqlText(date)+'::date';
   const report=JSON.parse(await query([
     'WITH actor AS (SELECT id,society_id,role,display_name,photo_bytes IS NOT NULL AS has_photo FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+' AND enabled AND NOT password_change_required AND society_id='+singleSociety+'),',
-    'roster AS (SELECT a.society_id,a.member_id,a.officer_id FROM actor JOIN vidyanidhi.member_assignments a USING(society_id) JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id)',
+    'roster AS (SELECT a.society_id,a.member_id,a.officer_id,a.id AS assignment_id FROM actor JOIN vidyanidhi.member_assignments a USING(society_id) JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id)',
     "WHERE a.released_at IS NULL AND m.status='active' AND (actor.role IN ('admin','manager') OR actor.id=a.officer_id)),",
     'day_receipts AS (SELECT c.society_id,c.id,c.amount_bdt,c.recorded_at,c.entry_source,a.member_id,a.officer_id FROM actor',
     'JOIN vidyanidhi.member_collections c USING(society_id) JOIN vidyanidhi.member_assignments a ON (a.society_id,a.id)=(c.society_id,c.assignment_id)',
@@ -3560,7 +3581,7 @@ async function collectionDesk(request,response,url) {
     'participants AS (SELECT society_id,member_id,officer_id FROM receipt_totals'+
       (date===today?' UNION SELECT society_id,member_id,officer_id FROM roster'+(officer?' WHERE officer_id='+officer:''):'')+'),',
     'visible AS (SELECT m.id::text,m.id AS sort_id,m.full_name,m.member_number,m.joined_on::text,m.photo_bytes IS NOT NULL AS has_photo,',
-    'p.officer_id::text,o.role AS officer_role,coalesce(o.display_name,o.username) AS officer_name,r.member_id IS NOT NULL AS eligible,',
+    'p.officer_id::text,r.assignment_id::text,o.role AS officer_role,coalesce(o.display_name,o.username) AS officer_name,r.member_id IS NOT NULL AS eligible,',
     'last.id::text AS receipt_id,last.entry_source,t.installment_total,t.savings_total,',
     '(SELECT count(*) FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(p.society_id,p.member_id)) AS loan_cycles,',
     '(SELECT count(*) FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(p.society_id,p.member_id) AND d.application_id<=last.application_id AND last.application_id IS NOT NULL) AS receipt_cycle,',
@@ -3594,17 +3615,14 @@ async function quickCollection(request,response) {
   if(!canCollectFrom(request,access)||request.method!=='POST'||!isFormPost(request))return send(response,403,render('<p>এই মাধ্যম থেকে আদায়ের অনুমতি যাচাই করা যায়নি।</p>'));
   const fields=await readForm(request);
   if(!fields)return send(response,413,render('<p>ফর্মের তথ্য অনেক বড়।</p>'));
-  const memberId=fields.get('member_id');
+  const [memberId,assignmentId,extra]=(fields.get('member_id')??'').split(':');
   const requestId=fields.get('request_id');
   const amount=normalizedAmount(fields.get('amount'));
   if(!validRecordId(memberId)||!amount||fields.get('purpose')!=='regular'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId??''))return send(response,400,render('<p>সদস্য ও আদায়ের অঙ্ক যাচাই করুন।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
+  if(extra!==undefined||!validRecordId(assignmentId))return send(response,409,render('<p>আদায়ের ফর্মটি আবার খুলে সদস্যের বর্তমান অফিসার যাচাই করুন।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
   try {
-    const receipt=await query([
-      'WITH actor AS (SELECT a.society_id,a.id,a.role,s.shared_pc_mode FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id WHERE a.id='+session.accountId+' AND a.enabled AND NOT a.password_change_required AND (a.role=\'credit_officer\' OR (a.role=\'manager\' AND a.can_collect_members) OR (a.role=\'admin\' AND s.shared_pc_mode)) AND a.society_id='+singleSociety+' FOR SHARE),',
-      'target_officer AS (SELECT coalesce((SELECT ma.officer_id FROM vidyanidhi.member_assignments ma JOIN actor a ON a.society_id=ma.society_id WHERE ma.member_id='+memberId+' AND ma.released_at IS NULL AND (ma.officer_id=a.id OR (a.shared_pc_mode AND a.role IN (\'manager\',\'admin\'))) LIMIT 1),(SELECT id FROM actor)) AS officer_id)',
-      'SELECT vidyanidhi.record_member_collection(actor.society_id,target_officer.officer_id,'+memberId+',\''+requestId+'\'::uuid,'+amount+',\'regular\','+sqlText(collectionDevice(request))+',actor.id) FROM actor CROSS JOIN target_officer;'
-    ].join(' '));
-    if(!validRecordId(receipt))return send(response,403,render('<p>আদায়ের অনুমতি যাচাই করা যায়নি।</p>'));
+    const receipt=await recordOfficeCollection(session,memberId,assignmentId,requestId,amount,'regular',collectionDevice(request));
+    if(!validRecordId(receipt))return send(response,409,render('<p>সদস্যের বর্তমান বরাদ্দ বা আদায়ের অনুমতি বদলেছে।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
     return redirect(response,'/collection?receipt='+receipt);
   } catch(error) {
     if(error.databaseCode==='42501')return send(response,403,render('<p>এই সদস্যের আদায় নেওয়ার অনুমতি বা দায়িত্ব যাচাই হয়নি।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
