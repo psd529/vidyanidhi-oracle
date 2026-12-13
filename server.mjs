@@ -52,12 +52,14 @@ let attemptWindow = 0;
 let attempts = 0;
 let checksInProgress = 0;
 
+const reportQueryOptions = {timeout:10000};
+
 function query(sql, options = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile('/usr/bin/psql', [
       '-X', '-w', '-A', '-t', '-q', '-h', '/var/run/postgresql',
       '-U', 'vidyanidhi', '-d', 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
-    ], { timeout: 2000, ...options }, (error, stdout, stderr) => {
+    ], { timeout:5000, maxBuffer:10*1024*1024, ...options }, (error, stdout, stderr) => {
       if (error) {
         error.databaseCode = /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1];
         reject(error);
@@ -569,7 +571,7 @@ async function adminDashboardData(session,date) {
     "AND e.event_at>=("+day+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND e.event_at<(("+day+"+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),",
     "'closing_pending',(" + cashClosingPendingSql(day) + "),",
     "'closed',EXISTS(SELECT 1 FROM vidyanidhi.cash_closings c WHERE c.society_id=actor.society_id AND c.business_day>="+day+")) FROM actor;"
-  ].join(' ')) || 'null');
+  ].join(' '),reportQueryOptions) || 'null');
 }
 
 function adminMasterPage(date, data, accountId) {
@@ -3003,7 +3005,7 @@ async function dailyReport(request, response, url) {
     "  'closed', EXISTS(SELECT 1 FROM vidyanidhi.cash_closings cc JOIN actor ON actor.society_id=cc.society_id WHERE cc.business_day>="+daySql+"),",
     "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY by_officer.total::numeric DESC, by_officer.email), '[]'::json) FROM by_officer),",
     "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC,id DESC), '[]'::json) FROM recent)) FROM scope;",
-  ].join('\n')));
+  ].join('\n'),reportQueryOptions));
   return send(response, 200, dailyReportPage(date, report, access.role, '', pending, page));
 }
 function collectionDevice(request) {
@@ -4542,7 +4544,7 @@ async function cashbookReport(request, response, url) {
     "'counted', (SELECT round(counted_bdt,2)::text FROM vidyanidhi.cash_closings WHERE society_id=actor.society_id AND business_day=" + dateSql + '),',
     "'latest_closed', (SELECT max(business_day)::text FROM vidyanidhi.cash_closings WHERE society_id=actor.society_id))",
     'FROM actor CROSS JOIN cash_totals;',
-  ].join('\n'));
+  ].join('\n'),reportQueryOptions);
   if (!result) return send(response, 403, render('<p>ক্যাশবুকের অনুমতি যাচাই করা যায়নি।</p>'));
   return send(response, status, cashbookPage(date, JSON.parse(result), access.role, notice));
 }
@@ -5129,7 +5131,7 @@ async function auditLog(request, response, url) {
     download&&!auditDay?"AND e.event_at<((date_trunc('month',current_timestamp AT TIME ZONE 'Asia/Dhaka')+interval '1 month') AT TIME ZONE 'Asia/Dhaka')":'',
     before === null ? '' : 'AND e.id < ' + before,
     'ORDER BY e.id DESC'+(download?'':' LIMIT 51')+') r;',
-  ].join('\n')));
+  ].join('\n'),reportQueryOptions));
   if (download) {
     const quote=value=>{
       const raw=String(value ?? '');
@@ -5262,7 +5264,7 @@ async function annualAudit(request, response, url) {
     "'rows',coalesce(json_agg(json_build_object('label',label,'opening',round(opening,2)::text,",
     "'debit',round(debit,2)::text,'credit',round(credit,2)::text,'balance',round(balance,2)::text)",
     "ORDER BY label,account_code),'[]'::json)) FROM balances;",
-  ].join(' ')));
+  ].join(' '),reportQueryOptions));
   const amount = value => '৳' + escapeHtml(value.startsWith('-') ? value.slice(1) : value);
   const balance = value => amount(value) + (value === '0.00' ? '' : value.startsWith('-') ? ' ক্রেডিট' : ' ডেবিট');
   const rows = report.rows.map(row => '<tr><th scope="row">' + escapeHtml(row.label) +
