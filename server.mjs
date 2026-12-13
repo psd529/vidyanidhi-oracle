@@ -2705,7 +2705,7 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
   return renderWorkspace('সদস্যের টাকা আদায়', 'collection', role,
     '<header class="collection-member-heading"><div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর · ' + escapeHtml(member.member_number) + '</p></div>' +
     (Number(member.installment_due)>0?'<span class="collection-due">পরের কিস্তির বাকি · ৳' + escapeHtml(member.installment_due) + '</span>':'<span class="collection-due">বর্তমানে কিস্তির বকেয়া নেই</span>')+'</header>'+
-    (saved ? collectionSuccess(saved.id,saved.amount,message,'/collection#quick-member') :
+    (saved ? collectionSuccess(saved.id,saved.amount,message,'/collection?focus=search#collection-member-search') :
       message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
     '<form action="/members/collection?id=' + escapeHtml(member.id) + '" method="post">' +
     '<input type="hidden" name="request_id" value="' + escapeHtml(requestId) + '"><input type="hidden" name="assignment_id" value="'+escapeHtml(member.assignment_id)+'">' +
@@ -3087,7 +3087,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     notice+
     '<div class="collection-desk-layout"><section class="directory-frame"><div class="directory-filters collection-reference-filters">'+officerTabs+
     '<form method="get" action="/collection">'+(officer?'<input type="hidden" name="officer" value="'+escapeHtml(officer)+'">':'')+
-    '<input type="search" name="q" aria-label="সদস্যের নাম বা নম্বর" placeholder="নাম বা সদস্য নম্বর" maxlength="100" value="'+escapeHtml(term)+'">'+
+    '<input id="collection-member-search" type="search" name="q" aria-label="সদস্যের নাম বা নম্বর" placeholder="নাম বা সদস্য নম্বর" maxlength="100" value="'+escapeHtml(term)+'"'+(filters.focusSearch?' autofocus':'')+'>'+
     '<label for="collection-day">তারিখ</label><input id="collection-day" type="date" name="day" value="'+date+'" max="'+today+'" required><button>দেখুন</button></form></div>'+
     table+(report.rows.length>100?'<p class="approval-empty">প্রথম ১০০ জন দেখানো হয়েছে। নির্দিষ্ট সদস্যের নাম বা নম্বর দিয়ে খুঁজুন।</p>':'')+
     '<div class="directory-pagination"><a href="/reports/daily?day='+date+'">দিনের সব রসিদ দেখুন</a></div></section>'+quick+'</div><script>'+allocationPreviewScript+'</script>',
@@ -3149,9 +3149,11 @@ async function collectionDesk(request,response,url) {
   let notice = '';
   if (validRecordId(receipt)) {
     const saved=await query('SELECT c.amount_bdt::text FROM vidyanidhi.member_collections c JOIN vidyanidhi.member_assignments a ON (a.society_id,a.id)=(c.society_id,c.assignment_id) JOIN vidyanidhi.staff_accounts actor ON actor.society_id=c.society_id AND actor.id='+session.accountId+' WHERE actor.enabled AND NOT actor.password_change_required AND c.id='+receipt+' AND c.society_id='+singleSociety+' AND (actor.role IN (\'admin\',\'manager\') OR a.officer_id=actor.id)');
-    if(saved) notice=collectionSuccess(receipt,saved,'রসিদ নম্বর '+receipt+'।','/collection#quick-member');
+    if(saved) notice=collectionSuccess(receipt,saved,'রসিদ নম্বর '+receipt+'।','/collection?focus=search#collection-member-search');
   }
-  return send(response,200,collectionDeskPage(date,report,{...access,canCollect:canCollectFrom(request,access)},String(session.accountId),{today,officer,term,device:collectionDevice(request),notice}));
+  return send(response,200,collectionDeskPage(date,report,{...access,canCollect:canCollectFrom(request,access)},String(session.accountId),{
+    today,officer,term,device:collectionDevice(request),notice,focusSearch:url.searchParams.get('focus')==='search',
+  }));
 }
 
 async function quickCollection(request,response) {
