@@ -28,16 +28,26 @@ button[aria-disabled=true],input[aria-disabled=true] { opacity:.65; cursor:wait;
   .table-scroll:has(table > tbody > tr:nth-child(16)) thead th { position:sticky; top:0; z-index:1; }
 }
 @media screen and (prefers-reduced-motion:no-preference) {
-  .motion-workspace .mobile-more[open] .mobile-menu-panel,.collection-success { animation:sheet-in .2s cubic-bezier(.22,1,.36,1) both; }
-  .motion-workspace .surface button,.motion-workspace .mobile-tab { transition:transform .12s ease-out,background-color .12s ease-out; }
+  .motion-workspace .mobile-more[open] .mobile-menu-panel,.motion-workspace .collection-success { animation:sheet-in var(--t-base) var(--ease-out) both; }
+  .motion-workspace .surface button,.motion-workspace .mobile-tab { transition:transform var(--t-fast) var(--ease-out); }
+  .motion-workspace .surface button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:var(--shadow-2); }
   .motion-workspace .surface button:active,.motion-workspace .mobile-tab:active { transform:scale(.97); }
-  .motion-workspace .admin-kpis .admin-card { animation:sheet-in .2s ease-out both; }
-  .motion-workspace .admin-kpis .admin-card:nth-child(2) { animation-delay:.02s; }
-  .motion-workspace .admin-kpis .admin-card:nth-child(3) { animation-delay:.04s; }
-  .motion-workspace .admin-kpis .admin-card:nth-child(4) { animation-delay:.06s; }
-  ::view-transition-old(root),::view-transition-new(root) { animation-duration:.16s; }
+  .motion-workspace .admin-kpis .admin-card,.office-dashboard .desk-metrics > div { animation:sheet-in var(--t-base) var(--ease-out) both; }
+  :is(.motion-workspace .admin-kpis,.office-dashboard .desk-metrics) > :nth-child(2) { animation-delay:calc(var(--t-fast)/6); }
+  :is(.motion-workspace .admin-kpis,.office-dashboard .desk-metrics) > :nth-child(3) { animation-delay:calc(var(--t-fast)/3); }
+  :is(.motion-workspace .admin-kpis,.office-dashboard .desk-metrics) > :nth-child(4) { animation-delay:calc(var(--t-fast)/2); }
+  .motion-workspace :is(.allocation-warning,.session-notice):not([hidden]),
+  .motion-workspace :is(.nav-group,.profile-panel)[open] > :not(summary) { animation:sheet-in var(--t-fast) var(--ease-out) both; }
+  .motion-workspace .collection-success-icon { display:inline-block; animation:receipt-pop 420ms var(--ease-spring) both; }
+  .motion-workspace [aria-invalid=true] { animation:field-shake var(--t-base) var(--ease-out); }
+  .motion-workspace .desktop-navigation > a[aria-current=page] { view-transition-name:nav-pill; }
+  ::view-transition-old(root),::view-transition-new(root) { animation-duration:var(--t-base); }
   @keyframes sheet-in { from { opacity:0; transform:translateY(.45rem); } to { opacity:1; transform:none; } }
+  @keyframes receipt-pop { from { opacity:0; transform:scale(.65); } to { opacity:1; transform:none; } }
+  @keyframes field-shake { 25% { transform:translateX(-4px); } 55% { transform:translateX(3px); } 75% { transform:translateX(-2px); } }
 }
+[aria-invalid=true] { border-color:var(--danger)!important; }
+.field-error { color:var(--danger); margin:.35rem 0 .7rem; }
 .profile-panel.is-danger { border-color:#ebc0c6; background:#fff8f8; }
 .surface .button-danger,.surface form:has(:is(#membership-status option[value="closed"],#membership-status option[value="suspended"],#decision option[value="rejected"]):checked) .decision-submit {
   background:#a82134; color:#fff;
@@ -414,8 +424,7 @@ thead, tfoot { background: #f0f3fa; }
 }
 @media (max-width:780px) { .desk-overview { grid-template-columns:minmax(0,1fr); } }
 @media screen and (prefers-reduced-motion:no-preference) {
-  .desk-overview,.desk-actions { animation:desk-appear 220ms ease-out both; }
-  .nav a,.desk-actions a,.desk-queue a,button { transition:background-color 150ms ease-out; }
+  .motion-workspace .desk-actions { animation:desk-appear var(--t-base) var(--ease-out) both; }
   @keyframes desk-appear { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
 }
 .opening-layout { display:grid; gap:1rem; }
@@ -793,6 +802,7 @@ thead, tfoot { background: #f0f3fa; }
   }
 }
 @media print {
+  *,*::before,*::after { animation:none!important; transition:none!important; backdrop-filter:none!important; }
   @page { margin: 14mm; }
   body,.topbar { color: #000; background: #fff; }
   .skip,.session,.nav,.mobile-navigation,.report-actions,form,button { display: none !important; }

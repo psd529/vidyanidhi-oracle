@@ -89,7 +89,7 @@ async function verifyPassword(password, storedHash) {
 
 function render(content) {
   return '<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>বিদ্যানিধি</title>' + favicon + '<style>' +
-    ':root{font-family:var(--brand-font);color:#18352d;background:#edf4ef}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem}main{width:min(100%,27rem);background:#fff;border:1px solid #d3e2d8;padding:2rem;border-radius:1rem}h1{margin:0 0 .3rem;font-size:2rem}h2{font-size:1.15rem;margin:0 0 1.4rem;font-weight:500}label{display:block;margin:.9rem 0 .3rem;font-weight:600}input,button{width:100%;font:inherit;min-height:2.8rem;padding:.6rem .8rem;border:1px solid #799487;border-radius:.4rem}button{margin-top:1.25rem;color:white;background:#174d3a;cursor:pointer}input:focus-visible,button:focus-visible{outline:3px solid #217854;outline-offset:3px}p[role=alert]{color:#a12525}@media print{.screen-motto{display:none}}</style><main><p class="screen-motto">' + motto + '</p><h1>বিদ্যানিধি</h1>' + content + '</main></html>';
+    ':root{font-family:var(--brand-font);color:var(--ink);background:var(--canvas)}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem}main{width:min(100%,27rem);background:var(--paper);border:1px solid var(--line);padding:2rem;border-radius:var(--radius);box-shadow:var(--shadow-1)}h1{margin:0 0 .3rem;font-size:2rem}h2{font-size:1.15rem;margin:0 0 1.4rem;font-weight:500}label{display:block;margin:.9rem 0 .3rem;font-weight:600}input,button{width:100%;font:inherit;min-height:2.8rem;padding:.6rem .8rem;border:1px solid var(--input-border);border-radius:var(--radius-sm)}button{margin-top:1.25rem;color:white;background:var(--brand-700);cursor:pointer}a{color:var(--brand-700);text-underline-offset:.2em}input:focus-visible,button:focus-visible{outline:3px solid var(--brand-focus);outline-offset:3px}p[role=alert]{color:var(--danger)}@media print{.screen-motto{display:none}}</style><main><p class="screen-motto">' + motto + '</p><h1>বিদ্যানিধি</h1>' + content + '</main></html>';
 }
 
 // Original 256px seal from public/favicon.ico in psd529/bidyanidhi-shobhano-epro-237d929e at 7104d93.
@@ -123,7 +123,7 @@ function renderAuth(content) {
   <style>
     :root {
       font-family: var(--brand-font);
-      color: #16332c;
+      color: var(--ink);
       background: var(--brand-900);
       line-height: 1.55;
     }
@@ -144,7 +144,7 @@ function renderAuth(content) {
       grid-template-columns: minmax(0, 1fr) minmax(0, .94fr);
       align-items: stretch;
       border: 1px solid #ffffff2e;
-      border-radius: 1.55rem;
+      border-radius: var(--radius-lg);
       overflow: hidden;
       box-shadow: 0 1.5rem 5rem #05071485;
       background: #173b30;
@@ -165,13 +165,13 @@ function renderAuth(content) {
     }
     .invocation { margin: 0 0 .55rem; color: #f4d58e; font-size: .95rem; }
     h1 { margin: 0; max-width: 18ch; font-size: clamp(1.65rem, 3.05vw, 2.7rem); line-height: 1.3; }
-    section { padding: clamp(1.75rem, 4.7vw, 3.4rem); background: #fbfdfb; }
+    section { padding: clamp(1.75rem, 4.7vw, 3.4rem); background: var(--paper); }
     h2 { margin: 0; font-size: clamp(1.45rem, 2.2vw, 1.85rem); line-height: 1.35; }
-    p { margin: .5rem 0 1.2rem; color: #4a655c; }
+    p { margin: .5rem 0 1.2rem; color: var(--muted); }
     label { display: block; margin: 1rem 0 .35rem; font-weight: 650; }
-    input, select, button { width: 100%; min-height: 3.05rem; border-radius: .65rem; font: inherit; }
-    input, select { padding: .6rem .8rem; border: 1px solid #8eaa9d; color: inherit; background: white; }
-    input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #087d61; outline-offset: 3px; }
+    input, select, button { width: 100%; min-height: 3.05rem; border-radius: var(--radius-sm); font: inherit; }
+    input, select { padding: .6rem .8rem; border: 1px solid var(--input-border); color: inherit; background: white; }
+    input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid var(--brand-focus); outline-offset: 3px; }
     button { margin-top: 1.25rem; padding: .65rem 1rem; border: 0; background: #0c624d; color: white; font-weight: 700; cursor: pointer; }
     button:hover { background: #084c3b; }
     p[role="alert"] { color: #922536; }
@@ -185,6 +185,11 @@ function renderAuth(content) {
       header { padding: 1.5rem 1.75rem; }
       .mark { width: 5.5rem; margin-bottom: .8rem; }
       h1 { max-width: none; }
+    }
+    @media screen and (min-width:900px) and (prefers-reduced-motion:no-preference) {
+      header { position:relative; isolation:isolate; overflow:hidden; }
+      header::before { content:''; position:absolute; z-index:-1; inset:-20%; background:radial-gradient(ellipse at 30% 10%,var(--brand-500),transparent 58%); opacity:.24; animation:login-light 12s var(--ease-out) alternate infinite; }
+      @keyframes login-light { from { transform:translateX(-8%); } to { transform:translateX(10%); } }
     }
   </style>
 </head>
@@ -440,7 +445,7 @@ const officeSessionHash = createHash('sha256').update(officeSessionScript).diges
 function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
-  const motion = ['admin-dashboard','office','members','collection','loans','officers'].includes(active) && !adminSection;
+  const motion = !printable && ['admin-dashboard','admin-settings','office','members','collection','loans','loan-approval','officers'].includes(active);
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const adminLinks = role==='admin' && !dashboard
     ? adminNavigation(adminSection || active) : '';
@@ -1001,6 +1006,13 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function fieldError(id, message) {
+  return message ? {
+    attributes:' aria-invalid="true" aria-describedby="'+id+'-error"',
+    text:'<p class="field-error" id="'+id+'-error" role="alert">'+escapeHtml(message)+'</p>',
+  } : {attributes:'',text:''};
+}
+
 function activeSession(request) {
   const token = sessionToken(request);
   const session = sessions.get(token);
@@ -1087,11 +1099,13 @@ function officerPanel({error='',created='',createdId='',password='',accounts=[],
       '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>')+'</div>'+
     '<p class="permission-note">ঋণ অনুমোদন ম্যানেজারের ভূমিকা অনুযায়ী হয়। আদায়ে বরাদ্দপ্রাপ্ত অফিসার ও যিনি এন্ট্রি করেছেন, দুজনের পরিচয় নথিভুক্ত হয়।</p></section>':'';
   const configuration=Object.hasOwn(settings,'shared_pc_mode')?officeSettingsControls(settings,adminSettingsPath,'permissions-settings'):'';
+  const emailFeedback=fieldError('office-email',draft.errors?.email);
+  const nameFeedback=fieldError('officer-name',draft.errors?.name);
   const form=add?'<section class="permissions-editor officer-create" id="new-officer"><h2>নতুন অফিসার যুক্ত করুন</h2>'+
     '<form method="post" action="'+officerPermissionsPath+'"><label for="officer-name">পূর্ণ নাম</label>'+
-    '<input id="officer-name" name="display_name" maxlength="100" value="'+escapeHtml(draft.name??'')+'" required>'+
+    '<input id="officer-name" name="display_name" maxlength="100" value="'+escapeHtml(draft.name??'')+'" required'+nameFeedback.attributes+'>'+nameFeedback.text+
     '<label for="office-email">অফিসারের ইমেইল</label>'+
-    '<input id="office-email" name="email" type="email" maxlength="254" value="'+escapeHtml(draft.email??'')+'" required><label for="role">পদবি</label>'+
+    '<input id="office-email" name="email" type="email" maxlength="254" value="'+escapeHtml(draft.email??'')+'" required'+emailFeedback.attributes+'>'+emailFeedback.text+'<label for="role">পদবি</label>'+
     '<select id="role" name="role" required><option value="">পদবি বেছে নিন</option>'+Object.entries(assignableRoles).map(([key,label])=>
     '<option value="'+key+'"'+(key===draft.role?' selected':'')+'>'+label+'</option>').join('')+'</select>'+
     '<div class="onboard-actions"><button>অ্যাকাউন্ট তৈরি করুন</button><a class="permission-action" href="'+officerPermissionsPath+'">ফিরুন</a></div></form></section>':'';
@@ -1638,6 +1652,7 @@ async function adminOfficers(request, response, url) {
     const draft={email:email?.slice(0,254),role,name:fields.get('display_name')?.slice(0,100)};
     const accountId=session.accountId;
     if (!name || !validEmail(email) || !Object.hasOwn(assignableRoles, role)) {
+      draft.errors={name:!name?'পূর্ণ নাম লিখুন।':'',email:!validEmail(email)?'সঠিক অফিস ইমেইল লিখুন।':''};
       return send(response, 400, officerPanel({ add:true,draft,accountId,error:'পূর্ণ নাম, সঠিক ইমেইল ও পদবি দিন।' }));
     }
     const temporary = randomBytes(20).toString('base64url');
@@ -1654,7 +1669,10 @@ async function adminOfficers(request, response, url) {
       "WHEN EXISTS(SELECT 1 FROM actor) THEN 'duplicate' ELSE 'forbidden' END;"
     );
     if (outcome === 'forbidden') return send(response, 403, render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
-    if (outcome === 'duplicate') return send(response, 409, officerPanel({add:true,draft,accountId,error:'এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে।'}));
+    if (outcome === 'duplicate') {
+      draft.errors={email:'এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে।'};
+      return send(response,409,officerPanel({add:true,draft,accountId,error:draft.errors.email}));
+    }
     if(!validRecordId(outcome))throw Error('Officer creation did not return an ID');
     return send(response, 201, officerPanel({created:email,createdId:outcome,password:temporary,accountId}));
   } finally {
@@ -1683,7 +1701,7 @@ function memberStatusBadge(status) {
     '">' + escapeHtml(label) + '</span>';
 }
 
-function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false, former = false, registrationNotice = '', officerFilter = '', officerOptions = []) {
+function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = false, role = canCreate ? 'admin' : canCollect ? 'credit_officer' : 'manager', canAssign = role === 'admin', mine = false, draft = new URLSearchParams(), unassigned = false, incomplete = false, former = false, registrationNotice = '', officerFilter = '', officerOptions = [], errors = {}) {
   const visibleRows = rows.slice(0,50);
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const totalMembers=Number(rows[0]?.total_count||0);
@@ -1704,19 +1722,20 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   }).join('');
   const draftValue=(name,fallback='')=>escapeHtml(draft.get(name)??fallback);
   const nidDocument=draft.get('nid_document');
+  const feedback=Object.fromEntries(Object.entries({nid:'member-nid',name:'member-name',number:'member-number',mobile:'member-mobile',nominee_mobile:'nominee-mobile'}).map(([field,id])=>[field,fieldError(id,errors[field])]));
   const createForm = canCreate ? '<details' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form class="member-registration" action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
-    '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required>' +
-    '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'">'+
-    '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required>' +
+    '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required'+feedback.number.attributes+'>'+feedback.number.text +
+    '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'"'+feedback.nid.attributes+'>'+feedback.nid.text+
+    '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required'+feedback.name.attributes+'>'+feedback.name.text +
     '<label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" value="'+draftValue('birth_on')+'" required>' +
     '<label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+draftValue('joined_on',localReportDate.format(new Date()))+'" required></div></fieldset>' +
     '<fieldset><legend>ঠিকানা ও যোগাযোগ</legend><div class="member-fields"><label for="member-address">বর্তমান ঠিকানা</label><input id="member-address" name="current_address" maxlength="180" value="'+draftValue('current_address')+'" required>' +
     '<label for="member-area">এলাকা (ঐচ্ছিক)</label><input id="member-area" name="area" maxlength="80" value="'+draftValue('area')+'">'+
     '<label for="member-permanent">স্থায়ী ঠিকানা</label><input id="member-permanent" name="permanent_address" maxlength="180" value="'+draftValue('permanent_address')+'" required>' +
-    '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" value="'+draftValue('mobile')+'" inputmode="tel" maxlength="20" required>' +
+    '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" value="'+draftValue('mobile')+'" inputmode="tel" maxlength="20" required'+feedback.mobile.attributes+'>'+feedback.mobile.text +
     '</div></fieldset><fieldset><legend>নমিনির তথ্য</legend><div class="member-fields"><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required>' +
     '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" value="'+draftValue('nominee_relationship')+'" required>' +
-    '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required>' +
+    '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required'+feedback.nominee_mobile.attributes+'>'+feedback.nominee_mobile.text +
     '</div></fieldset><button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
   const filterParams = (showUnassigned,showIncomplete) => ({
     q:term,...(former?{former:'1'}:{}),...(mine?{mine:'1'}:{}),...(showUnassigned?{unassigned:'1'}:{}),...(showIncomplete?{incomplete:'1'}:{}),...(officerFilter?{officer:officerFilter}:{}),
@@ -2293,7 +2312,8 @@ async function createMember(request, response, session, access) {
     return send(response,409,memberPage([], '',true,'NID ছবির মেয়াদ শেষ। নতুন করে QR খুলুন অথবা তথ্য মিলিয়ে হাতে সংরক্ষণ করুন।',1,false,access.role,false,false,fields));
   }
   const area=memberContactText(fields.get('area'),80);
-  if (nid===null) return send(response,400,memberPage([], '', true, 'NID নম্বর ১০, ১৩ বা ১৭ অঙ্কে দিন।', 1, false, access.role, false, false, fields));
+  const invalid=(message,errors)=>send(response,400,memberPage([], '',true,message,1,false,access.role,false,false,fields,false,false,false,'','',[],errors));
+  if (nid===null) return invalid('NID নম্বরটি যাচাই করুন।',{nid:'NID নম্বর ১০, ১৩ বা ১৭ অঙ্কে দিন।'});
   if (!name || name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) ||
       !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(number)) {
     return send(response, 400, memberPage([], '', true, 'সঠিক সদস্য নম্বর ও পূর্ণ নাম দিন।', 1, false, access.role, false, false, fields));
@@ -2306,7 +2326,7 @@ async function createMember(request, response, session, access) {
   const relationship=memberContactText(fields.get('nominee_relationship'),60);
   if (!nomineeName || !relationship) return send(response,400,memberPage([], '', true, 'নমিনির পূর্ণ নাম ও সম্পর্ক দিন।', 1, false, access.role, false, false, fields));
   if (!mobile || !nomineeMobile) {
-    return send(response, 400, memberPage([], '', true, 'সদস্যের নিজের সচল মোবাইল ও নমিনির সঠিক মোবাইল নম্বর দিন।', 1, false, access.role, false, false, fields));
+    return invalid('মোবাইল নম্বর যাচাই করুন।',{mobile:!mobile?'সদস্যের সচল মোবাইল নম্বর লিখুন।':'',nominee_mobile:!nomineeMobile?'নমিনির মোবাইল নম্বর লিখুন।':''});
   }
   const result = await query(
     'WITH actor AS MATERIALIZED (SELECT staff.society_id FROM vidyanidhi.staff_accounts staff JOIN vidyanidhi.societies office ON office.id=staff.society_id '+
@@ -2671,13 +2691,14 @@ function normalizedAmount(value, allowZero = false) {
 
 function collectionSuccess(receipt, amount, message, next) {
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
-  return '<section class="collection-success" aria-label="সফল আদায়"><p role="status"><strong>✓ ৳'+
+  return '<section class="collection-success" aria-label="সফল আদায়"><p role="status"><strong><span class="collection-success-icon" aria-hidden="true">✓</span> ৳'+
     money.format(Number(amount))+' আদায় সংরক্ষিত</strong> · '+escapeHtml(message)+'</p><div>'+
     '<a href="/print/receipt?id='+escapeHtml(receipt)+'">রসিদ দেখুন ও প্রিন্ট করুন</a>'+
     '<a href="'+next+'">পরের সদস্য বাছুন</a></div></section>';
 }
 
-function collectionPage(member, records = [], requestId = randomUUID(), message = '', failed = false, role = 'credit_officer', purpose = 'regular', saved = null) {
+function collectionPage(member, records = [], requestId = randomUUID(), message = '', failed = false, role = 'credit_officer', purpose = 'regular', saved = null, draftAmount = '', amountError = '') {
+  const amountFeedback = fieldError('amount',amountError);
   const history = records.length ? '<h3>সাম্প্রতিক আদায়</h3><ul>' + records.map(item =>
     '<li><a href="/print/receipt?id=' + escapeHtml(item.id) + '">রসিদ ' + escapeHtml(item.id) + '</a> · ৳' + escapeHtml(item.amount) + ' · ' + escapeHtml(item.day) + '</li>').join('') +
     '</ul>' : '<p>এখনো কোনো আদায় দেখা যাচ্ছে না।</p>';
@@ -2690,7 +2711,7 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
     '<input type="hidden" name="request_id" value="' + escapeHtml(requestId) + '"><input type="hidden" name="assignment_id" value="'+escapeHtml(member.assignment_id)+'">' +
     (member.fund_due?'<label for="collection-purpose">আদায়ের খাত</label><select id="collection-purpose" name="purpose">'+
       '<option value="regular">কিস্তি / সঞ্চয়</option><option value="fund"'+(purpose==='fund'?' selected':'')+'>আপৎকালীন তহবিল</option></select>':'')+
-    '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="20" required>' +
+    '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="20" value="'+escapeHtml(draftAmount)+'" required'+amountFeedback.attributes+'>'+amountFeedback.text+
     '<output class="collection-allocation" id="allocation-preview" aria-live="polite" data-due="'+escapeHtml(member.installment_due??'0')+'"></output>'+
     '<p class="member-meta">পুরো বাকি কিস্তির সমান টাকা জমা হলে কিস্তি কাটা হবে। অতিরিক্ত টাকা এবং কিস্তির চেয়ে কম নিয়মিত জমা সঞ্চয়ে যাবে।</p>'+
     '<button type="submit">আদায় সংরক্ষণ করুন</button></form><script>'+allocationPreviewScript+'</script>' + history +
@@ -2805,7 +2826,8 @@ async function memberCollection(request, response, url) {
       message=breakdown+' রসিদ নম্বর '+saved.id+'।';
   }
   return send(response, status, collectionPage(JSON.parse(member), records,
-    status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400, access.role, purpose,saved));
+    status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400, access.role, purpose,saved, fields?.get('amount')?.slice(0,20),
+    fields && !amount ? message : ''));
 }
 
 
@@ -4877,8 +4899,9 @@ async function loanRoutes(request, response, url) {
     );
     if (!record) return send(response, 404, render('<p>আপনার জন্য এই সদস্য পাওয়া যায়নি।</p>'));
     const member = JSON.parse(record);
-    const page = (status, message = '', key = randomUUID(), values = {}) => send(response, status,
-      renderWorkspace('নতুন ঋণ আবেদন', 'loans', access.role,
+    const page = (status, message = '', key = randomUUID(), values = {}, errors = {}) => {
+      const amountFeedback=fieldError('loan-amount',errors.amount), purposeFeedback=fieldError('loan-purpose',errors.purpose);
+      return send(response, status,renderWorkspace('নতুন ঋণ আবেদন', 'loans', access.role,
         '<p><strong>' + escapeHtml(member.full_name) + '</strong> · ' + escapeHtml(member.member_number) + '</p>' +
         loanNotice(message) + (access.loanLimit?'<p>নতুন আবেদনের সর্বোচ্চ সীমা ৳'+profileCurrency.format(Number(access.loanLimit))+'</p>':'')+
         (access.role==='manager'?'<p>এই আবেদন অন্য একজন ম্যানেজার পর্যালোচনা করবেন।</p>':
@@ -4886,9 +4909,10 @@ async function loanRoutes(request, response, url) {
         '<form method="post" action="/loans/new?id=' + id + '">' +
         '<input type="hidden" name="request_id" value="' + escapeHtml(key) + '">' +
         '<label for="loan-amount">আবেদনের পরিমাণ (৳)</label><input id="loan-amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="15" value="' +
-        escapeHtml(values.amount ?? '') + '" required><label for="loan-purpose">ঋণের উদ্দেশ্য</label>' +
-        '<textarea id="loan-purpose" name="purpose" rows="3" maxlength="300" required>' + escapeHtml(values.purpose ?? '') +
-        '</textarea><button type="submit">আবেদন জমা দিন</button></form>'));
+        escapeHtml(values.amount ?? '') + '" required'+amountFeedback.attributes+'>'+amountFeedback.text+'<label for="loan-purpose">ঋণের উদ্দেশ্য</label>' +
+        '<textarea id="loan-purpose" name="purpose" rows="3" maxlength="300" required'+purposeFeedback.attributes+'>' + escapeHtml(values.purpose ?? '') +
+        '</textarea>'+purposeFeedback.text+'<button type="submit">আবেদন জমা দিন</button></form>'));
+    };
     if (request.method === 'GET') return page(200);
     if (!isFormPost(request)) return page(403, 'অনুমোদন যাচাই করা যায়নি।');
     const form = await readForm(request);
@@ -4900,7 +4924,7 @@ async function loanRoutes(request, response, url) {
     const validKey = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key ?? '');
     const values = { amount: rawAmount, purpose: purpose.slice(0, 300) };
     if (!amount || !validKey || !purpose || purpose.length > 300 || /\u0000/u.test(purpose)) {
-      return page(400, 'সঠিক পরিমাণ ও ঋণের উদ্দেশ্য লিখুন।', validKey ? key : randomUUID(), values);
+      return page(400, 'সঠিক পরিমাণ ও ঋণের উদ্দেশ্য লিখুন।', validKey ? key : randomUUID(), values,{amount:!amount?'সঠিক টাকার পরিমাণ লিখুন।':'',purpose:!purpose || purpose.length>300 || /\u0000/u.test(purpose)?'ঋণের উদ্দেশ্য লিখুন।':''});
     }
     try {
       await query('SELECT vidyanidhi.submit_loan_application(' + singleSociety + ', ' + session.accountId +
@@ -5322,16 +5346,16 @@ function printPage(response, title, body, back) {
       printActionHash + "'",
   }).end('<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>' + escapeHtml(title) + ' | বিদ্যানিধি</title>' + favicon + '<style>' + watermarkStyle +
-    'body{font:100%/1.55 var(--brand-font);background:#f3f5fa;color:#1b263e;margin:0;padding:clamp(.8rem,4vw,3rem)}' +
-    'main{max-width:46rem;margin:auto;background:#fff;padding:clamp(1rem,5vw,2.5rem);border:1px solid #d8deeb;border-radius:.7rem;overflow-wrap:anywhere}' +
+    'body{font:100%/1.55 var(--brand-font);background:var(--canvas);color:var(--ink);margin:0;padding:clamp(.8rem,4vw,3rem)}' +
+    'main{max-width:46rem;margin:auto;background:#fff;padding:clamp(1rem,5vw,2.5rem);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-1);overflow-wrap:anywhere}' +
     'header{display:flex;align-items:center;gap:1rem;border-bottom:2px solid var(--brand-accent);padding-bottom:.8rem;margin-bottom:1rem}header img{display:block;width:clamp(3.5rem,13vw,5rem);height:auto;flex:none;object-fit:contain;padding:3px}header p{margin:0;color:#535c70}h1{font-size:1.45rem;margin:.2rem 0}h2{margin:.8rem 0}' +
     'nav{display:flex;align-items:center;justify-content:space-between;gap:.6rem;max-width:46rem;margin:0 auto .75rem}' +
-    'button{font:inherit;padding:.45rem .85rem;border:0;border-radius:.4rem;color:white;background:var(--brand-action);cursor:pointer}a{color:var(--brand-action)}' +
+    'button{font:inherit;padding:.45rem .85rem;border:0;border-radius:var(--radius-sm);color:white;background:var(--brand-action);cursor:pointer}a{color:var(--brand-action)}' +
     ':focus-visible{outline:3px solid var(--brand-focus);outline-offset:3px}' +
     'dl{display:grid;grid-template-columns:minmax(7rem,10rem) 1fr;gap:.4rem;margin-bottom:1.2rem}dt{color:#505a6d}dd{margin:0;font-weight:650}' +
     '.print-table,.table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{padding:.45rem;border-bottom:1px solid #ccd3df;text-align:start}td.amount{white-space:nowrap;text-align:end}' +
     'tfoot th,tfoot td{font-weight:700;border-top:2px solid #333}.sum{font-size:1.45rem;font-weight:750;margin-top:.5rem}' +
-    '@media print{nav,.screen-motto{display:none}.print-table,.table-scroll{overflow:visible}.print-table th,.print-table td,.table-scroll th,.table-scroll td{padding:.23rem}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0}tr{break-inside:avoid}@page{margin:14mm}}' +
+    '@media print{nav,.screen-motto{display:none}.print-table,.table-scroll{overflow:visible}.print-table th,.print-table td,.table-scroll th,.table-scroll td{padding:.23rem}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0;box-shadow:none}tr{break-inside:avoid}@page{margin:14mm}}' +
     '.print-table-scroll{max-width:100%;overflow-x:auto}@media print{.print-table-scroll{overflow:visible}}</style><nav><a href="' + escapeHtml(back) + '">ফিরে যান</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
     printWatermark + '<main><header><img src="' + logoPath + '" alt="" width="80" height="80"><div><p class="screen-motto">' + motto +
     '</p><h1>' + escapeHtml(societyName) + '</h1></div></header><h2>' +
