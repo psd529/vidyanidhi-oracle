@@ -4,6 +4,8 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { createLoginLimiter, loginClient } from './src/auth/login-limit.mjs';
+import { maximumPasswordBytes, minimumPasswordLength, validNewPassword } from './src/auth/password-policy.mjs';
 
 const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
@@ -48,8 +50,7 @@ const cookieFlags = '; Path=/; HttpOnly; Secure; SameSite=Strict';
 const loginError = 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।';
 const databaseUnavailable = 'এখন লগইন করা যাচ্ছে না। পরে আবার চেষ্টা করুন।';
 const singleSociety = '(SELECT min(id) FROM vidyanidhi.societies HAVING count(*) = 1)';
-let attemptWindow = 0;
-let attempts = 0;
+const loginLimiter = createLoginLimiter();
 let checksInProgress = 0;
 
 const reportQueryOptions = {timeout:10000};
@@ -895,8 +896,8 @@ function passwordPage(error = '') {
     (error ? '<p role="alert">' + error + '</p>' : '') +
     '<form method="post" action="/password/change">' +
     '<label for="current">অস্থায়ী পাসওয়ার্ড</label><input id="current" name="current" type="password" autocomplete="current-password" maxlength="256" required>' +
-    '<label for="new">নতুন পাসওয়ার্ড</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="8" maxlength="256" required aria-describedby="password-rule">' +
-    '<p id="password-rule">অন্তত ৮ অক্ষর দিন।</p>' +
+    '<label for="new">নতুন পাসওয়ার্ড</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="'+minimumPasswordLength+'" maxlength="256" required aria-describedby="password-rule">' +
+    '<p id="password-rule">অন্তত '+new Intl.NumberFormat('bn-BD').format(minimumPasswordLength)+' অক্ষর দিন।</p>' +
     '<label for="confirm">নতুন পাসওয়ার্ড আবার লিখুন</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" maxlength="256" required>' +
     '<button type="submit">পাসওয়ার্ড বদলান</button></form>');
 }
@@ -939,8 +940,8 @@ async function changeTemporaryPassword(request, response) {
     if (!fields) return send(response, 413, passwordPage('পাসওয়ার্ডটি অনেক বড়।'));
     const current = fields.get('current');
     const next = fields.get('new');
-    if (!current || Buffer.byteLength(current) > 256 || !next || [...next].length < 8 ||
-        Buffer.byteLength(next) > 256 || next !== fields.get('confirm') || next === current) {
+    if (!current || Buffer.byteLength(current) > maximumPasswordBytes || !validNewPassword(next) ||
+        next !== fields.get('confirm') || next === current) {
       return send(response, 400, passwordPage('নতুন, আলাদা পাসওয়ার্ড দিন এবং একইভাবে আবার লিখুন।'));
     }
     if (!(await verifyPassword(current, currentHash))) {
@@ -966,16 +967,13 @@ async function login(request, response, targetRole = '', next = '') {
   if (!isFormPost(request)) {
     return send(response, 403, loginPage(databaseUnavailable,targetRole,next));
   }
-  const now = Date.now();
-  if (now - attemptWindow >= 60000) {
-    attemptWindow = now;
-    attempts = 0;
-  }
-  if (attempts >= 30 || checksInProgress >= 2) {
-    response.setHeader('Retry-After', '60');
+  const source = loginClient(request);
+  const limited = seconds => {
+    response.setHeader('Retry-After', String(seconds));
     return send(response, 429, loginPage('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।',targetRole,next));
-  }
-  attempts++;
+  };
+  const sourceWait=loginLimiter.source(source);
+  if (sourceWait || checksInProgress >= 2) return limited(sourceWait || 2);
   checksInProgress++;
   try {
     const fields = await readForm(request);
@@ -983,7 +981,9 @@ async function login(request, response, targetRole = '', next = '') {
     const email = fields.get('email')?.trim().toLowerCase();
     const password = fields.get('password');
     if (!validEmail(email) ||
-        !password || Buffer.byteLength(password) > 256) return send(response, 400, loginPage(loginError,targetRole,next));
+        !password || Buffer.byteLength(password) > maximumPasswordBytes) return send(response, 400, loginPage(loginError,targetRole,next));
+    const accountWait=loginLimiter.account(source,email);
+    if (accountWait) return limited(accountWait);
 
     // The email has been restricted to SQL-literal-safe alphabets above.
     const [accountId, hash, changeRequired] = (await query(
@@ -996,6 +996,7 @@ async function login(request, response, targetRole = '', next = '') {
       sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
       ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' RETURNING id;');
     if (!signedIn) return send(response,401,loginPage(loginError,targetRole,next));
+    loginLimiter.clearAccount(source,email);
     const token = randomBytes(32).toString('hex');
     const temporary = changeRequired === 't';
     sessions.set(token, { accountId, temporary, returnPath:temporary?next:'', expiresAt: Date.now() + sessionAgeSeconds * 1000 });

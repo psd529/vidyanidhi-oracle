@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes, scryptSync } from 'node:crypto';
+import { maximumPasswordBytes, minimumPasswordLength, validNewPassword } from '../src/auth/password-policy.mjs';
 
 function query(sql) {
   return execFileSync('/usr/bin/psql', [
@@ -32,8 +33,8 @@ function createOfficer() {
   }
 
   const password = readPassword('Officer password: ');
-  if ([...password].length < 14 || Buffer.byteLength(password) > 256) {
-    throw new Error('Use at least 14 characters and at most 256 UTF-8 bytes.');
+  if (!validNewPassword(password)) {
+    throw new Error('Use at least ' + minimumPasswordLength + ' characters and at most ' + maximumPasswordBytes + ' UTF-8 bytes.');
   }
   if (password !== readPassword('Confirm password: ')) {
     throw new Error('The passwords do not match.');
