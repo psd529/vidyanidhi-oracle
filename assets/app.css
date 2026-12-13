@@ -860,7 +860,12 @@ thead, tfoot { background: #f0f3fa; }
   .mobile-menu-panel {
     position:absolute; inset:auto max(.55rem,env(safe-area-inset-right)) calc(100% + .4rem) max(.55rem,env(safe-area-inset-left));
     max-height:min(65vh,32rem); max-height:min(65dvh,32rem); overflow:auto; overscroll-behavior:contain;
+    contain:layout paint;
     color:#163847; background:#fff; border:1px solid #d5e2e7; border-radius:1rem; box-shadow:0 12px 40px #102f4260;
+  }
+  @supports selector(details::details-content) {
+    .mobile-more::details-content { content-visibility:visible; }
+    .mobile-more:not([open]) .mobile-menu-panel { visibility:hidden; pointer-events:none; }
   }
   .mobile-menu-heading { position:sticky; top:0; z-index:1; padding:.85rem 1rem .65rem; background:#f2f8f8; border-bottom:1px solid #dce8eb; }
   .mobile-menu-panel .nav { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem; border:0; padding:.65rem; background:none; border-radius:0; align-items:start; }

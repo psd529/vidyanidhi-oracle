@@ -5653,4 +5653,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(3100, '127.0.0.1');
 }
 
-export { collectionPage, normalizedAmount, officeSessionHash, server, workspaceSecurityPolicy };
+export { adminMasterPage, collectionPage, logoBytes, normalizedAmount, officeSessionHash, server, workspaceSecurityPolicy };
