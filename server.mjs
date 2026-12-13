@@ -278,6 +278,150 @@ function enhanceMobileNavigation() {
 const mobileNavigationScript='('+enhanceMobileNavigation.toString()+')();';
 const mobileNavigationHash=createHash('sha256').update(mobileNavigationScript).digest('base64');
 
+const officeSessionMeta = '<meta name="office-session" content="">';
+
+function protectOfficeForms() {
+  const [account, remaining] = document.querySelector('meta[name="office-session"]').content.split(':');
+  if (!account) return;
+  const warningTime = 120000;
+  const notice = document.createElement('section');
+  notice.className = 'session-notice';
+  notice.hidden = true;
+  const message = document.createElement('p');
+  message.setAttribute('role', 'status');
+  const keep = document.createElement('button');
+  keep.type = 'button';
+  keep.textContent = 'সেশন চালু রাখুন';
+  const signIn = document.createElement('a');
+  signIn.href = '/login';
+  signIn.target = '_blank';
+  signIn.rel = 'noopener';
+  signIn.textContent = 'নতুন ট্যাবে লগইন করুন';
+  signIn.hidden = true;
+  notice.append(message, keep, signIn);
+  document.getElementById('main-content').prepend(notice);
+
+  let deadline = Date.now() + Number(remaining);
+  let timer;
+  let pending;
+  let needsLogin = false;
+  let nextActivityCheck = 0;
+  let sending = false;
+  let resume;
+  let busy;
+  let busyForm;
+
+  const show = (text, login = false) => {
+    message.textContent = text;
+    signIn.hidden = !login;
+    keep.hidden = login;
+    notice.hidden = false;
+  };
+  const tick = () => {
+    clearTimeout(timer);
+    const time = deadline - Date.now();
+    if (time <= 0) {
+      needsLogin = true;
+      show('সেশনের মেয়াদ শেষ। এই ট্যাব খোলা রাখুন। নতুন ট্যাবে একই অ্যাকাউন্টে লগইন করে এখানে ফিরে জমা দিন।', true);
+    } else if (time <= warningTime) {
+      show('সেশনের মেয়াদ শিগগির শেষ হবে। কাজ চালাতে সেশন চালু রাখুন।');
+      timer = setTimeout(tick, time);
+    } else {
+      if (!sending) notice.hidden = true;
+      timer = setTimeout(tick, time - warningTime);
+    }
+  };
+  async function checkSession(renew = false) {
+    if (pending) {
+      const current = await pending;
+      if (!renew || !current) return current;
+    }
+    const check = (async () => {
+      try {
+        const response = await fetch('/office/session' + (renew ? '?continue=1' : ''), {
+          method: 'POST', headers: { 'X-Office-Account': account }, signal: AbortSignal.timeout(8000),
+        });
+        if (response.status === 401 || response.status === 409) {
+          clearTimeout(timer);
+          needsLogin = true;
+          show(response.status === 409
+            ? 'অন্য অ্যাকাউন্ট চালু আছে। এই ফর্ম জমা দিতে নতুন ট্যাবে আগের অ্যাকাউন্টে লগইন করুন।'
+            : 'সেশনের মেয়াদ শেষ। এই ট্যাব খোলা রাখুন। নতুন ট্যাবে একই অ্যাকাউন্টে লগইন করে এখানে ফিরে জমা দিন।', true);
+          return false;
+        }
+        if (!response.ok) throw Error();
+        deadline = Date.now() + (await response.json()).remaining;
+        needsLogin = false;
+        tick();
+        return true;
+      } catch {
+        show('সংযোগ যাচাই করা যায়নি। লেখা এই ট্যাবে আছে। সংযোগ ফিরে এলে আবার চেষ্টা করুন।');
+        return false;
+      }
+    })();
+    pending = check;
+    try { return await check; }
+    finally { if (pending === check) pending = null; }
+  }
+  keep.addEventListener('click', () => checkSession(true));
+  window.addEventListener('focus', () => {
+    if (needsLogin || Date.now() >= deadline - warningTime) checkSession();
+  });
+  document.addEventListener('input', event => {
+    if (event.isTrusted && event.target.form?.method === 'post' &&
+        !needsLogin && !pending && Date.now() >= Math.max(deadline - warningTime, nextActivityCheck)) {
+      nextActivityCheck = Date.now() + 15000;
+      checkSession(true);
+    }
+  });
+  const clearBusy = () => {
+    busy?.removeAttribute('aria-disabled');
+    busyForm?.removeAttribute('aria-busy');
+    busy = null;
+    busyForm = null;
+    sending = false;
+  };
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) { clearBusy(); checkSession(); }
+  });
+  document.addEventListener('submit', async event => {
+    const form = event.target;
+    const submitter = event.submitter;
+    if (event.defaultPrevented || form === resume ||
+        (submitter?.getAttribute('formmethod') || form.method) !== 'post') return;
+    const action = new URL(submitter?.getAttribute('formaction') || form.action, location.href);
+    if (action.origin !== location.origin || action.pathname === '/logout') return;
+    event.preventDefault();
+    if (sending) return;
+    sending = true;
+    busy = submitter;
+    busyForm = form;
+    busy?.setAttribute('aria-disabled', 'true');
+    form.setAttribute('aria-busy', 'true');
+    show('সেশন যাচাই হচ্ছে…');
+    if (!await checkSession(true)) {
+      clearBusy();
+      notice.scrollIntoView({block:'nearest'});
+      return;
+    }
+    show('সংরক্ষণ হচ্ছে…');
+    keep.hidden = true;
+    resume = form;
+    let submitted;
+    form.addEventListener('submit', next => { submitted = next; }, {once:true});
+    try { form.requestSubmit(submitter || undefined); }
+    finally { resume = null; }
+    if (!submitted || submitted.defaultPrevented) {
+      clearBusy();
+      tick();
+    }
+  });
+  tick();
+}
+
+const officeSessionScript = '(' + protectOfficeForms.toString() + ')();';
+const officeSessionHash = createHash('sha256').update(officeSessionScript).digest('base64');
+
 function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
@@ -294,6 +438,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  ${officeSessionMeta}
   <title>${title} | বিদ্যানিধি</title>
   ${favicon}
   <style>
@@ -313,6 +458,10 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     :focus-visible { outline: 3px solid var(--ring); outline-offset: 3px; }
     .skip { position: absolute; z-index: 3; inset: .5rem auto auto .5rem; background: #fff; padding: .6rem 1rem; }
     .skip:not(:focus) { transform: translateY(-150%); }
+    .session-notice { padding:.85rem 1rem; margin:0 0 .85rem; border:1px solid #dcb967; border-radius:.65rem; background:#fff8e6; color:#53360e; }
+    .session-notice p { margin:0; }
+    .session-notice button,.session-notice a { margin:.45rem .65rem 0 0; }
+    button[aria-disabled=true],input[aria-disabled=true] { opacity:.65; cursor:wait; }
     .topbar {
       background: var(--navy); color: #fff; padding: 1rem clamp(1rem, 4vw, 3rem);
       display: flex; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; flex-wrap: wrap;
@@ -1153,6 +1302,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     <main id="main-content">${directory ? (directory.breadcrumb || '')+'<div class="directory-heading"><h1>'+title+'</h1>'+directory.action+'</div>' : '<h1>'+title+'</h1>'}${reportActions}<div class="${dashboard || directory ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
+  <script>${officeSessionScript}</script>
 </body>
 </html>`;
 }
@@ -1513,10 +1663,15 @@ function loginPage(error = '', targetRole = '') {
 }
 
 function send(response, status, body, contentType = 'text/html; charset=utf-8') {
+  const session = response.officeSession;
+  if (session && contentType.startsWith('text/html')) {
+    body = body.replace(officeSessionMeta, '<meta name="office-session" content="' +
+      session.accountId + ':' + Math.max(0, session.expiresAt - Date.now()) + '">');
+  }
   response.writeHead(status, {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "'",
+    'Content-Security-Policy': "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "'",
     'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
@@ -1675,6 +1830,23 @@ function activeSession(request) {
   if (session?.expiresAt > Date.now()) return session;
   sessions.delete(token);
   return null;
+}
+
+function renewOfficeSession(request, response, session) {
+  session.expiresAt = Date.now() + sessionAgeSeconds * 1000;
+  response.setHeader('Set-Cookie', cookieName + '=' + sessionToken(request) + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
+}
+
+async function officeSessionStatus(request, response, url) {
+  const json = (status, data) => send(response,status,JSON.stringify(data),'application/json; charset=utf-8');
+  if (request.method !== 'POST' || !sameOrigin(request)) return json(403,{error:'origin'});
+  const session = activeSession(request);
+  if (!session || session.temporary) return json(401,{error:'expired'});
+  if (request.headers['x-office-account'] !== session.accountId) return json(409,{error:'account'});
+  const access = await officerAccess(session);
+  if (!access || access.temporary || activeSession(request) !== session) return json(401,{error:'expired'});
+  if (url.searchParams.get('continue') === '1') renewOfficeSession(request,response,session);
+  return json(200,{remaining:Math.max(0,session.expiresAt-Date.now())});
 }
 
 async function officerAccess(session) {
@@ -6055,6 +6227,14 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       return redirect(response, '/login'+(logout[1]?'?role='+logout[1]:''));
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/office/session') return await officeSessionStatus(request,response,url);
+    const session = activeSession(request);
+    if (session && !session.temporary) {
+      response.officeSession = session;
+      const navigation = request.method === 'GET' && request.headers['sec-fetch-mode'] === 'navigate' &&
+        request.headers['sec-fetch-site'] !== 'cross-site';
+      if (navigation || (request.method === 'POST' && sameOrigin(request))) renewOfficeSession(request,response,session);
+    }
     if ([officerPermissionsPath,'/admin/officers'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
       return await adminOfficers(request,response,url);
     }
