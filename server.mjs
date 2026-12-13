@@ -103,7 +103,7 @@ const workspaceAssets = new Map([
   [workspaceStylePath, { body:workspaceStyle, type:'text/css; charset=utf-8' }],
   [fontPath, { body:readFileSync(new URL('./assets/fonts/noto-sans-bengali-v33.woff2', import.meta.url)), type:'font/woff2' }],
 ]);
-const brandStyle = '<style>@font-face{font-family:"Noto Sans Bengali";font-style:normal;font-weight:100 900;font-display:swap;src:url('+fontPath+') format("woff2");unicode-range:U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1,U+11DF0-11DF1}:root{--brand-ink:#142f35;--brand-action:#09644a;--brand-accent:#a77c20;--brand-focus:#087d61;--brand-font:"Noto Sans Bengali","Nirmala UI",system-ui,sans-serif}</style>';
+const brandStyle = '<style>@font-face{font-family:"Noto Sans Bengali";font-style:normal;font-weight:100 900;font-display:swap;src:url('+fontPath+') format("woff2");unicode-range:U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1,U+11DF0-11DF1}:root{  --brand-900:#0b2e26;--brand-700:#0d5c47;--brand-500:#13876a;--brand-100:#e6f4ee;  --gold-500:#c9a24a;--ink:#14231f;--muted:#4b655d;--line:#dce7e1;--paper:#fff;--canvas:#f5f7f4;  --danger:#a82134;--warning:#805402;--success:#137a52;--input-border:#829f92;  --radius-sm:.55rem;--radius:.9rem;--radius-lg:1.25rem;  --shadow-1:0 1px 2px #0b2e260d,0 2px 8px #0b2e260a;  --shadow-2:0 4px 12px #0b2e2614,0 16px 40px #0b2e2610;  --ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);  --t-fast:120ms;--t-base:200ms;--t-slow:320ms;  --brand-ink:var(--brand-900);--brand-action:var(--brand-700);--brand-accent:var(--gold-500);--brand-focus:var(--brand-500);--brand-font:"Noto Sans Bengali","Nirmala UI",system-ui,sans-serif}</style>';
 const favicon = '<link rel="icon" type="image/png" href="' + logoPath + '">' + brandStyle;
 const printWatermark = '<img class="print-watermark" src="' + logoPath + '" alt="" aria-hidden="true">';
 const watermarkStyle = '.print-watermark{display:none}@media print{.print-watermark{display:block;position:fixed;' +
@@ -124,7 +124,7 @@ function renderAuth(content) {
     :root {
       font-family: var(--brand-font);
       color: #16332c;
-      background: #102b25;
+      background: var(--brand-900);
       line-height: 1.55;
     }
     * { box-sizing: border-box; }
@@ -136,7 +136,7 @@ function renderAuth(content) {
       padding: clamp(1rem, 4vw, 3rem);
       background:
         radial-gradient(ellipse at 8% 2%, #2a6853 0%, transparent 48%),
-        #102b25;
+        var(--brand-900);
     }
     main {
       width: min(100%, 61rem);
@@ -156,7 +156,7 @@ function renderAuth(content) {
       padding: clamp(2rem, 5vw, 4rem);
       color: #f4faf5;
       background: radial-gradient(ellipse at 3% 0%, #39745f, transparent 58%),
-                  linear-gradient(152deg, #1c473a, #102b25 74%);
+                  linear-gradient(152deg, #1c473a, var(--brand-900) 74%);
     }
     .mark {
       display: block; width: clamp(6rem, 15vw, 8rem); height: auto;
