@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const deriveKey = promisify(scrypt);
@@ -834,6 +835,10 @@ function loginPage(error = '', targetRole = '') {
     '<button type="submit">প্রবেশ করুন</button></form>');
 }
 
+function workspaceSecurityPolicy() {
+  return "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "'";
+}
+
 function send(response, status, body, contentType = 'text/html; charset=utf-8') {
   const session = response.officeSession;
   if (session && contentType.startsWith('text/html')) {
@@ -843,7 +848,7 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
   response.writeHead(status, {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "'",
+    'Content-Security-Policy': workspaceSecurityPolicy(),
     'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
@@ -5550,4 +5555,8 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
   }
 });
 
-server.listen(3100, '127.0.0.1');
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  server.listen(3100, '127.0.0.1');
+}
+
+export { collectionPage, normalizedAmount, officeSessionHash, server, workspaceSecurityPolicy };
