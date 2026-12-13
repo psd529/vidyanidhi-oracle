@@ -1035,6 +1035,11 @@ function fieldError(id, message) {
   } : {attributes:'',text:''};
 }
 
+function emptyState(icon, text, actionHref = '', actionLabel = '') {
+  return '<div class="empty-state"><span aria-hidden="true">'+icon+'</span><p>'+escapeHtml(text)+'</p>'+
+    (actionHref?'<a href="'+escapeHtml(actionHref)+'">'+escapeHtml(actionLabel)+'</a>':'')+'</div>';
+}
+
 function activeSession(request) {
   return request.officeSession?.expiresAt > Date.now() ? request.officeSession : null;
 }
@@ -2757,7 +2762,7 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
   const amountFeedback = fieldError('amount',amountError);
   const history = records.length ? '<h3>সাম্প্রতিক আদায়</h3><ul>' + records.map(item =>
     '<li><a href="/print/receipt?id=' + escapeHtml(item.id) + '">রসিদ ' + escapeHtml(item.id) + '</a> · ৳' + escapeHtml(item.amount) + ' · ' + escapeHtml(item.day) + '</li>').join('') +
-    '</ul>' : '<p>এখনো কোনো আদায় দেখা যাচ্ছে না।</p>';
+    '</ul>' : emptyState('▤','এখনো কোনো আদায় দেখা যাচ্ছে না।');
   return renderWorkspace('সদস্যের টাকা আদায়', 'collection', role,
     '<header class="collection-member-heading"><div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর · ' + escapeHtml(member.member_number) + '</p></div>' +
     (Number(member.installment_due)>0?'<span class="collection-due">পরের কিস্তির বাকি · ৳' + escapeHtml(member.installment_due) + '</span>':'<span class="collection-due">বর্তমানে কিস্তির বকেয়া নেই</span>')+'</header>'+
@@ -3138,7 +3143,8 @@ function collectionDeskPage(date, report, access, accountId, filters) {
   const headers = [['সদস্যের তথ্য','Member Details'],['দায়িত্বপ্রাপ্ত অফিসার','Officer'],['ঋণ চক্র ও কিস্তি','Loan Cycle'],['কিস্তি আদায় (৳)',''],['সঞ্চয় আদায় (৳)',''],['এন্ট্রি মাধ্যম','Source'],['অ্যাকশন','Actions']];
   const table = '<div class="directory-table-wrap"><table class="directory-table collection-desk-table"><thead><tr>'+
     headers.map(([label,en])=>'<th scope="col">'+label+(en?'<small>'+en+'</small>':'')+'</th>').join('')+
-    '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':'<p class="approval-empty">এই তালিকায় কোনো সদস্য বা আদায় পাওয়া যায়নি।</p>')+'</div>';
+    '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧','এই তালিকায় কোনো সদস্য বা আদায় পাওয়া যায়নি।',
+      term?'/collection':'',term?'সব সদস্য দেখুন':''))+'</div>';
   return renderWorkspace('দৈনিক আদায় এন্ট্রি','collection',role,summary+
     notice+
     '<div class="collection-desk-layout"><section class="directory-frame"><div class="directory-filters collection-reference-filters">'+officerTabs+

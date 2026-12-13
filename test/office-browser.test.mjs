@@ -2,7 +2,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { collectionPage, workspaceSecurityPolicy } from '../server.mjs';
 
 test('collection form keeps its draft across expiry and requires allocation confirmation', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
@@ -43,6 +44,15 @@ test('collection form keeps its draft across expiry and requires allocation conf
     await amount.fill('১২৫০');
     const confirm = page.getByRole('checkbox',{name:'এই ভাগে জমা নিশ্চিত করছি'});
     await confirm.waitFor();
+    if (process.env.VIDYANIDHI_SCREENSHOTS) {
+      await mkdir(process.env.VIDYANIDHI_SCREENSHOTS,{recursive:true});
+      for (const width of [360,1366]) {
+        await page.setViewportSize({width,height:820});
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+        await page.screenshot({path:join(process.env.VIDYANIDHI_SCREENSHOTS,'collection-'+width+'.png')});
+      }
+      await page.setViewportSize({width:360,height:800});
+    }
     await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).click();
     assert.equal(submissions,0);
     assert.equal(await confirm.evaluate(box=>box.validity.valueMissing),true);
