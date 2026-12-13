@@ -23,6 +23,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
   const digest=scryptSync(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
   const passwordHash='scrypt$32768$8$3$'+salt.toString('hex')+'$'+digest.toString('hex');
   sql("INSERT INTO vidyanidhi.societies(name) VALUES ('Session test'); INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) SELECT id,'session@example.test','"+passwordHash+"','admin',true,false FROM vidyanidhi.societies;");
+  if (process.env.VIDYANIDHI_BENCHMARK) sql(readFileSync(new URL('./report-fixture.sql',import.meta.url),'utf8'));
   async function start() {
     const app=spawn(process.execPath,['--input-type=module','-e',
       'import {server} from "./server.mjs"; server.listen(0,"127.0.0.1",()=>console.log(server.address().port));'],
@@ -55,6 +56,17 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(continued.status,200);
     assert.ok((await continued.json()).remaining>1700000);
     assert.match(continued.headers.get('set-cookie'),/Max-Age=1800/);
+    if (process.env.VIDYANIDHI_BENCHMARK) {
+      for (const path of ['/reports/annual','/reports/cashbook']) {
+        const start=performance.now();
+        const report=await fetch(running.origin+path,{headers,redirect:'manual'});
+        await report.arrayBuffer();
+        const milliseconds=Math.round(performance.now()-start);
+        console.log(path+' with 5,840 entries: '+milliseconds+'ms');
+        assert.equal(report.status,200);
+        assert.ok(milliseconds<3000,path+' exceeded the benchmark target');
+      }
+    }
     const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers});
     assert.equal(loggedOut.status,303);
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
