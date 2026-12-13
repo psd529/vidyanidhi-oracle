@@ -313,7 +313,7 @@ function protectOfficeForms() {
   keep.type = 'button';
   keep.textContent = 'সেশন চালু রাখুন';
   const signIn = document.createElement('a');
-  signIn.href = '/login';
+  signIn.href = '/login?' + new URLSearchParams({next:location.pathname+location.search});
   signIn.target = '_blank';
   signIn.rel = 'noopener';
   signIn.textContent = 'নতুন ট্যাবে লগইন করুন';
@@ -831,10 +831,25 @@ async function officeSummary(session, date) {
   ].join(' ')));
 }
 
-function loginPage(error = '', targetRole = '') {
+function officeReturnPath(value) {
+  if (!value || value.length>1500 || !/^\/(?:office|members|collection|reports|loans|admin|print)(?:\/|\?|$)/.test(value) ||
+      /[\\\u0000-\u0020\u007f]/.test(value) || /%(?:0[0-9a-f]|1[0-9a-f]|2f|5c|7f)/i.test(value.split('?')[0])) return '';
+  const parsed = new URL(value,'https://office.invalid');
+  if (!/^\/(?:office|members|collection|reports|loans|admin|print)(?:\/|$)/.test(parsed.pathname)) return '';
+  return parsed.pathname+parsed.search;
+}
+
+function loginPath(role = '', next = '') {
+  const params=new URLSearchParams();
+  if (role) params.set('role',role);
+  if (next) params.set('next',next);
+  return '/login'+(params.size?'?'+params:'');
+}
+
+function loginPage(error = '', targetRole = '', next = '') {
   return renderAuth('<h2 id="auth-heading">কর্মকর্তা লগইন</h2><p>শুধু সমিতির অনুমোদিত কর্মকর্তাদের জন্য।</p>' + (error ? '<p role="alert">' + error + '</p>' : '') +
     (targetRole ? '<p>'+officeRoles[targetRole]+' হিসেবে সাইন ইন করুন।</p>' : '') +
-    '<form method="post" action="/login'+(targetRole?'?role='+targetRole:'')+'">' +
+    '<form method="post" action="'+escapeHtml(loginPath(targetRole,next))+'">' +
     '<label for="email">অফিসের ইমেইল</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>' +
     '<label for="password">পাসওয়ার্ড</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>' +
     '<button type="submit">প্রবেশ করুন</button></form>');
@@ -859,6 +874,7 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
 }
 
 function redirect(response, location) {
+  if (location === '/login' && response.officeReturn) location=loginPath('',response.officeReturn);
   response.writeHead(303, { Location: location, 'Cache-Control': 'no-store' }).end();
 }
 
@@ -938,15 +954,15 @@ async function changeTemporaryPassword(request, response) {
       if (activeSession.accountId === session.accountId) sessions.delete(activeToken);
     }
     response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
-    return redirect(response, '/login');
+    return redirect(response, loginPath('',session.returnPath));
   } finally {
     checksInProgress--;
   }
 }
 
-async function login(request, response, targetRole = '') {
+async function login(request, response, targetRole = '', next = '') {
   if (!isFormPost(request)) {
-    return send(response, 403, loginPage(databaseUnavailable));
+    return send(response, 403, loginPage(databaseUnavailable,targetRole,next));
   }
   const now = Date.now();
   if (now - attemptWindow >= 60000) {
@@ -955,34 +971,34 @@ async function login(request, response, targetRole = '') {
   }
   if (attempts >= 30 || checksInProgress >= 2) {
     response.setHeader('Retry-After', '60');
-    return send(response, 429, loginPage('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।'));
+    return send(response, 429, loginPage('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।',targetRole,next));
   }
   attempts++;
   checksInProgress++;
   try {
     const fields = await readForm(request);
-    if (!fields) return send(response, 413, loginPage(loginError,targetRole));
+    if (!fields) return send(response, 413, loginPage(loginError,targetRole,next));
     const email = fields.get('email')?.trim().toLowerCase();
     const password = fields.get('password');
     if (!validEmail(email) ||
-        !password || Buffer.byteLength(password) > 256) return send(response, 400, loginPage(loginError,targetRole));
+        !password || Buffer.byteLength(password) > 256) return send(response, 400, loginPage(loginError,targetRole,next));
 
     // The email has been restricted to SQL-literal-safe alphabets above.
     const [accountId, hash, changeRequired] = (await query(
       "SELECT id, password_hash, password_change_required FROM vidyanidhi.staff_accounts WHERE enabled AND society_id = " + singleSociety + " AND username = '" + email + "'" + (targetRole ? ' AND role='+sqlText(targetRole) : '') + ";"
     )).split('|');
-    if (!(await verifyPassword(password, hash))) return send(response, 401, loginPage(loginError,targetRole));
+    if (!(await verifyPassword(password, hash))) return send(response, 401, loginPage(loginError,targetRole,next));
 
-    if (sessions.size >= 1000) return send(response, 503, loginPage(databaseUnavailable));
+    if (sessions.size >= 1000) return send(response, 503, loginPage(databaseUnavailable,targetRole,next));
     const signedIn=await query('INSERT INTO vidyanidhi.staff_login_history(society_id,staff_id,source) SELECT society_id,id,'+
       sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
       ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' RETURNING id;');
-    if (!signedIn) return send(response,401,loginPage(loginError,targetRole));
+    if (!signedIn) return send(response,401,loginPage(loginError,targetRole,next));
     const token = randomBytes(32).toString('hex');
     const temporary = changeRequired === 't';
-    sessions.set(token, { accountId, temporary, expiresAt: Date.now() + sessionAgeSeconds * 1000 });
+    sessions.set(token, { accountId, temporary, returnPath:temporary?next:'', expiresAt: Date.now() + sessionAgeSeconds * 1000 });
     response.setHeader('Set-Cookie', cookieName + '=' + token + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
-    return redirect(response, temporary ? '/password/change' : '/office');
+    return redirect(response, temporary ? '/password/change' : next || '/office');
   } finally {
     checksInProgress--;
   }
@@ -5469,9 +5485,14 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       }
     }
     if (request.method === 'GET' && request.url === '/') return redirect(response, '/login');
-    const roleLogin = /^\/login(?:\?role=(manager|credit_officer))?$/.exec(request.url);
-    if (request.method === 'GET' && roleLogin) return send(response, 200, loginPage('',roleLogin[1] || ''));
-    if (request.method === 'POST' && roleLogin) return await login(request, response, roleLogin[1] || '');
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/login') {
+      const requestedRole=url.searchParams.get('role');
+      const targetRole=['manager','credit_officer'].includes(requestedRole)?requestedRole:'';
+      const next=officeReturnPath(url.searchParams.get('next'));
+      if (request.method === 'GET') return send(response,200,loginPage('',targetRole,next));
+      if (request.method === 'POST') return await login(request,response,targetRole,next);
+    }
     if (request.url === '/password/change' && ['GET', 'POST'].includes(request.method)) {
       return await changeTemporaryPassword(request, response);
     }
@@ -5488,8 +5509,8 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
       return redirect(response, '/login'+(logout[1]?'?role='+logout[1]:''));
     }
-    const url = new URL(request.url, 'http://localhost');
     if (url.pathname === '/office/session') return await officeSessionStatus(request,response,url);
+    if (request.method === 'GET') response.officeReturn = officeReturnPath(request.url);
     const session = activeSession(request);
     if (session && !session.temporary) {
       response.officeSession = session;

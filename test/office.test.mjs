@@ -26,5 +26,11 @@ test('office session status requires an authenticated same-origin request', asyn
     const noOrigin = await fetch(origin + '/office/session?continue=1', {method:'POST'});
     assert.equal(noOrigin.status, 403);
     await noOrigin.arrayBuffer();
+    const memberPage = await fetch(origin+'/members?page=2',{redirect:'manual'});
+    assert.equal(memberPage.headers.get('location'),'/login?next=%2Fmembers%3Fpage%3D2');
+    const login = await fetch(origin+memberPage.headers.get('location'));
+    assert.match(await login.text(),/action="\/login\?next=%2Fmembers%3Fpage%3D2"/);
+    const signIn = await fetch(origin+'/login?next=%2F%2Fexample.invalid');
+    assert.match(await signIn.text(),/action="\/login"/);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
