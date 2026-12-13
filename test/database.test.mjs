@@ -1,4 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash, randomBytes, scryptSync } from 'node:crypto';
+import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +8,7 @@ import assert from 'node:assert/strict';
 const database = process.env.VIDYANIDHI_TEST_DB;
 const migrations = new URL('../db/migrations/', import.meta.url);
 
-test('apply all migrations to a fresh database and verify receipt and ledger invariants', {skip:!database}, () => {
+test('fresh migrations, receipt accounting, and sessions across app restarts', {skip:!database}, async () => {
   assert.match(database, /^vidyanidhi_test_[a-z0-9_]+$/, 'Use a disposable test database');
   const sql = input => execFileSync('psql',['-X','-w','-Atq','-v','ON_ERROR_STOP=1','-d',database],
     { input, encoding:'utf8', timeout:30000 }).trim();
@@ -15,4 +17,60 @@ test('apply all migrations to a fresh database and verify receipt and ledger inv
   for (const file of files) sql(readFileSync(new URL(file,migrations),'utf8'));
   assert.equal(Number(sql('SELECT count(*) FROM vidyanidhi.schema_migrations;')), files.length);
   sql(readFileSync(new URL('./collection-fixture.sql',import.meta.url),'utf8'));
+
+  const password='test-account-only-password';
+  const salt=randomBytes(16);
+  const digest=scryptSync(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
+  const passwordHash='scrypt$32768$8$3$'+salt.toString('hex')+'$'+digest.toString('hex');
+  sql("INSERT INTO vidyanidhi.societies(name) VALUES ('Session test'); INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) SELECT id,'session@example.test','"+passwordHash+"','admin',true,false FROM vidyanidhi.societies;");
+  if (process.env.VIDYANIDHI_BENCHMARK) sql(readFileSync(new URL('./report-fixture.sql',import.meta.url),'utf8'));
+  async function start() {
+    const app=spawn(process.execPath,['--input-type=module','-e',
+      'import {server} from "./server.mjs"; server.listen(0,"127.0.0.1",()=>console.log(server.address().port));'],
+    {cwd:new URL('../',import.meta.url),env:{...process.env,VIDYANIDHI_DB_NAME:database},stdio:['ignore','pipe','inherit']});
+    const port=await Promise.race([once(app.stdout,'data').then(([data])=>Number(data)),once(app,'exit').then(()=>{throw Error('Test app exited before listening');})]);
+    return {app,origin:'http://127.0.0.1:'+port};
+  }
+  async function stop(app) {
+    const done=once(app,'exit');
+    app.kill();
+    await done;
+  }
+  let running=await start();
+  try {
+    const signIn=await fetch(running.origin+'/login?next=%2Fmembers%3Fpage%3D2',{
+      method:'POST',redirect:'manual',headers:{origin:running.origin,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({email:'session@example.test',password}),
+    });
+    assert.equal(signIn.status,303);
+    assert.equal(signIn.headers.get('location'),'/members?page=2');
+    const cookie=signIn.headers.get('set-cookie').split(';',1)[0];
+    const token=cookie.split('=',2)[1];
+    assert.match(token,/^[a-f0-9]{64}$/);
+    assert.equal(sql('SELECT token_hash FROM vidyanidhi.staff_sessions;'),createHash('sha256').update(token).digest('hex'));
+    await stop(running.app);
+    running=await start();
+    const account=sql('SELECT id FROM vidyanidhi.staff_accounts;');
+    const headers={cookie,origin:running.origin,'x-office-account':account};
+    const continued=await fetch(running.origin+'/office/session?continue=1',{method:'POST',headers});
+    assert.equal(continued.status,200);
+    assert.ok((await continued.json()).remaining>1700000);
+    assert.match(continued.headers.get('set-cookie'),/Max-Age=1800/);
+    if (process.env.VIDYANIDHI_BENCHMARK) {
+      for (const path of ['/reports/annual','/reports/cashbook']) {
+        const start=performance.now();
+        const report=await fetch(running.origin+path,{headers,redirect:'manual'});
+        await report.arrayBuffer();
+        const milliseconds=Math.round(performance.now()-start);
+        console.log(path+' with 5,840 entries: '+milliseconds+'ms');
+        assert.equal(report.status,200);
+        assert.ok(milliseconds<3000,path+' exceeded the benchmark target');
+      }
+    }
+    const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers});
+    assert.equal(loggedOut.status,303);
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
+    const expired=await fetch(running.origin+'/office/session?continue=1',{method:'POST',headers});
+    assert.equal(expired.status,401);
+  } finally { if (running.app.exitCode===null && running.app.signalCode===null) await stop(running.app); }
 });

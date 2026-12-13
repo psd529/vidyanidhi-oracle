@@ -4,10 +4,12 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { createLoginLimiter, loginClient } from './src/auth/login-limit.mjs';
+import { maximumPasswordBytes, minimumPasswordLength, validNewPassword } from './src/auth/password-policy.mjs';
 
 const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
-const sessions = new Map();
+const sessionState = new Map(); // Only in-process form state, never the source of authorization.
 const photoTransfers = new Map();
 const autoNidScript = "document.getElementById('auto-nid').submit();";
 const autoNidHash = createHash('sha256').update(autoNidScript).digest('base64');
@@ -48,16 +50,18 @@ const cookieFlags = '; Path=/; HttpOnly; Secure; SameSite=Strict';
 const loginError = 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।';
 const databaseUnavailable = 'এখন লগইন করা যাচ্ছে না। পরে আবার চেষ্টা করুন।';
 const singleSociety = '(SELECT min(id) FROM vidyanidhi.societies HAVING count(*) = 1)';
-let attemptWindow = 0;
-let attempts = 0;
+const loginLimiter = createLoginLimiter();
 let checksInProgress = 0;
+
+const reportQueryOptions = {timeout:10000};
 
 function query(sql, options = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile('/usr/bin/psql', [
-      '-X', '-w', '-A', '-t', '-q', '-h', '/var/run/postgresql',
-      '-U', 'vidyanidhi', '-d', 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
-    ], { timeout: 2000, ...options }, (error, stdout, stderr) => {
+      '-X', '-w', '-A', '-t', '-q', '-h', process.env.VIDYANIDHI_DB_HOST || '/var/run/postgresql',
+      '-U', process.env.VIDYANIDHI_DB_USER || 'vidyanidhi',
+      '-d', process.env.VIDYANIDHI_DB_NAME || 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
+    ], { timeout:5000, maxBuffer:10*1024*1024, ...options }, (error, stdout, stderr) => {
       if (error) {
         error.databaseCode = /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1];
         reject(error);
@@ -569,7 +573,7 @@ async function adminDashboardData(session,date) {
     "AND e.event_at>=("+day+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND e.event_at<(("+day+"+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),",
     "'closing_pending',(" + cashClosingPendingSql(day) + "),",
     "'closed',EXISTS(SELECT 1 FROM vidyanidhi.cash_closings c WHERE c.society_id=actor.society_id AND c.business_day>="+day+")) FROM actor;"
-  ].join(' ')) || 'null');
+  ].join(' '),reportQueryOptions) || 'null');
 }
 
 function adminMasterPage(date, data, accountId) {
@@ -893,8 +897,8 @@ function passwordPage(error = '') {
     (error ? '<p role="alert">' + error + '</p>' : '') +
     '<form method="post" action="/password/change">' +
     '<label for="current">অস্থায়ী পাসওয়ার্ড</label><input id="current" name="current" type="password" autocomplete="current-password" maxlength="256" required>' +
-    '<label for="new">নতুন পাসওয়ার্ড</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="8" maxlength="256" required aria-describedby="password-rule">' +
-    '<p id="password-rule">অন্তত ৮ অক্ষর দিন।</p>' +
+    '<label for="new">নতুন পাসওয়ার্ড</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="'+minimumPasswordLength+'" maxlength="256" required aria-describedby="password-rule">' +
+    '<p id="password-rule">অন্তত '+new Intl.NumberFormat('bn-BD').format(minimumPasswordLength)+' অক্ষর দিন।</p>' +
     '<label for="confirm">নতুন পাসওয়ার্ড আবার লিখুন</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" maxlength="256" required>' +
     '<button type="submit">পাসওয়ার্ড বদলান</button></form>');
 }
@@ -914,15 +918,14 @@ async function readForm(request, limit = 4096) {
 }
 
 async function changeTemporaryPassword(request, response) {
-  const token = sessionToken(request);
-  const session = sessions.get(token);
-  if (!session || session.expiresAt <= Date.now()) return redirect(response, '/login');
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
   if (!session.temporary) return redirect(response, '/office');
   const accountFilter = ' WHERE enabled AND password_change_required AND id = ' +
     session.accountId + ' AND society_id = ' + singleSociety;
   const currentHash = await query('SELECT password_hash FROM vidyanidhi.staff_accounts' + accountFilter + ';');
   if (!currentHash) {
-    sessions.delete(token);
+    await revokeOfficeSession(request);
     return redirect(response, '/login');
   }
   if (request.method === 'GET') return send(response, 200, passwordPage());
@@ -937,8 +940,8 @@ async function changeTemporaryPassword(request, response) {
     if (!fields) return send(response, 413, passwordPage('পাসওয়ার্ডটি অনেক বড়।'));
     const current = fields.get('current');
     const next = fields.get('new');
-    if (!current || Buffer.byteLength(current) > 256 || !next || [...next].length < 8 ||
-        Buffer.byteLength(next) > 256 || next !== fields.get('confirm') || next === current) {
+    if (!current || Buffer.byteLength(current) > maximumPasswordBytes || !validNewPassword(next) ||
+        next !== fields.get('confirm') || next === current) {
       return send(response, 400, passwordPage('নতুন, আলাদা পাসওয়ার্ড দিন এবং একইভাবে আবার লিখুন।'));
     }
     if (!(await verifyPassword(current, currentHash))) {
@@ -947,11 +950,12 @@ async function changeTemporaryPassword(request, response) {
 
     const nextHash = await hashPassword(next);
     // Both hashes are constrained to the scrypt format before interpolation.
-    const changed = await query("UPDATE vidyanidhi.staff_accounts SET password_hash = '" + nextHash +
-      "', password_change_required = false" + accountFilter + " AND password_hash = '" + currentHash + "' RETURNING id;");
+    const changed = await query("WITH changed AS (UPDATE vidyanidhi.staff_accounts SET password_hash = '" + nextHash +
+      "', password_change_required = false" + accountFilter + " AND password_hash = '" + currentHash + "' RETURNING society_id,id)," +
+      " revoked AS (DELETE FROM vidyanidhi.staff_sessions ss USING changed WHERE (ss.society_id,ss.staff_id)=(changed.society_id,changed.id)) SELECT id FROM changed;");
     if (!changed) return send(response, 409, passwordPage('অ্যাকাউন্টটি বদলেছে। আবার লগইন করুন।'));
-    for (const [activeToken, activeSession] of sessions) {
-      if (activeSession.accountId === session.accountId) sessions.delete(activeToken);
+    for (const [hash, state] of sessionState) {
+      if (state.accountId === session.accountId) sessionState.delete(hash);
     }
     response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
     return redirect(response, loginPath('',session.returnPath));
@@ -964,16 +968,13 @@ async function login(request, response, targetRole = '', next = '') {
   if (!isFormPost(request)) {
     return send(response, 403, loginPage(databaseUnavailable,targetRole,next));
   }
-  const now = Date.now();
-  if (now - attemptWindow >= 60000) {
-    attemptWindow = now;
-    attempts = 0;
-  }
-  if (attempts >= 30 || checksInProgress >= 2) {
-    response.setHeader('Retry-After', '60');
+  const source = loginClient(request);
+  const limited = seconds => {
+    response.setHeader('Retry-After', String(seconds));
     return send(response, 429, loginPage('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।',targetRole,next));
-  }
-  attempts++;
+  };
+  const sourceWait=loginLimiter.source(source);
+  if (sourceWait || checksInProgress >= 2) return limited(sourceWait || 2);
   checksInProgress++;
   try {
     const fields = await readForm(request);
@@ -981,7 +982,9 @@ async function login(request, response, targetRole = '', next = '') {
     const email = fields.get('email')?.trim().toLowerCase();
     const password = fields.get('password');
     if (!validEmail(email) ||
-        !password || Buffer.byteLength(password) > 256) return send(response, 400, loginPage(loginError,targetRole,next));
+        !password || Buffer.byteLength(password) > maximumPasswordBytes) return send(response, 400, loginPage(loginError,targetRole,next));
+    const accountWait=loginLimiter.account(source,email);
+    if (accountWait) return limited(accountWait);
 
     // The email has been restricted to SQL-literal-safe alphabets above.
     const [accountId, hash, changeRequired] = (await query(
@@ -989,14 +992,17 @@ async function login(request, response, targetRole = '', next = '') {
     )).split('|');
     if (!(await verifyPassword(password, hash))) return send(response, 401, loginPage(loginError,targetRole,next));
 
-    if (sessions.size >= 1000) return send(response, 503, loginPage(databaseUnavailable,targetRole,next));
-    const signedIn=await query('INSERT INTO vidyanidhi.staff_login_history(society_id,staff_id,source) SELECT society_id,id,'+
-      sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
-      ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' RETURNING id;');
-    if (!signedIn) return send(response,401,loginPage(loginError,targetRole,next));
     const token = randomBytes(32).toString('hex');
     const temporary = changeRequired === 't';
-    sessions.set(token, { accountId, temporary, returnPath:temporary?next:'', expiresAt: Date.now() + sessionAgeSeconds * 1000 });
+    const signedIn=await query('WITH eligible AS (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
+      ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' AND password_change_required='+temporary+' FOR SHARE),'+
+      ' cleanup AS (DELETE FROM vidyanidhi.staff_sessions WHERE expires_at<=now()),'+
+      ' saved AS (INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary,return_path) SELECT '+
+      sqlText(hashOfficeToken(token))+',society_id,id,now()+make_interval(secs=>'+sessionAgeSeconds+'),'+temporary+','+sqlText(temporary?next:'')+' FROM eligible RETURNING society_id,staff_id)'+
+      ' INSERT INTO vidyanidhi.staff_login_history(society_id,staff_id,source) SELECT society_id,staff_id,'+
+      sqlText(collectionDevice(request))+' FROM saved RETURNING id;');
+    if (!signedIn) return send(response,401,loginPage(loginError,targetRole,next));
+    loginLimiter.clearAccount(source,email);
     response.setHeader('Set-Cookie', cookieName + '=' + token + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
     return redirect(response, temporary ? '/password/change' : next || '/office');
   } finally {
@@ -1005,8 +1011,8 @@ async function login(request, response, targetRole = '', next = '') {
 }
 
 setInterval(() => {
-  for (const [token, session] of sessions) {
-    if (session.expiresAt <= Date.now()) sessions.delete(token);
+  for (const [hash, session] of sessionState) {
+    if (session.expiresAt <= Date.now()) sessionState.delete(hash);
   }
 }, 60000).unref();
 
@@ -1030,16 +1036,47 @@ function fieldError(id, message) {
 }
 
 function activeSession(request) {
-  const token = sessionToken(request);
-  const session = sessions.get(token);
-  if (session?.expiresAt > Date.now()) return session;
-  sessions.delete(token);
-  return null;
+  return request.officeSession?.expiresAt > Date.now() ? request.officeSession : null;
 }
 
-function renewOfficeSession(request, response, session) {
-  session.expiresAt = Date.now() + sessionAgeSeconds * 1000;
-  response.setHeader('Set-Cookie', cookieName + '=' + sessionToken(request) + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
+function hashOfficeToken(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+async function loadOfficeSession(request, response, renew) {
+  const token=sessionToken(request);
+  if (!token) return;
+  const hash=hashOfficeToken(token);
+  const eligible='ss.token_hash='+sqlText(hash)+' AND ss.expires_at>now() AND (a.society_id,a.id)=(ss.society_id,ss.staff_id)'+
+    ' AND a.enabled AND a.password_change_required=ss.temporary';
+  const fields="ss.staff_id::text,ss.temporary,round(extract(epoch from ss.expires_at)*1000)::bigint,ss.return_path";
+  // Temporary accounts still expire from the time of sign-in.
+  const refresh=renew?'CASE WHEN ss.temporary THEN ss.expires_at ELSE now()+make_interval(secs=>'+sessionAgeSeconds+') END':'';
+  const result=await query(renew?
+    'UPDATE vidyanidhi.staff_sessions ss SET expires_at='+refresh+' FROM vidyanidhi.staff_accounts a WHERE '+eligible+' RETURNING '+fields+';':
+    'SELECT '+fields+' FROM vidyanidhi.staff_sessions ss JOIN vidyanidhi.staff_accounts a ON '+eligible+';');
+  if (!result) {
+    sessionState.delete(hash);
+    delete request.officeSession;
+    return;
+  }
+  const [accountId,temporary,expires,...path] = result.split('|');
+  const session=sessionState.get(hash) || {};
+  Object.assign(session,{accountId,temporary:temporary==='t',expiresAt:Number(expires),returnPath:path.join('|')});
+  sessionState.set(hash,session);
+  request.officeSession=session;
+  if (renew && !session.temporary) {
+    response.setHeader('Set-Cookie',cookieName+'='+token+cookieFlags+'; Max-Age='+sessionAgeSeconds);
+  }
+}
+
+async function revokeOfficeSession(request) {
+  const token=sessionToken(request);
+  if (!token) return;
+  const hash=hashOfficeToken(token);
+  await query('DELETE FROM vidyanidhi.staff_sessions WHERE token_hash='+sqlText(hash)+';');
+  sessionState.delete(hash);
+  delete request.officeSession;
 }
 
 async function officeSessionStatus(request, response, url) {
@@ -1050,7 +1087,10 @@ async function officeSessionStatus(request, response, url) {
   if (request.headers['x-office-account'] !== session.accountId) return json(409,{error:'account'});
   const access = await officerAccess(session);
   if (!access || access.temporary || activeSession(request) !== session) return json(401,{error:'expired'});
-  if (url.searchParams.get('continue') === '1') renewOfficeSession(request,response,session);
+  if (url.searchParams.get('continue') === '1') {
+    await loadOfficeSession(request,response,true);
+    if (activeSession(request)!==session) return json(401,{error:'expired'});
+  }
   return json(200,{remaining:Math.max(0,session.expiresAt-Date.now())});
 }
 
@@ -3003,7 +3043,7 @@ async function dailyReport(request, response, url) {
     "  'closed', EXISTS(SELECT 1 FROM vidyanidhi.cash_closings cc JOIN actor ON actor.society_id=cc.society_id WHERE cc.business_day>="+daySql+"),",
     "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY by_officer.total::numeric DESC, by_officer.email), '[]'::json) FROM by_officer),",
     "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC,id DESC), '[]'::json) FROM recent)) FROM scope;",
-  ].join('\n')));
+  ].join('\n'),reportQueryOptions));
   return send(response, 200, dailyReportPage(date, report, access.role, '', pending, page));
 }
 function collectionDevice(request) {
@@ -4542,7 +4582,7 @@ async function cashbookReport(request, response, url) {
     "'counted', (SELECT round(counted_bdt,2)::text FROM vidyanidhi.cash_closings WHERE society_id=actor.society_id AND business_day=" + dateSql + '),',
     "'latest_closed', (SELECT max(business_day)::text FROM vidyanidhi.cash_closings WHERE society_id=actor.society_id))",
     'FROM actor CROSS JOIN cash_totals;',
-  ].join('\n'));
+  ].join('\n'),reportQueryOptions);
   if (!result) return send(response, 403, render('<p>ক্যাশবুকের অনুমতি যাচাই করা যায়নি।</p>'));
   return send(response, status, cashbookPage(date, JSON.parse(result), access.role, notice));
 }
@@ -5129,7 +5169,7 @@ async function auditLog(request, response, url) {
     download&&!auditDay?"AND e.event_at<((date_trunc('month',current_timestamp AT TIME ZONE 'Asia/Dhaka')+interval '1 month') AT TIME ZONE 'Asia/Dhaka')":'',
     before === null ? '' : 'AND e.id < ' + before,
     'ORDER BY e.id DESC'+(download?'':' LIMIT 51')+') r;',
-  ].join('\n')));
+  ].join('\n'),reportQueryOptions));
   if (download) {
     const quote=value=>{
       const raw=String(value ?? '');
@@ -5262,7 +5302,7 @@ async function annualAudit(request, response, url) {
     "'rows',coalesce(json_agg(json_build_object('label',label,'opening',round(opening,2)::text,",
     "'debit',round(debit,2)::text,'credit',round(credit,2)::text,'balance',round(balance,2)::text)",
     "ORDER BY label,account_code),'[]'::json)) FROM balances;",
-  ].join(' ')));
+  ].join(' '),reportQueryOptions));
   const amount = value => '৳' + escapeHtml(value.startsWith('-') ? value.slice(1) : value);
   const balance = value => amount(value) + (value === '0.00' ? '' : value.startsWith('-') ? ' ক্রেডিট' : ' ডেবিট');
   const rows = report.rows.map(row => '<tr><th scope="row">' + escapeHtml(row.label) +
@@ -5493,6 +5533,10 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (request.method === 'GET') return send(response,200,loginPage('',targetRole,next));
       if (request.method === 'POST') return await login(request,response,targetRole,next);
     }
+    const navigation = request.method === 'GET' && request.headers['sec-fetch-mode'] === 'navigate' &&
+      request.headers['sec-fetch-site'] !== 'cross-site';
+    const renew = navigation || (request.method === 'POST' && sameOrigin(request));
+    await loadOfficeSession(request,response,renew && !['/office/session','/password/change','/logout'].includes(url.pathname));
     if (request.url === '/password/change' && ['GET', 'POST'].includes(request.method)) {
       return await changeTemporaryPassword(request, response);
     }
@@ -5505,7 +5549,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
           if (transfer.session === session) photoTransfers.delete(key);
         }
       }
-      sessions.delete(sessionToken(request));
+      await revokeOfficeSession(request);
       response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
       return redirect(response, '/login'+(logout[1]?'?role='+logout[1]:''));
     }
@@ -5514,9 +5558,6 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     const session = activeSession(request);
     if (session && !session.temporary) {
       response.officeSession = session;
-      const navigation = request.method === 'GET' && request.headers['sec-fetch-mode'] === 'navigate' &&
-        request.headers['sec-fetch-site'] !== 'cross-site';
-      if (navigation || (request.method === 'POST' && sameOrigin(request))) renewOfficeSession(request,response,session);
     }
     if ([officerPermissionsPath,'/admin/officers'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
       return await adminOfficers(request,response,url);
