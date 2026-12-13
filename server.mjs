@@ -58,7 +58,7 @@ const reportQueryOptions = {timeout:10000};
 function query(sql, options = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile('/usr/bin/psql', [
-      '-X', '-w', '-A', '-t', '-q', '-h', '/var/run/postgresql',
+      '-X', '-w', '-A', '-t', '-q', '-h', process.env.VIDYANIDHI_DB_HOST || '/var/run/postgresql',
       '-U', process.env.VIDYANIDHI_DB_USER || 'vidyanidhi',
       '-d', process.env.VIDYANIDHI_DB_NAME || 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
     ], { timeout:5000, maxBuffer:10*1024*1024, ...options }, (error, stdout, stderr) => {
