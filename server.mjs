@@ -439,13 +439,14 @@ const officeSessionHash = createHash('sha256').update(officeSessionScript).diges
 function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
+  const motion = ['admin-dashboard','office','members','collection','loans','officers'].includes(active) && !adminSection;
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const adminLinks = role==='admin' && !dashboard
     ? adminNavigation(adminSection || active) : '';
   const links = adminLinks || directory?.nav || workspaceMenu(role, active);
   const pageClasses = [
     dashboard?'office-dashboard':'', directory?'directory-page':'', directory?.admin?'admin-master':'',
-    directory?.permissions?'permissions-page':'', adminLinks?'admin-navigation':'',
+    directory?.permissions?'permissions-page':'', adminLinks?'admin-navigation':'', motion?'motion-workspace':'',
   ].filter(Boolean).join(' ');
   return `<!doctype html>
 <html lang="bn">
@@ -456,6 +457,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   <title>${title} | বিদ্যানিধি</title>
   ${favicon}
   <link rel="stylesheet" href="${workspaceStyleUrl}">
+  ${motion ? '<style>@media screen and (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}</style>' : ''}
   ${printable ? '<style>'+watermarkStyle+'</style>' : ''}
 </head>
 <body${pageClasses?' class="'+pageClasses+'"':''}>
@@ -2120,7 +2122,7 @@ async function memberProfile(request,response,url) {
     '<form action="/members/status?id='+id+'" method="post"><label for="membership-status">সদস্যের অবস্থা</label>'+
     '<select id="membership-status" name="status">'+Object.entries(memberStatuses).map(([value,label])=>
       '<option value="'+value+'"'+(value===member.status?' selected':'')+'>'+label+'</option>').join('')+
-    '</select><button>অবস্থা সংরক্ষণ করুন</button></form></details>':'';
+    '</select><button class="decision-submit">অবস্থা সংরক্ষণ করুন</button></form></details>':'';
   const basicForm=canEdit?'<details class="profile-panel"><summary>নাম ও সদস্য নম্বর বদলান</summary><form method="post" action="/members/basic?id='+id+'">'+
     '<label>পূর্ণ নাম<input name="name" maxlength="100" required value="'+escapeHtml(member.full_name)+'"></label>'+
     '<label>সদস্য নম্বর<input name="number" maxlength="32" required value="'+escapeHtml(member.member_number)+'"></label><button>পরিবর্তন সংরক্ষণ করুন</button></form></details>':'';
@@ -2885,7 +2887,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
   const activityLog = '<section class="admin-card"><h2>সিস্টেম অ্যাক্টিভিটি ও সিঙ্ক লগ <small>(সর্বশেষ রসিদ)</small></h2>' +
     (receipts ? '<ul class="items">' + receipts + '</ul>' : '<p>এই দিনে কোনো লেনদেন লগ নেই।</p>') + '</section>';
 
-  return renderWorkspace('দৈনিক আদায় ও অডিট মনিটরিং (Daily Collection Audit)', 'reports', role,
+  return renderWorkspace('দৈনিক আদায় ও অডিট', 'reports', role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
     '<p class="desk-date">অফিসারদের মোবাইল ও ডেস্কটপ আদায় নিরীক্ষা, যাচাইকরণ এবং অডিট ক্লোজিং · তারিখ: <time datetime="' + escapeHtml(date) + '">' + escapeHtml(date) + '</time></p>' +
     kpis + auditTable + activityLog,{adminSection:'reports'});
@@ -4583,7 +4585,7 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
   const operator = '<a class="desk-identity" href="/admin/officer?id='+accountId+'">'+(stats.has_photo?'<img src="/admin/officer/photo?id='+accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(stats.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>';
   const picker = '/loans/new';
-  return renderWorkspace('ঋণ আবেদন ও অনুমোদন — মাল্টিপল ঋণ চক্র (Loan Cycle Approval)','loans',role,
+  return renderWorkspace('ঋণ আবেদন, অনুমোদন ও চক্র','loans',role,
     '<p class="desk-date">ক্রেডিট অফিসার বা ম্যানেজার আবেদন · ম্যানেজার অনুমোদন · চক্রভিত্তিক ঋণ ট্র্যাকিং</p>'+
     '<div class="approval-cards"><div class="member-directory-stats">'+cards+'</div></div>'+
     '<section class="directory-frame"><div class="directory-filters approval-tools">'+officers+cycles+pending+
@@ -4982,7 +4984,7 @@ async function loanRoutes(request, response, url) {
       '<option value="rejected"'+(requestedDecision==='rejected'?' selected':'')+'>নাকচ</option></select>' +
       '<label for="decision-note">মন্তব্য (নাকচ করলে কারণ লিখুন)</label>' +
       '<textarea name="note" id="decision-note" rows="3" maxlength="300"></textarea>' +
-      '<button type="submit">সিদ্ধান্ত সংরক্ষণ করুন</button></form>') +
+      '<button type="submit" class="decision-submit">সিদ্ধান্ত সংরক্ষণ করুন</button></form>') +
     disbursement + payments + '<h2>কিস্তির প্রাক্‌হিসাব</h2><form action="/loans/review" method="get">' +
     '<input type="hidden" name="id" value="' + id + '"><input type="hidden" name="view" value="preview">' +
     '<label for="planned-day">প্রস্তাবিত বিতরণের তারিখ</label><input id="planned-day" name="disbursement" type="date" required max="9998-12-31">' +
@@ -5272,7 +5274,7 @@ function fdrReceiptPage(record) {
   const signatures=['আদায়কারী কর্মকর্তা','হিসাব কর্মকর্তা','ম্যানেজার','সভাপতি','সাধারণ সম্পাদক'];
   return '<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
     '<title>এফডিআর মূল জমার রসিদ | বিদ্যানিধি</title>'+favicon+'<style>'+
-    '*,*::before,*::after{box-sizing:border-box}body{margin:0;background:#edf2ef;color:#18382f;font:15px/1.45 "Noto Sans Bengali","Nirmala UI",sans-serif}.tools{max-width:850px;margin:18px auto;display:flex;justify-content:space-between;padding:0 12px}.tools a,.tools button{font:inherit;background:#0c6048;color:#fff;padding:8px 14px;border:0;border-radius:8px;text-decoration:none;cursor:pointer}.sheet{position:relative;isolation:isolate;width:min(850px,calc(100% - 24px));margin:0 auto 24px;padding:20px;border:2px solid #276553;border-radius:14px;background:#fff;overflow:hidden}.seal-mark{position:absolute;z-index:-1;width:32%;max-width:230px;left:50%;top:50%;transform:translate(-50%,-50%);opacity:.10;object-fit:contain}.head{display:flex;align-items:center;gap:12px;border-bottom:2px solid #286753;padding-bottom:9px}.head img{width:54px;height:54px;object-fit:contain;border-radius:50%}.head h1{font-size:clamp(17px,3vw,23px);margin:0}.head p{margin:2px 0}.serial{margin-left:auto;text-align:right;white-space:nowrap;font-size:13px}.pay{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:14px 0 10px}.pay h2{margin:0;font-size:22px}.amount{background:#e9f5ef;border:1px solid #a8cbbb;padding:8px 12px;border-radius:8px;font-size:24px;white-space:nowrap}.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}.facts div{border-top:1px solid #a8c1b6;padding-top:5px;overflow-wrap:anywhere}.facts dt{font-size:12px}.facts dd{margin:1px 0 0;font-weight:700}.sign{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:48px;text-align:center;font-size:12px}.sign div{border-top:1px solid #315b4e;padding-top:5px}.sample{font-size:12px;margin:10px 0 0}@media screen and (max-width:550px){.head,.pay{flex-wrap:wrap}.serial{width:100%;text-align:left}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.sign{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:36px}}@page{size:A4 portrait;margin:12mm}@media print{body{background:white;font-size:11pt}.tools{display:none}.sheet{width:100%;margin:0;padding:5mm;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}.sign{margin-top:14mm}.head h1{font-size:15pt}}'+
+    '*,*::before,*::after{box-sizing:border-box}body{margin:0;background:#edf2ef;color:#18382f;font:15px/1.45 var(--brand-font)}.tools{max-width:850px;margin:18px auto;display:flex;justify-content:space-between;padding:0 12px}.tools a,.tools button{font:inherit;background:#0c6048;color:#fff;padding:8px 14px;border:0;border-radius:8px;text-decoration:none;cursor:pointer}.sheet{position:relative;isolation:isolate;width:min(850px,calc(100% - 24px));margin:0 auto 24px;padding:20px;border:2px solid #276553;border-radius:14px;background:#fff;overflow:hidden}.seal-mark{position:absolute;z-index:-1;width:32%;max-width:230px;left:50%;top:50%;transform:translate(-50%,-50%);opacity:.10;object-fit:contain}.head{display:flex;align-items:center;gap:12px;border-bottom:2px solid #286753;padding-bottom:9px}.head img{width:54px;height:54px;object-fit:contain;border-radius:50%}.head h1{font-size:clamp(17px,3vw,23px);margin:0}.head p{margin:2px 0}.serial{margin-left:auto;text-align:right;white-space:nowrap;font-size:13px}.pay{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:14px 0 10px}.pay h2{margin:0;font-size:22px}.amount{background:#e9f5ef;border:1px solid #a8cbbb;padding:8px 12px;border-radius:8px;font-size:24px;white-space:nowrap}.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}.facts div{border-top:1px solid #a8c1b6;padding-top:5px;overflow-wrap:anywhere}.facts dt{font-size:12px}.facts dd{margin:1px 0 0;font-weight:700}.sign{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:48px;text-align:center;font-size:12px}.sign div{border-top:1px solid #315b4e;padding-top:5px}.sample{font-size:12px;margin:10px 0 0}@media screen and (max-width:550px){.head,.pay{flex-wrap:wrap}.serial{width:100%;text-align:left}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.sign{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:36px}}@page{size:A4 portrait;margin:12mm}@media print{body{background:white;font-size:11pt}.tools{display:none}.sheet{width:100%;margin:0;padding:5mm;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}.sign{margin-top:14mm}.head h1{font-size:15pt}}'+
     ' .sheet{max-width:190mm;border-radius:3px;background-color:#fbfdfb;background-image:repeating-linear-gradient(155deg,transparent 0 9px,#43896b09 9px 10px,transparent 10px 15px)}.date-boxes{display:inline-flex;margin-left:5px;vertical-align:middle}.date-boxes b{border:1px solid #527c6c;min-width:16px;padding:2px;text-align:center;font-size:12px}.date-boxes b+b{border-left:0}.pay{align-items:end;border-bottom:1px solid #77998c;padding-bottom:4px}.pay h2{font-size:19px}.amount{border:2px solid #276553;border-radius:2px;background:#fff}.serial{line-height:1.8}.sign{margin-top:38px}.amount-words{border-bottom:1px solid #77998c;padding:0 0 6px;margin:0 0 9px}.receipt-caption{font-weight:700;letter-spacing:.02em}@media print{.sheet{max-width:186mm}}</style><div class="tools"><a href="/reports/term-deposits?kind=fdr">এফডিআর তালিকায় ফিরুন</a><button id="print-page" type="button">প্রিন্ট / PDF</button></div>'+
     '<main class="sheet"><img class="seal-mark" src="'+logoPath+'" alt="" aria-hidden="true"><header class="head"><img src="'+logoPath+'" alt="সমিতির লোগো">'+
     '<div><h1>'+escapeHtml(societyName.replace(/লিমিটেড$/, 'লিঃ'))+'</h1><p class="receipt-caption">এফডিআর মূল জমার রসিদ</p></div><div class="serial">রসিদ নং '+escapeHtml(record.id)+'<br>তারিখ <span class="date-boxes" aria-label="'+showDay(record.entry_day)+'">'+dateBoxes+'</span>'+'</div></header>'+

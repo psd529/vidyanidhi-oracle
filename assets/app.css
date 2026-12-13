@@ -29,12 +29,23 @@ button[aria-disabled=true],input[aria-disabled=true] { opacity:.65; cursor:wait;
   .table-scroll:has(table > tbody > tr:nth-child(16)) thead th { position:sticky; top:0; z-index:1; }
 }
 @media screen and (prefers-reduced-motion:no-preference) {
-  .mobile-more[open] .mobile-menu-panel,.collection-success { animation:sheet-in .2s cubic-bezier(.22,1,.36,1) both; }
+  .motion-workspace .mobile-more[open] .mobile-menu-panel,.collection-success { animation:sheet-in .2s cubic-bezier(.22,1,.36,1) both; }
+  .motion-workspace .surface button,.motion-workspace .mobile-tab { transition:transform .12s ease-out,background-color .12s ease-out; }
+  .motion-workspace .surface button:active,.motion-workspace .mobile-tab:active { transform:scale(.97); }
+  .motion-workspace .admin-kpis .admin-card { animation:sheet-in .2s ease-out both; }
+  .motion-workspace .admin-kpis .admin-card:nth-child(2) { animation-delay:.02s; }
+  .motion-workspace .admin-kpis .admin-card:nth-child(3) { animation-delay:.04s; }
+  .motion-workspace .admin-kpis .admin-card:nth-child(4) { animation-delay:.06s; }
+  ::view-transition-old(root),::view-transition-new(root) { animation-duration:.16s; }
   @keyframes sheet-in { from { opacity:0; transform:translateY(.45rem); } to { opacity:1; transform:none; } }
 }
 .profile-panel.is-danger { border-color:#ebc0c6; background:#fff8f8; }
-.surface .button-danger { background:#a82134; color:#fff; }
-.surface .button-danger:hover { background:#831a29; }
+.surface .button-danger,.surface form:has(:is(#membership-status option[value="closed"],#membership-status option[value="suspended"],#decision option[value="rejected"]):checked) .decision-submit {
+  background:#a82134; color:#fff;
+}
+.surface .button-danger:hover,.surface form:has(:is(#membership-status option[value="closed"],#membership-status option[value="suspended"],#decision option[value="rejected"]):checked) .decision-submit:hover {
+  background:#831a29;
+}
 .surface .button-secondary { border:1px solid #90ab9e; background:#fff; color:#265844; }
 .surface .button-secondary:hover { background:#edf6f1; }
 .topbar {
