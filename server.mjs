@@ -9,7 +9,7 @@ import { maximumPasswordBytes, minimumPasswordLength, validNewPassword } from '.
 
 const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
-const sessions = new Map();
+const sessionState = new Map(); // Only in-process form state, never the source of authorization.
 const photoTransfers = new Map();
 const autoNidScript = "document.getElementById('auto-nid').submit();";
 const autoNidHash = createHash('sha256').update(autoNidScript).digest('base64');
@@ -59,7 +59,8 @@ function query(sql, options = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile('/usr/bin/psql', [
       '-X', '-w', '-A', '-t', '-q', '-h', '/var/run/postgresql',
-      '-U', 'vidyanidhi', '-d', 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
+      '-U', process.env.VIDYANIDHI_DB_USER || 'vidyanidhi',
+      '-d', process.env.VIDYANIDHI_DB_NAME || 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
     ], { timeout:5000, maxBuffer:10*1024*1024, ...options }, (error, stdout, stderr) => {
       if (error) {
         error.databaseCode = /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1];
@@ -917,15 +918,14 @@ async function readForm(request, limit = 4096) {
 }
 
 async function changeTemporaryPassword(request, response) {
-  const token = sessionToken(request);
-  const session = sessions.get(token);
-  if (!session || session.expiresAt <= Date.now()) return redirect(response, '/login');
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
   if (!session.temporary) return redirect(response, '/office');
   const accountFilter = ' WHERE enabled AND password_change_required AND id = ' +
     session.accountId + ' AND society_id = ' + singleSociety;
   const currentHash = await query('SELECT password_hash FROM vidyanidhi.staff_accounts' + accountFilter + ';');
   if (!currentHash) {
-    sessions.delete(token);
+    await revokeOfficeSession(request);
     return redirect(response, '/login');
   }
   if (request.method === 'GET') return send(response, 200, passwordPage());
@@ -950,11 +950,12 @@ async function changeTemporaryPassword(request, response) {
 
     const nextHash = await hashPassword(next);
     // Both hashes are constrained to the scrypt format before interpolation.
-    const changed = await query("UPDATE vidyanidhi.staff_accounts SET password_hash = '" + nextHash +
-      "', password_change_required = false" + accountFilter + " AND password_hash = '" + currentHash + "' RETURNING id;");
+    const changed = await query("WITH changed AS (UPDATE vidyanidhi.staff_accounts SET password_hash = '" + nextHash +
+      "', password_change_required = false" + accountFilter + " AND password_hash = '" + currentHash + "' RETURNING society_id,id)," +
+      " revoked AS (DELETE FROM vidyanidhi.staff_sessions ss USING changed WHERE (ss.society_id,ss.staff_id)=(changed.society_id,changed.id)) SELECT id FROM changed;");
     if (!changed) return send(response, 409, passwordPage('অ্যাকাউন্টটি বদলেছে। আবার লগইন করুন।'));
-    for (const [activeToken, activeSession] of sessions) {
-      if (activeSession.accountId === session.accountId) sessions.delete(activeToken);
+    for (const [hash, state] of sessionState) {
+      if (state.accountId === session.accountId) sessionState.delete(hash);
     }
     response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
     return redirect(response, loginPath('',session.returnPath));
@@ -991,15 +992,17 @@ async function login(request, response, targetRole = '', next = '') {
     )).split('|');
     if (!(await verifyPassword(password, hash))) return send(response, 401, loginPage(loginError,targetRole,next));
 
-    if (sessions.size >= 1000) return send(response, 503, loginPage(databaseUnavailable,targetRole,next));
-    const signedIn=await query('INSERT INTO vidyanidhi.staff_login_history(society_id,staff_id,source) SELECT society_id,id,'+
-      sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
-      ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' RETURNING id;');
-    if (!signedIn) return send(response,401,loginPage(loginError,targetRole,next));
-    loginLimiter.clearAccount(source,email);
     const token = randomBytes(32).toString('hex');
     const temporary = changeRequired === 't';
-    sessions.set(token, { accountId, temporary, returnPath:temporary?next:'', expiresAt: Date.now() + sessionAgeSeconds * 1000 });
+    const signedIn=await query('WITH eligible AS (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
+      ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' AND password_change_required='+temporary+' FOR SHARE),'+
+      ' cleanup AS (DELETE FROM vidyanidhi.staff_sessions WHERE expires_at<=now()),'+
+      ' saved AS (INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary,return_path) SELECT '+
+      sqlText(hashOfficeToken(token))+',society_id,id,now()+make_interval(secs=>'+sessionAgeSeconds+'),'+temporary+','+sqlText(temporary?next:'')+' FROM eligible RETURNING society_id,staff_id)'+
+      ' INSERT INTO vidyanidhi.staff_login_history(society_id,staff_id,source) SELECT society_id,staff_id,'+
+      sqlText(collectionDevice(request))+' FROM saved RETURNING id;');
+    if (!signedIn) return send(response,401,loginPage(loginError,targetRole,next));
+    loginLimiter.clearAccount(source,email);
     response.setHeader('Set-Cookie', cookieName + '=' + token + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
     return redirect(response, temporary ? '/password/change' : next || '/office');
   } finally {
@@ -1008,8 +1011,8 @@ async function login(request, response, targetRole = '', next = '') {
 }
 
 setInterval(() => {
-  for (const [token, session] of sessions) {
-    if (session.expiresAt <= Date.now()) sessions.delete(token);
+  for (const [hash, session] of sessionState) {
+    if (session.expiresAt <= Date.now()) sessionState.delete(hash);
   }
 }, 60000).unref();
 
@@ -1033,16 +1036,47 @@ function fieldError(id, message) {
 }
 
 function activeSession(request) {
-  const token = sessionToken(request);
-  const session = sessions.get(token);
-  if (session?.expiresAt > Date.now()) return session;
-  sessions.delete(token);
-  return null;
+  return request.officeSession?.expiresAt > Date.now() ? request.officeSession : null;
 }
 
-function renewOfficeSession(request, response, session) {
-  session.expiresAt = Date.now() + sessionAgeSeconds * 1000;
-  response.setHeader('Set-Cookie', cookieName + '=' + sessionToken(request) + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
+function hashOfficeToken(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+async function loadOfficeSession(request, response, renew) {
+  const token=sessionToken(request);
+  if (!token) return;
+  const hash=hashOfficeToken(token);
+  const eligible='ss.token_hash='+sqlText(hash)+' AND ss.expires_at>now() AND (a.society_id,a.id)=(ss.society_id,ss.staff_id)'+
+    ' AND a.enabled AND a.password_change_required=ss.temporary';
+  const fields="ss.staff_id::text,ss.temporary,round(extract(epoch from ss.expires_at)*1000)::bigint,ss.return_path";
+  // Temporary accounts still expire from the time of sign-in.
+  const refresh=renew?'CASE WHEN ss.temporary THEN ss.expires_at ELSE now()+make_interval(secs=>'+sessionAgeSeconds+') END':'';
+  const result=await query(renew?
+    'UPDATE vidyanidhi.staff_sessions ss SET expires_at='+refresh+' FROM vidyanidhi.staff_accounts a WHERE '+eligible+' RETURNING '+fields+';':
+    'SELECT '+fields+' FROM vidyanidhi.staff_sessions ss JOIN vidyanidhi.staff_accounts a ON '+eligible+';');
+  if (!result) {
+    sessionState.delete(hash);
+    delete request.officeSession;
+    return;
+  }
+  const [accountId,temporary,expires,...path] = result.split('|');
+  const session=sessionState.get(hash) || {};
+  Object.assign(session,{accountId,temporary:temporary==='t',expiresAt:Number(expires),returnPath:path.join('|')});
+  sessionState.set(hash,session);
+  request.officeSession=session;
+  if (renew && !session.temporary) {
+    response.setHeader('Set-Cookie',cookieName+'='+token+cookieFlags+'; Max-Age='+sessionAgeSeconds);
+  }
+}
+
+async function revokeOfficeSession(request) {
+  const token=sessionToken(request);
+  if (!token) return;
+  const hash=hashOfficeToken(token);
+  await query('DELETE FROM vidyanidhi.staff_sessions WHERE token_hash='+sqlText(hash)+';');
+  sessionState.delete(hash);
+  delete request.officeSession;
 }
 
 async function officeSessionStatus(request, response, url) {
@@ -1053,7 +1087,10 @@ async function officeSessionStatus(request, response, url) {
   if (request.headers['x-office-account'] !== session.accountId) return json(409,{error:'account'});
   const access = await officerAccess(session);
   if (!access || access.temporary || activeSession(request) !== session) return json(401,{error:'expired'});
-  if (url.searchParams.get('continue') === '1') renewOfficeSession(request,response,session);
+  if (url.searchParams.get('continue') === '1') {
+    await loadOfficeSession(request,response,true);
+    if (activeSession(request)!==session) return json(401,{error:'expired'});
+  }
   return json(200,{remaining:Math.max(0,session.expiresAt-Date.now())});
 }
 
@@ -5496,6 +5533,10 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (request.method === 'GET') return send(response,200,loginPage('',targetRole,next));
       if (request.method === 'POST') return await login(request,response,targetRole,next);
     }
+    const navigation = request.method === 'GET' && request.headers['sec-fetch-mode'] === 'navigate' &&
+      request.headers['sec-fetch-site'] !== 'cross-site';
+    const renew = navigation || (request.method === 'POST' && sameOrigin(request));
+    await loadOfficeSession(request,response,renew && !['/office/session','/password/change','/logout'].includes(url.pathname));
     if (request.url === '/password/change' && ['GET', 'POST'].includes(request.method)) {
       return await changeTemporaryPassword(request, response);
     }
@@ -5508,7 +5549,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
           if (transfer.session === session) photoTransfers.delete(key);
         }
       }
-      sessions.delete(sessionToken(request));
+      await revokeOfficeSession(request);
       response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
       return redirect(response, '/login'+(logout[1]?'?role='+logout[1]:''));
     }
@@ -5517,9 +5558,6 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     const session = activeSession(request);
     if (session && !session.temporary) {
       response.officeSession = session;
-      const navigation = request.method === 'GET' && request.headers['sec-fetch-mode'] === 'navigate' &&
-        request.headers['sec-fetch-site'] !== 'cross-site';
-      if (navigation || (request.method === 'POST' && sameOrigin(request))) renewOfficeSession(request,response,session);
     }
     if ([officerPermissionsPath,'/admin/officers'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
       return await adminOfficers(request,response,url);
