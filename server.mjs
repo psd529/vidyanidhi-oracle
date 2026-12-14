@@ -883,8 +883,8 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     [kpiIcon('♧',''),'সক্রিয় সদস্য',money.format(Number(summary.active_members)),'/members','আমার বরাদ্দ'],
     [kpiIcon('✓','green'),'আদায় হয়েছে',money.format(Number(summary.collected_members)),'/reports/daily','আজকের সদস্য'],
   ] : [
-    [kpiIcon('৳','green'),'হাতে নগদের স্থিতি',taka(summary.cash),'/reports/cashbook','Cash in Hand'],
-    [kpiIcon('▤',''),'ব্যাংক হিসাবের স্থিতি',taka(summary.bank),'/reports/cashbook','Bank Balance'],
+    [kpiIcon('৳','green'),'হাতে নগদের স্থিতি',taka(summary.cash),'/reports/cashbook',''],
+    [kpiIcon('▤',''),'ব্যাংক হিসাবের স্থিতি',taka(summary.bank),'/reports/cashbook',''],
   ];
   metrics.push([kpiIcon('↗','green'),'আজকের মোট আদায়',taka(summary.total),'/reports/daily',money.format(Number(summary.collected_members))+' জন সদস্যের আদায়']);
   const officers = summary.officers.map(row => '<li><span>'+escapeHtml(row.name)+'<small>'+officeRoles[row.role]+'</small></span><span><strong>'+taka(row.total)+'</strong><small>'+money.format(Number(row.members))+' জন</small></span></li>').join('');
@@ -2913,7 +2913,7 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
     '</ul>' : emptyState('▤','এখনো কোনো আদায় দেখা যাচ্ছে না।');
   return renderWorkspace('সদস্যের টাকা আদায়', 'collection', role,
     '<header class="collection-member-heading"><div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর · ' + escapeHtml(member.member_number) + '</p></div>' +
-    (Number(member.installment_due)>0?'<span class="collection-due">পরের কিস্তির বাকি · ৳' + escapeHtml(member.installment_due) + '</span>':'<span class="collection-due">বর্তমানে কিস্তির বকেয়া নেই</span>')+'</header>'+
+    (Number(member.installment_due)>0?'<span class="collection-due">পরের কিস্তির বাকি · ৳' + escapeHtml(banglaDigits(member.installment_due)) + '</span>':'<span class="collection-due">বর্তমানে কিস্তির বকেয়া নেই</span>')+'</header>'+
     (saved ? collectionSuccess(saved.id,saved.amount,message,'/collection?focus=search#collection-member-search') :
       message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
     '<form action="/members/collection?id=' + escapeHtml(member.id) + '" method="post">' +
@@ -3216,12 +3216,12 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     return '/collection?'+escapeHtml(params);
   };
   const profile = '/admin/officer?id='+accountId;
-  const item = (icon,label,en,path) => '<a href="'+path+'"'+(path==='/collection'?' aria-current="page"':'')+
-    '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span><span class="nav-caption">'+label+'<small>'+en+'</small></span></a>';
-  const nav = item('▦','ড্যাশবোর্ড','Dashboard','/office')+item('♧','সদস্য তালিকা','Member List','/members')+
-    item('৳','ঋণ ব্যবস্থাপনা','Loan Management','/loans')+item('▣','সঞ্চয় হিসাব','Savings','/members?view=savings')+
-    item('▤','দৈনিক আদায়','Collection','/collection')+item('◫','রিপোর্ট ও হিসাব','Reports','/reports/daily')+
-    item('⚙','সেটিংস','Settings',role==='admin'?'/admin/officers':profile);
+  const item = (icon,label,path) => '<a href="'+path+'"'+(path==='/collection'?' aria-current="page"':'')+
+    '><span class="desk-nav-icon" aria-hidden="true">'+icon+'</span><span class="nav-caption">'+label+'</span></a>';
+  const nav = item('▦','ড্যাশবোর্ড','/office')+item('♧','সদস্য তালিকা','/members')+
+    item('৳','ঋণ ব্যবস্থাপনা','/loans')+item('▣','সঞ্চয় হিসাব','/members?view=savings')+
+    item('▤','দৈনিক আদায়','/collection')+item('◫','রিপোর্ট ও হিসাব','/reports/daily')+
+    item('⚙','সেটিংস',role==='admin'?'/admin/officers':profile);
   const operator = '<details class="desk-header-pop"><summary aria-label="দৈনিক আদায়ের বিজ্ঞপ্তি">🔔</summary><div><a href="/reports/daily?pending=1">হিসাবভুক্তির অপেক্ষায় রসিদ</a></div></details>'+
     '<a class="desk-identity" href="'+profile+'">'+(report.has_photo?'<img src="/admin/officer/photo?id='+accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(report.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+

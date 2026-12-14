@@ -937,5 +937,17 @@ thead, tfoot { background: #f0f3fa; }
   body .workspace-topbar .desk-identity small { color:var(--muted); }
   .workspace-topbar .directory-top-search { flex:1 1 12rem; max-width:24rem; margin:0; }
   .workspace-topbar .session { margin-inline-start:auto; }
-  .workspace-topbar .session button { color:var(--ink); }
+  .workspace-topbar .session button,
+  body.directory-page.permissions-page .workspace-topbar .session .desk-identity,
+  body.directory-page.permissions-page .workspace-topbar .session button { color:var(--ink); }
+  body.directory-page.permissions-page .workspace-topbar .desk-identity small { color:var(--muted); }
+}
+
+@media screen and (max-width:600px) {
+  .workspace-topbar .session { gap:.5rem; font-size:.8rem; }
+  .workspace-topbar .session > span,
+  .workspace-topbar .session button { white-space:nowrap; padding-inline:.45rem; }
+}
+@media print {
+  .workspace-topbar { display:none !important; }
 }
