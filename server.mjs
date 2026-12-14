@@ -11,6 +11,11 @@ const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const sessionState = new Map(); // Only in-process form state, never the source of authorization.
 const photoTransfers = new Map();
+function inlineFunctionScript(fn) {
+  // HTML normalizes line endings before evaluating inline scripts and checking CSP hashes.
+  return '('+fn.toString().replace(/\r\n?/g,'\n')+')();';
+}
+
 const autoNidScript = "document.getElementById('auto-nid').submit();";
 const autoNidHash = createHash('sha256').update(autoNidScript).digest('base64');
 const phonePhotoScript = "const form=document.getElementById('phone-photo');\nform.elements.photo.addEventListener('change',()=>{if(form.elements.photo.files.length)form.requestSubmit();});\nform.addEventListener('submit',async event=>{\n  const input=form.elements.photo,file=input.files[0];\n  const maxBytes=Number(form.dataset.maxBytes);\n  if(!file || file.size<=maxBytes)return;\n  event.preventDefault();\n  if(file.size>20000000){document.getElementById('phone-error').textContent='ছবি ২০ মেগাবাইটের মধ্যে রাখুন।';return;}\n  const button=form.querySelector('button');\n  button.disabled=true;\n  let bitmap;\n  try{\n    bitmap=await createImageBitmap(file);\n    const ratio=Math.min(1,(maxBytes>500000?2000:900)/Math.max(bitmap.width,bitmap.height));\n    const canvas=document.createElement('canvas');\n    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));\n    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));\n    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);\n    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.75));\n    if(!blob || blob.size>maxBytes)throw Error('Image too large');\n    const files=new DataTransfer();\n    files.items.add(new File([blob],'portrait.jpg',{type:'image/jpeg'}));\n    input.files=files.files;\n    form.submit();\n  }catch{\n    document.getElementById('phone-error').textContent='ছবির আকার কমানো যায়নি। ছোট ছবি বেছে আবার চেষ্টা করুন।';\n  }finally{bitmap?.close();button.disabled=false;}\n});";
@@ -42,7 +47,7 @@ function pollPhotoTransfer() {
   }
   setTimeout(check,2000);
 }
-const qrPollScript='('+pollPhotoTransfer.toString()+')();';
+const qrPollScript=inlineFunctionScript(pollPhotoTransfer);
 const qrPollHash = createHash('sha256').update(qrPollScript).digest('base64');
 const sessionAgeSeconds = 1800;
 const cookieName = '__Host-vidyanidhi';
@@ -299,7 +304,7 @@ function enhanceMobileNavigation() {
   matchMedia('(max-width:720px)').addEventListener('change',close);
 }
 
-const mobileNavigationScript='('+enhanceMobileNavigation.toString()+')();';
+const mobileNavigationScript=inlineFunctionScript(enhanceMobileNavigation);
 const mobileNavigationHash=createHash('sha256').update(mobileNavigationScript).digest('base64');
 
 const officeSessionMeta = '<meta name="office-session" content="">';
@@ -443,7 +448,7 @@ function protectOfficeForms() {
   tick();
 }
 
-const officeSessionScript = '(' + protectOfficeForms.toString() + ')();';
+const officeSessionScript = inlineFunctionScript(protectOfficeForms);
 const officeSessionHash = createHash('sha256').update(officeSessionScript).digest('base64');
 
 function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = ''} = {}) {
@@ -537,7 +542,8 @@ async function adminDashboardData(session,date) {
     'WITH actor AS (SELECT id,society_id,display_name,photo_bytes IS NOT NULL AS has_photo FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
       " AND enabled AND NOT password_change_required AND role='admin' AND society_id="+singleSociety+'),',
     'staff AS (SELECT s.id,s.role,s.display_name,s.enabled,s.photo_bytes IS NOT NULL AS has_photo FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id)),',
-    'member_totals AS (SELECT count(*) AS total,count(*) FILTER(WHERE m.status=\'active\') AS active FROM actor JOIN vidyanidhi.members m USING(society_id)),',
+    "member_totals AS (SELECT count(*) AS total,count(*) FILTER(WHERE m.status='active') AS active,",
+    "count(*) FILTER(WHERE m.status='active' AND "+memberIncompleteSql+") AS incomplete FROM actor JOIN vidyanidhi.members m USING(society_id)),",
     'assignments AS (SELECT ma.officer_id,count(*) AS members FROM actor JOIN vidyanidhi.member_assignments ma USING(society_id) JOIN vidyanidhi.members m ON (m.society_id,m.id)=(ma.society_id,ma.member_id)',
     "WHERE ma.released_at IS NULL AND m.status='active' GROUP BY ma.officer_id),",
     'week_receipts AS (SELECT ma.officer_id,ma.member_id,c.society_id,c.id,c.amount_bdt,c.entry_source,(c.recorded_at AT TIME ZONE \'Asia/Dhaka\')::date AS receipt_day',
@@ -560,6 +566,9 @@ async function adminDashboardData(session,date) {
     "SELECT json_build_object('display_name',actor.display_name,'has_photo',actor.has_photo,",
     "'staff',(SELECT count(*) FROM staff WHERE enabled),'managers',(SELECT count(*) FROM staff WHERE enabled AND role='manager'),'credit_officers',(SELECT count(*) FROM staff WHERE enabled AND role='credit_officer'),",
     "'members',(SELECT total FROM member_totals),'active_members',(SELECT active FROM member_totals),",
+    "'setup',json_build_object('unnamed',(SELECT count(*) FROM staff WHERE enabled AND role IN ('manager','credit_officer') AND btrim(coalesce(display_name,''))=''),",
+    "'unassigned',(SELECT active FROM member_totals)-(SELECT coalesce(sum(members),0) FROM assignments),'incomplete',(SELECT incomplete FROM member_totals),",
+    "'opening_posted',EXISTS(SELECT 1 FROM vidyanidhi.office_opening_postings p WHERE p.society_id=actor.society_id)),",
     "'total',(SELECT coalesce(sum(amount_bdt),0) FROM daily),'members_collected',(SELECT count(DISTINCT member_id) FROM daily),",
     "'trend',(SELECT json_agg(trend ORDER BY day) FROM trend),",
     "'mobile',(SELECT coalesce(sum(amount_bdt),0) FROM daily WHERE entry_source='mobile'),'desktop',(SELECT coalesce(sum(amount_bdt),0) FROM daily WHERE entry_source='desktop'),",
@@ -618,19 +627,33 @@ function adminMasterPage(date, data, accountId) {
     '<span><strong>'+escapeHtml(operatorName)+'</strong><small>অ্যাডমিন</small></span></a>';
   const tasks=[...pending,memberChanges].map(([glyph,style,label,value,href])=>'<li>'+icon(glyph,style)+'<a href="'+href+'">'+label+'</a><b>'+value+'</b></li>').join('');
   const shortDay=new Intl.DateTimeFormat('bn-BD',{day:'numeric',month:'short',timeZone:'Asia/Dhaka'});
-  const peak=Math.max(1,...data.trend.map(row=>Number(row.total)));
-  const trend=data.trend.map(row=>'<li><a href="/reports/daily?day='+row.day+'"><strong>'+taka(row.total)+'</strong>'+
+  const peak=Math.max(0,...data.trend.map(row=>Number(row.total)));
+  const trend=peak?data.trend.map(row=>'<li><a href="/reports/daily?day='+row.day+'"><strong>'+taka(row.total)+'</strong>'+
     '<span class="admin-trend-track" aria-hidden="true"><span class="admin-trend-bar" style="--bar:'+Math.round(Number(row.total)/peak*100)+'%"></span></span>'+
-    '<time datetime="'+row.day+'">'+shortDay.format(new Date(row.day+'T00:00:00Z'))+'</time></a></li>').join('');
+    '<time datetime="'+row.day+'">'+shortDay.format(new Date(row.day+'T00:00:00Z'))+'</time></a></li>').join(''):'';
+  const setup=data.setup;
+  const checklist=setup ? [
+    ['অফিসারের নাম',Number(setup.unnamed)===0 && Number(data.managers)+Number(data.credit_officers)>0,
+      Number(setup.unnamed)>0?number.format(setup.unnamed)+' জন অফিসারের নাম বাকি':'অফিসার যোগ করুন',officerPermissionsPath],
+    ['সদস্য বরাদ্দ',Number(setup.unassigned)===0 && Number(data.active_members)>0,
+      Number(setup.unassigned)>0?number.format(setup.unassigned)+' জন সদস্য বরাদ্দের অপেক্ষায়':'সক্রিয় সদস্য যোগ করুন',Number(data.active_members)>0?quickAssignmentPath:'/members'],
+    ['প্রারম্ভিক হিসাব',setup.opening_posted,'প্রারম্ভিক স্থিতি যাচাই ও পোস্ট করুন','/reports/opening-balances'],
+    ['সদস্যের প্রোফাইল',Number(setup.incomplete)===0,
+      number.format(setup.incomplete)+' জন সদস্যের তথ্য বাকি','/members?incomplete=1'],
+  ] : [];
+  const setupPanel=checklist.length?'<section class="admin-card admin-setup" aria-labelledby="admin-setup-title"><h2 id="admin-setup-title">অফিস সেটআপ</h2><ul class="admin-list">'+
+    checklist.map(([label,done,message,href])=>'<li>'+icon(done?'✓':'○',done?'green':'gold')+
+      '<a href="'+href+'">'+label+'</a><b>'+(done?'সম্পন্ন':message)+'</b></li>').join('')+'</ul></section>':'';
   const panels='<div class="admin-columns"><section class="admin-card"><h2>অফিসারভিত্তিক আদায়</h2>'+
     (performance?'<div class="table-scroll"><table class="admin-officer-table"><thead><tr><th scope="col">অফিসার</th><th scope="col">বরাদ্দ সদস্য</th><th scope="col">আজকের আদায়</th></tr></thead><tbody>'+performance+'</tbody></table></div>':'<p>অফিসারের তথ্য নেই।</p>')+'</section>'+
     '<section class="admin-card"><h2>অপেক্ষমাণ কাজ</h2><ul class="admin-list">'+tasks+'</ul></section></div>'+
-    '<section class="admin-card"><h2>গত ৭ দিনের আদায়</h2><ol class="admin-trend">'+trend+'</ol>'+
+    '<section class="admin-card"><h2>গত ৭ দিনের আদায়</h2>'+
+    (peak?'<ol class="admin-trend">'+trend+'</ol>':'<p>গত ৭ দিনে কোনো আদায় নথিভুক্ত হয়নি।</p>')+
     '<p class="member-meta">'+channels.map(([, ,label,amount])=>label+' '+taka(amount)+' ('+percent(amount,data.total)+')').join(' · ')+'</p></section>';
   const shortcuts='<nav class="admin-secondary" aria-label="অ্যাডমিনের দ্রুত কাজ"><a href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার</a>'+
     '<a href="'+officerPermissionsPath+'">'+number.format(data.staff)+' জন সক্রিয় স্টাফ</a><a href="/reports/audit?download=csv">↓ অডিট CSV</a></nav>';
   return renderWorkspace('অ্যাডমিন ড্যাশবোর্ড',
-    'admin-dashboard','admin','<div class="admin-overview">'+kpis+shortcuts+panels+'</div>',
+    'admin-dashboard','admin','<div class="admin-overview">'+kpis+shortcuts+setupPanel+panels+'</div>',
     {directory:{action:'',admin:true},deskSession});
 }
 
@@ -1753,7 +1776,9 @@ const requiredMemberProfileGroups = [
 ];
 
 const memberIncompleteSql = '('+requiredMemberProfileGroups.flatMap(([,fields])=>fields)
-  .map(field=>"coalesce(m."+field+"::text,'')=''").join(' OR ')+')';
+  .map(field=>"coalesce(m."+field+"::text,'')=''").concat(
+    "(btrim(coalesce(m.national_id,''))='' AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)))"
+  ).join(' OR ')+')';
 
 function memberStatusBadge(status) {
   const label = memberStatuses[status];
@@ -3517,6 +3542,7 @@ function renderCashClosing(date, report, role) {
   return '<h2 id="daily-cash-closing">দৈনিক সমাপনী</h2>' +
     (waiting ? '<p>পোস্ট বাকি রসিদ: <strong>' + escapeHtml(waiting) + '</strong>। আগে রসিদগুলো খাতায় পোস্ট করুন।</p>'
       : ['admin','manager'].includes(role) ? '<p>হাতে গোনা নগদ লিখে মিলিয়ে নিন। দিন বন্ধ হলে ওই তারিখ পর্যন্ত নতুন লেনদেন পোস্ট করা যাবে না।</p>' +
+        (!report.accounts.length ? '<p role="alert">এই তারিখ পর্যন্ত খাতায় কোনো হিসাব পোস্ট হয়নি। দিন বন্ধ করার আগে প্রারম্ভিক হিসাব যাচাই করুন।</p>' : '') +
         '<form method="post" action="/reports/cashbook?day=' + escapeHtml(date) + '">' +
         '<label for="counted-cash">হাতে গোনা নগদ (৳)</label><input id="counted-cash" name="counted" inputmode="decimal" autocomplete="off" maxlength="15" required>' +
         '<button type="submit">দিনের হিসাব বন্ধ করুন</button></form>'
@@ -4041,7 +4067,7 @@ function enhanceQuickAssignment() {
   refreshSelection();
 }
 
-const quickAssignmentScript='('+enhanceQuickAssignment.toString()+')();';
+const quickAssignmentScript=inlineFunctionScript(enhanceQuickAssignment);
 const quickAssignmentHash=createHash('sha256').update(quickAssignmentScript).digest('base64');
 
 function renderAllocationPreview() {
@@ -4151,7 +4177,7 @@ function renderAllocationPreview() {
   }
 }
 
-const allocationPreviewScript = '('+renderAllocationPreview.toString()+')();';
+const allocationPreviewScript = inlineFunctionScript(renderAllocationPreview);
 const allocationPreviewHash = createHash('sha256').update(allocationPreviewScript).digest('base64');
 const openingImportScript = "for(const input of document.querySelectorAll('[data-opening-file]')){\n input.addEventListener('change',async()=>{\n  const file=input.files[0], status=document.getElementById(input.id+'-status');\n  if(!file)return;\n  if(file.size>400000){status.textContent='৪০০ কিলোবাইটের মধ্যে TSV ফাইল দিন।';return;}\n  try{\n   const text=(await file.text()).replace(/^\\uFEFF/,'');\n   const lines=text.split(/\\r?\\n/);\n   const header=input.dataset.openingHeader;\n   if(lines[0]!==header){status.textContent='এই অংশের TSV টেমপ্লেট ব্যবহার করুন।';return;}\n   const target=document.querySelector('textarea[name=\"'+input.dataset.openingFile+'\"]');\n   if(target.value.trim() && !window.confirm('এই ঘরের আগের সারিগুলো ফাইলের সারি দিয়ে বদলাবেন?'))return;\n   target.value=lines.slice(1).join('\\n').trim();\n   status.textContent='সারি যোগ হয়েছে। স্থিতি মিলিয়ে দেখুন।';\n  }catch{status.textContent='ফাইল পড়া যায়নি। আবার চেষ্টা করুন।';}\n  finally{input.value='';}\n });\n}";
 const openingImportHash = createHash('sha256').update(openingImportScript).digest('base64');
