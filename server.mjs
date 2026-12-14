@@ -1535,6 +1535,7 @@ function photoQrButton(kind,id,label='মোবাইল দিয়ে ছবি 
 }
 
 function startPhotoTransfer(session, kind, id, reuse = false) {
+  if (!configuredQrOrigin() || !executableAvailable(qrEncoder)) return '';
   for (const [key,item] of photoTransfers) {
     if (item.expires<=Date.now()) photoTransfers.delete(key);
     else if (item.session===session) {

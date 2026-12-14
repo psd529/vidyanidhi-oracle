@@ -97,10 +97,33 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       assert.equal(cashbook.status,200);
       assert.match(await cashbook.text(),/দিন বন্ধ করার আগে প্রারম্ভিক হিসাব যাচাই করুন/);
     }
-    const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers});
+    if (process.env.VIDYANIDHI_TEST_QR) {
+      sql('UPDATE vidyanidhi.staff_accounts SET allow_photo_sync=true WHERE id='+account+'; UPDATE vidyanidhi.societies SET mobile_photo_sync=true;');
+      const transfer=await fetch(running.origin+'/photo-transfer',{
+        method:'POST',redirect:'manual',headers:{...headers,'content-type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams({kind:'nid'}),
+      });
+      assert.equal(transfer.status,303);
+      const path=transfer.headers.get('location');
+      const key=new URL(path,running.origin).searchParams.get('key');
+      const qr=await fetch(running.origin+'/photo-transfer/qr?key='+key,{headers});
+      assert.equal(qr.status,200);
+      assert.equal(qr.headers.get('content-type'),'image/png');
+      assert.match(await (await fetch(running.origin+path,{headers})).text(),/id="qr-remaining"/);
+      const phone=await fetch(running.origin+'/photo-transfer/phone?key='+key);
+      assert.equal(phone.status,200);
+      const form=await phone.text();
+      assert.match(form,/ধাপ ১ \/ ২/);
+      assert.match(form,/id="phone-preview"/);
+      await stop(running.app);
+      running=await start();
+      const expiredTransfer=await fetch(running.origin+'/photo-transfer/status?key='+key,{headers:{...headers,origin:running.origin}});
+      assert.equal(expiredTransfer.status,404);
+    }
+    const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers:{...headers,origin:running.origin}});
     assert.equal(loggedOut.status,303);
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
-    const expired=await fetch(running.origin+'/office/session?continue=1',{method:'POST',headers});
+    const expired=await fetch(running.origin+'/office/session?continue=1',{method:'POST',headers:{...headers,origin:running.origin}});
     assert.equal(expired.status,401);
   } finally { if (running.app.exitCode===null && running.app.signalCode===null) await stop(running.app); }
 });
