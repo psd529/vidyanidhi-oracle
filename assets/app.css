@@ -345,6 +345,7 @@ thead, tfoot { background: #f0f3fa; }
 .collection-member-heading p { margin:.2rem 0 0; color:var(--muted); }
 .collection-due { padding:.45rem .7rem; border-radius:.65rem; background:#fff; color:var(--ink); font-weight:700; }
 .collection-allocation { display:block; min-height:2.2rem; margin:.55rem 0; color:var(--muted); font-weight:650; }
+.collection-allocation:empty { display:none; }
 .daily-report-overview { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:.9rem; align-items:stretch; }
 .daily-report-overview .metric { margin:0; }
 .daily-report-overview .profile-panel h2 { margin:0 0 .6rem; font-size:1.1rem; }
@@ -906,4 +907,47 @@ thead, tfoot { background: #f0f3fa; }
 @media screen and (max-width:720px) {
   .admin-navigation .workspace { grid-template-columns:minmax(0,1fr); }
   .admin-navigation.permissions-page .brand { color:#f1fbff; }
+}
+
+@media screen {
+  body .workspace-topbar,
+  body.motion-workspace .topbar.workspace-topbar,
+  body.directory-page .workspace-topbar,
+  body.permissions-page .workspace-topbar {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:.55rem 1rem;
+    min-height:4.25rem;
+    padding:.55rem clamp(.75rem,2vw,1.55rem);
+    background:var(--paper);
+    color:var(--ink);
+    border-bottom:1px solid var(--line);
+  }
+  body .workspace-topbar .brand {
+    background:transparent;
+    border:0;
+    color:var(--ink);
+    min-height:0;
+    padding:0;
+    font-size:clamp(.78rem,1.25vw,1rem);
+  }
+  body .workspace-topbar .brand-mark { flex-basis:2.5rem; inline-size:2.5rem; block-size:2.5rem; }
+  body .workspace-topbar .workspace-date,
+  body .workspace-topbar .desk-identity small { color:var(--muted); }
+  .workspace-topbar .directory-top-search { flex:1 1 12rem; max-width:24rem; margin:0; }
+  .workspace-topbar .session { margin-inline-start:auto; }
+  .workspace-topbar .session button,
+  body.directory-page.permissions-page .workspace-topbar .session .desk-identity,
+  body.directory-page.permissions-page .workspace-topbar .session button { color:var(--ink); }
+  body.directory-page.permissions-page .workspace-topbar .desk-identity small { color:var(--muted); }
+}
+
+@media screen and (max-width:600px) {
+  .workspace-topbar .session { gap:.5rem; font-size:.8rem; }
+  .workspace-topbar .session > span,
+  .workspace-topbar .session button { white-space:nowrap; padding-inline:.45rem; }
+}
+@media print {
+  .workspace-topbar { display:none !important; }
 }
