@@ -434,6 +434,11 @@ function protectOfficeForms() {
   let resume;
   let busy;
   let busyForm;
+  const dirtyForms = new Set();
+  const warnBeforeLeaving = event => {
+    event.preventDefault();
+    event.returnValue = '';
+  };
 
   const show = (text, login = false) => {
     message.textContent = text;
@@ -488,10 +493,19 @@ function protectOfficeForms() {
     finally { if (pending === check) pending = null; }
   }
   keep.addEventListener('click', () => checkSession(true));
+  document.addEventListener('reset', event=>{
+    if (event.defaultPrevented) return;
+    dirtyForms.delete(event.target);
+    if (!dirtyForms.size) window.removeEventListener('beforeunload',warnBeforeLeaving);
+  });
   window.addEventListener('focus', () => {
     if (needsLogin || Date.now() >= deadline - warningTime) checkSession();
   });
   document.addEventListener('input', event => {
+    if (event.isTrusted && event.target.form?.method === 'post') {
+      dirtyForms.add(event.target.form);
+      window.addEventListener('beforeunload',warnBeforeLeaving);
+    }
     if (event.isTrusted && event.target.form?.method === 'post' &&
         !needsLogin && !pending && Date.now() >= Math.max(deadline - warningTime, nextActivityCheck)) {
       nextActivityCheck = Date.now() + 15000;
@@ -514,7 +528,15 @@ function protectOfficeForms() {
     if (event.defaultPrevented || form === resume ||
         (submitter?.getAttribute('formmethod') || form.method) !== 'post') return;
     const action = new URL(submitter?.getAttribute('formaction') || form.action, location.href);
-    if (action.origin !== location.origin || action.pathname === '/logout') return;
+    if (action.origin !== location.origin) return;
+    if (action.pathname === '/logout') {
+      if (dirtyForms.size) {
+        event.preventDefault();
+        show('সংরক্ষণ না করা তথ্য আছে। আগে জমা দিন বা ফর্মের লেখা বাতিল করুন।');
+        notice.scrollIntoView({block:'nearest'});
+      }
+      return;
+    }
     event.preventDefault();
     if (sending) return;
     sending = true;
@@ -538,6 +560,9 @@ function protectOfficeForms() {
     if (!submitted || submitted.defaultPrevented) {
       clearBusy();
       tick();
+    } else {
+      dirtyForms.delete(form);
+      if (!dirtyForms.size) window.removeEventListener('beforeunload',warnBeforeLeaving);
     }
   });
   tick();
@@ -3203,6 +3228,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
   };
   const staffRows = report.officers.map(row=>'<span>'+officerLabel(row)+' ('+bn.format(row.members)+' জন)</span>');
   const staff = staffRows.slice(0,2).join('')+(staffRows.length>2?'<details class="collection-staff-summary"><summary>আরও '+bn.format(staffRows.length-2)+' জন</summary>'+staffRows.slice(2).join('')+'</details>':'');
+  const activeCollector=escapeHtml(report.display_name || officeRoles[role]);
   const tile = (icon,label,value) => '<div><span class="directory-stat-icon" aria-hidden="true">'+icon+'</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
   const modeStatus=access.sharedPc?'চালু':'বন্ধ';
   const mode=role==='admin'?'<a href="'+adminSettingsPath+'#office-configuration">'+modeStatus+'</a>':modeStatus;
@@ -3249,7 +3275,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
   const formAvailable = entryDay && canCollect && options.length;
   const disabled = !entryDay?'পুরোনো দিনের আদায় এখানে দেখা যাবে। নতুন জমা আজকের তারিখে করুন।':
     !canCollect?'এই অ্যাকাউন্টে আদায় এন্ট্রির অনুমতি নেই।':'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য পাওয়া যায়নি।';
-  const quick = '<aside class="collection-quick-panel"><h2>দ্রুত কালেকশন ফর্ম</h2>'+
+  const quick = '<aside class="collection-quick-panel"><h2>দ্রুত আদায়</h2><p class="collection-subtitle">এন্ট্রি দিচ্ছেন <strong>'+activeCollector+'</strong></p>'+
     (formAvailable ? '<form action="/collection/quick" method="post">'+postFields()+
       '<label for="quick-member">সদস্যের ID / নাম</label><select name="member_id" id="quick-member" required>'+optionMarkup+'</select>'+
       '<div class="quick-selected"><strong>নির্বাচিত সদস্য</strong><div id="quick-member-card"></div></div>'+
