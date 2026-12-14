@@ -38,10 +38,19 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
   }
   let running=await start();
   try {
-    const signIn=await fetch(running.origin+'/login?next=%2Fmembers%3Fpage%3D2',{
-      method:'POST',redirect:'manual',headers:{origin:running.origin,'content-type':'application/x-www-form-urlencoded'},
-      body:new URLSearchParams({email:'session@example.test',password}),
-    });
+    const additionalEmails=['manager@example.test','officer-1@example.test','officer-2@example.test'];
+    for (const [index,email] of additionalEmails.entries()) {
+      const role=index===0?'manager':'credit_officer';
+      sql("INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) SELECT id,'"+email+"','"+passwordHash+"','"+role+"',true,false FROM vidyanidhi.societies;");
+    }
+    const signInResults=await Promise.all(['session@example.test',...additionalEmails].map(email=>
+      fetch(running.origin+'/login?next=%2Fmembers%3Fpage%3D2',{
+        method:'POST',redirect:'manual',headers:{origin:running.origin,'content-type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams({email,password}),
+      })));
+    assert.deepEqual(signInResults.map(result=>result.status),[303,303,303,303]);
+    const [signIn]=signInResults;
+    sql("DELETE FROM vidyanidhi.staff_login_history WHERE staff_id IN (SELECT id FROM vidyanidhi.staff_accounts WHERE username<>'session@example.test'); DELETE FROM vidyanidhi.staff_accounts WHERE username<>'session@example.test';");
     assert.equal(signIn.status,303);
     assert.equal(signIn.headers.get('location'),'/members?page=2');
     const cookie=signIn.headers.get('set-cookie').split(';',1)[0];

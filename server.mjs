@@ -57,6 +57,40 @@ const databaseUnavailable = 'এখন লগইন করা যাচ্ছে
 const singleSociety = '(SELECT min(id) FROM vidyanidhi.societies HAVING count(*) = 1)';
 const loginLimiter = createLoginLimiter();
 let checksInProgress = 0;
+const passwordCheckQueue = [];
+const passwordCheckBusyMessage = 'সার্ভার ব্যস্ত। কয়েক সেকেন্ড পরে আবার চেষ্টা করুন।';
+
+async function runPasswordCheck(work) {
+  if (checksInProgress < 2) {
+    checksInProgress++;
+  } else {
+    if (passwordCheckQueue.length >= 8) return null;
+    const accepted = await new Promise(resolve => {
+      const enter = () => {
+        clearTimeout(timeout);
+        resolve(true);
+      };
+      const timeout = setTimeout(() => {
+        passwordCheckQueue.splice(passwordCheckQueue.indexOf(enter), 1);
+        resolve(false);
+      }, 4000);
+      passwordCheckQueue.push(enter);
+    });
+    if (!accepted) return null;
+  }
+  try {
+    return await work();
+  } finally {
+    const next = passwordCheckQueue.shift();
+    if (next) next();
+    else checksInProgress--;
+  }
+}
+
+function passwordCheckBusy(response, page) {
+  response.setHeader('Retry-After','2');
+  return send(response,503,page(passwordCheckBusyMessage));
+}
 
 const reportQueryOptions = {timeout:10000};
 
@@ -953,12 +987,12 @@ async function changeTemporaryPassword(request, response) {
   }
   if (request.method === 'GET') return send(response, 200, passwordPage());
   if (!isFormPost(request)) return send(response, 403, passwordPage(databaseUnavailable));
-  if (checksInProgress >= 2 || (session.changeAttempts ?? 0) >= 5) {
-    return send(response, 429, passwordPage('অনেকবার চেষ্টা করা হয়েছে। প্রয়োজন হলে আবার লগইন করুন।'));
-  }
-  session.changeAttempts = (session.changeAttempts ?? 0) + 1;
-  checksInProgress++;
-  try {
+  const result = await runPasswordCheck(async () => {
+    if (response.destroyed) return;
+    if ((session.changeAttempts ?? 0) >= 5) {
+      return send(response, 429, passwordPage('অনেকবার চেষ্টা করা হয়েছে। প্রয়োজন হলে আবার লগইন করুন।'));
+    }
+    session.changeAttempts = (session.changeAttempts ?? 0) + 1;
     const fields = await readForm(request);
     if (!fields) return send(response, 413, passwordPage('পাসওয়ার্ডটি অনেক বড়।'));
     const current = fields.get('current');
@@ -982,9 +1016,8 @@ async function changeTemporaryPassword(request, response) {
     }
     response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
     return redirect(response, loginPath('',session.returnPath));
-  } finally {
-    checksInProgress--;
-  }
+  });
+  if (result === null) return passwordCheckBusy(response,passwordPage);
 }
 
 async function login(request, response, targetRole = '', next = '') {
@@ -997,15 +1030,15 @@ async function login(request, response, targetRole = '', next = '') {
     return send(response, 429, loginPage('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।',targetRole,next));
   };
   const sourceWait=loginLimiter.source(source);
-  if (sourceWait || checksInProgress >= 2) return limited(sourceWait || 2);
-  checksInProgress++;
-  try {
-    const fields = await readForm(request);
-    if (!fields) return send(response, 413, loginPage(loginError,targetRole,next));
-    const email = fields.get('email')?.trim().toLowerCase();
-    const password = fields.get('password');
-    if (!validEmail(email) ||
-        !password || Buffer.byteLength(password) > maximumPasswordBytes) return send(response, 400, loginPage(loginError,targetRole,next));
+  if (sourceWait) return limited(sourceWait);
+  const fields = await readForm(request);
+  if (!fields) return send(response, 413, loginPage(loginError,targetRole,next));
+  const email = fields.get('email')?.trim().toLowerCase();
+  const password = fields.get('password');
+  if (!validEmail(email) ||
+      !password || Buffer.byteLength(password) > maximumPasswordBytes) return send(response, 400, loginPage(loginError,targetRole,next));
+  const result = await runPasswordCheck(async () => {
+    if (response.destroyed) return;
     const accountWait=loginLimiter.account(source,email);
     if (accountWait) return limited(accountWait);
 
@@ -1028,9 +1061,8 @@ async function login(request, response, targetRole = '', next = '') {
     loginLimiter.clearAccount(source,email);
     response.setHeader('Set-Cookie', cookieName + '=' + token + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
     return redirect(response, temporary ? '/password/change' : next || '/office');
-  } finally {
-    checksInProgress--;
-  }
+  });
+  if (result === null) return passwordCheckBusy(response,message=>loginPage(message,targetRole,next));
 }
 
 setInterval(() => {
@@ -1658,9 +1690,8 @@ async function adminOfficers(request, response, url) {
     return send(response,200,officerPanel({...panel,accountId:session.accountId,edit:url.searchParams.get('edit'),add:url.searchParams.has('add'),aux}));
   }
   if (!isFormPost(request)) return send(response, 403, officerPanel({ error: 'অনুমোদন যাচাই করা যায়নি।' }));
-  if (checksInProgress >= 2) return send(response, 429, officerPanel({ error: 'একটু পরে আবার চেষ্টা করুন।' }));
-  checksInProgress++;
-  try {
+  const result = await runPasswordCheck(async () => {
+    if (response.destroyed) return;
     const fields = await readForm(request);
     if (!fields) return send(response, 413, officerPanel({ error: 'ফর্মের তথ্য অনেক বড়।' }));
     if(fields.has('permission_scope')) {
@@ -1759,9 +1790,8 @@ async function adminOfficers(request, response, url) {
     }
     if(!validRecordId(outcome))throw Error('Officer creation did not return an ID');
     return send(response, 201, officerPanel({created:email,createdId:outcome,password:temporary,accountId}));
-  } finally {
-    checksInProgress--;
-  }
+  });
+  if (result === null) return passwordCheckBusy(response,error=>officerPanel({error}));
 }
 
 
