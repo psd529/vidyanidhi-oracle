@@ -1806,9 +1806,7 @@ const requiredMemberProfileGroups = [
 ];
 
 const memberIncompleteSql = '('+requiredMemberProfileGroups.flatMap(([,fields])=>fields)
-  .map(field=>"coalesce(m."+field+"::text,'')=''").concat(
-    "(btrim(coalesce(m.national_id,''))='' AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)))"
-  ).join(' OR ')+')';
+  .map(field=>"coalesce(m."+field+"::text,'')=''").join(' OR ')+')';
 
 function memberStatusBadge(status) {
   const label = memberStatuses[status];
