@@ -15,7 +15,8 @@ test('collection form keeps its draft across expiry and requires allocation conf
   const invalid=collectionPage(member,[],undefined,'',true,'credit_officer','regular',null,'abcd','সঠিক অঙ্ক লিখুন।');
   const dashboard=adminMasterPage('2026-12-13',{cash:2500,bank:12000,total:1250,active_members:5,members:6,
     members_collected:1,overdue:0,outstanding:2000,loan_pending:1,second_pending:0,member_changes:0,closing_pending:0,
-    staff:2,officers:[],mobile:500,desktop:750,trend:[{day:'2026-12-13',total:1250}]},'1');
+    staff:2,managers:1,credit_officers:0,setup:{unnamed:1,unassigned:5,incomplete:3,opening_posted:false},
+    officers:[],mobile:500,desktop:750,trend:[{day:'2026-12-13',total:1250}]},'1');
   const assets = new Map([
     ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
     ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
@@ -81,6 +82,11 @@ test('collection form keeps its draft across expiry and requires allocation conf
     assert.equal(await page.locator('#amount').getAttribute('aria-describedby'),'amount-error');
     assert.equal(await page.locator('#amount').evaluate(node=>getComputedStyle(node).animationName),'field-shake');
     await page.goto(origin+'/dashboard');
+    const setup=page.getByRole('region',{name:'অফিস সেটআপ'});
+    assert.equal(await setup.getByRole('link',{name:'সদস্য বরাদ্দ'}).getAttribute('href'),'/members/quick-assignment');
+    assert.equal(await setup.getByRole('link',{name:'সদস্যের প্রোফাইল'}).getAttribute('href'),'/members?incomplete=1');
+    assert.equal(await setup.getByText('৫ জন সদস্য বরাদ্দের অপেক্ষায়').isVisible(),true);
+    assert.equal(await setup.evaluate(node=>node.scrollWidth<=node.clientWidth),true);
     assert.equal(await page.locator('.mobile-menu-panel').isVisible(),false);
     let cdp;
     if (process.env.VIDYANIDHI_MOTION_BENCHMARK) {

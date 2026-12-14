@@ -67,6 +67,21 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
         assert.ok(milliseconds<3000,path+' exceeded the benchmark target');
       }
     }
+    sql("INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) SELECT id,'unnamed@example.test','fixture','credit_officer',true,false FROM vidyanidhi.societies;");
+    sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name) SELECT id,'SETUP-1','Setup test member' FROM vidyanidhi.societies;");
+    const dashboard=await fetch(running.origin+'/office/admin-dashboard',{headers,redirect:'manual'});
+    assert.equal(dashboard.status,200);
+    const dashboardHtml=await dashboard.text();
+    assert.match(dashboardHtml,/অফিস সেটআপ/);
+    assert.match(dashboardHtml,/১ জন অফিসারের নাম বাকি/);
+    assert.match(dashboardHtml,/১ জন সদস্য বরাদ্দের অপেক্ষায়/);
+    assert.match(dashboardHtml,/১ জন সদস্যের তথ্য বাকি/);
+    assert.match(dashboardHtml,/প্রারম্ভিক স্থিতি যাচাই ও পোস্ট করুন/);
+    if (!process.env.VIDYANIDHI_BENCHMARK) {
+      const cashbook=await fetch(running.origin+'/reports/cashbook',{headers,redirect:'manual'});
+      assert.equal(cashbook.status,200);
+      assert.match(await cashbook.text(),/দিন বন্ধ করার আগে প্রারম্ভিক হিসাব যাচাই করুন/);
+    }
     const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers});
     assert.equal(loggedOut.status,303);
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
