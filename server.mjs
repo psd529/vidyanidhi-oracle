@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { constants, accessSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { createLoginLimiter, loginClient } from './src/auth/login-limit.mjs';
@@ -16,22 +16,83 @@ function inlineFunctionScript(fn) {
   return '('+fn.toString().replace(/\r\n?/g,'\n')+')();';
 }
 
+const qrEncoder = '/usr/bin/qrencode';
+const textRecognizer = '/usr/bin/tesseract';
+const qrUnavailableMessage = 'QR সক্রিয় নেই। অফিসের HTTPS ঠিকানা ও QR সেবা যাচাই করুন।';
+
+function configuredQrOrigin() {
+  try {
+    const url = new URL(process.env.VIDYANIDHI_PUBLIC_ORIGIN);
+    if (url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash)
+      return url.origin;
+  } catch { /* The office must supply the public HTTPS origin. */ }
+  return '';
+}
+
+function executableAvailable(path) {
+  try {
+    accessSync(path,constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function previewPhonePhoto() {
+  const field=document.getElementById('phone-photo').elements.photo;
+  const canvas=document.getElementById('phone-preview');
+  field.addEventListener('change',async()=>{
+    const file=field.files[0];
+    canvas.hidden=true;
+    if (!file) return;
+    let bitmap;
+    try {
+      bitmap=await createImageBitmap(file);
+      if (file!==field.files[0]) return;
+      const scale=Math.min(1,240/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+      canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+      canvas.hidden=false;
+    } catch {
+      if (file===field.files[0]) document.getElementById('phone-error').textContent='ছবির পূর্বরূপ পাওয়া যায়নি।';
+    } finally {
+      bitmap?.close();
+    }
+  });
+}
+
 const autoNidScript = "document.getElementById('auto-nid').submit();";
 const autoNidHash = createHash('sha256').update(autoNidScript).digest('base64');
-const phonePhotoScript = "const form=document.getElementById('phone-photo');\nform.elements.photo.addEventListener('change',()=>{if(form.elements.photo.files.length)form.requestSubmit();});\nform.addEventListener('submit',async event=>{\n  const input=form.elements.photo,file=input.files[0];\n  const maxBytes=Number(form.dataset.maxBytes);\n  if(!file || file.size<=maxBytes)return;\n  event.preventDefault();\n  if(file.size>20000000){document.getElementById('phone-error').textContent='ছবি ২০ মেগাবাইটের মধ্যে রাখুন।';return;}\n  const button=form.querySelector('button');\n  button.disabled=true;\n  let bitmap;\n  try{\n    bitmap=await createImageBitmap(file);\n    const ratio=Math.min(1,(maxBytes>500000?2000:900)/Math.max(bitmap.width,bitmap.height));\n    const canvas=document.createElement('canvas');\n    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));\n    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));\n    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);\n    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.75));\n    if(!blob || blob.size>maxBytes)throw Error('Image too large');\n    const files=new DataTransfer();\n    files.items.add(new File([blob],'portrait.jpg',{type:'image/jpeg'}));\n    input.files=files.files;\n    form.submit();\n  }catch{\n    document.getElementById('phone-error').textContent='ছবির আকার কমানো যায়নি। ছোট ছবি বেছে আবার চেষ্টা করুন।';\n  }finally{bitmap?.close();button.disabled=false;}\n});";
+const phonePhotoScript = inlineFunctionScript(previewPhonePhoto) + "const form=document.getElementById('phone-photo');\nform.addEventListener('submit',async event=>{\n  const input=form.elements.photo,file=input.files[0];\n  const maxBytes=Number(form.dataset.maxBytes);\n  if(!file || file.size<=maxBytes)return;\n  event.preventDefault();\n  if(file.size>20000000){document.getElementById('phone-error').textContent='ছবি ২০ মেগাবাইটের মধ্যে রাখুন।';return;}\n  const button=form.querySelector('button');\n  button.disabled=true;\n  let bitmap;\n  try{\n    bitmap=await createImageBitmap(file);\n    const ratio=Math.min(1,(maxBytes>500000?2000:900)/Math.max(bitmap.width,bitmap.height));\n    const canvas=document.createElement('canvas');\n    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));\n    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));\n    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);\n    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.75));\n    if(!blob || blob.size>maxBytes)throw Error('Image too large');\n    const files=new DataTransfer();\n    files.items.add(new File([blob],'portrait.jpg',{type:'image/jpeg'}));\n    input.files=files.files;\n    form.submit();\n  }catch{\n    document.getElementById('phone-error').textContent='ছবির আকার কমানো যায়নি। ছোট ছবি বেছে আবার চেষ্টা করুন।';\n  }finally{bitmap?.close();button.disabled=false;}\n});";
 const phonePhotoHash = createHash('sha256').update(phonePhotoScript).digest('base64');
 function pollPhotoTransfer() {
   const box=document.getElementById('qr-sync-box');
   if(!box)return;
   const status=document.getElementById('qr-sync-status');
   const endpoint='/photo-transfer/status?key='+encodeURIComponent(box.dataset.key);
+  const remaining=document.getElementById('qr-remaining');
+  const number=new Intl.NumberFormat('bn-BD',{minimumIntegerDigits:2});
+  const deadline=Date.now()+Number(box.dataset.remaining);
+  const ticker=setInterval(updateCountdown,1000);
+  function expire() {
+    clearInterval(ticker);
+    box.querySelector('img').hidden=true;
+    status.textContent='QR আর সক্রিয় নেই। নিচের বোতাম থেকে নতুন QR খুলুন।';
+    remaining.textContent='';
+  }
+  function updateCountdown() {
+    const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+    if (!seconds) return expire();
+    remaining.textContent='বাকি '+number.format(Math.floor(seconds/60))+':'+number.format(seconds%60);
+  }
+  updateCountdown();
   async function check() {
+    if (Date.now()>=deadline) return expire();
     try {
       const response=await fetch(endpoint,{cache:'no-store'});
       if(response.status===403 || response.status===404) {
-        box.querySelector('img').hidden=true;
-        status.textContent='QR আর সক্রিয় নেই। নিচের বোতাম থেকে নতুন QR খুলুন।';
-        return;
+        return expire();
       }
       if(response.ok) {
         const data=await response.json();
@@ -1480,6 +1541,7 @@ async function photoTransfer(request,response,url) {
     if (!access || !access.photoSync || access.temporary || session.temporary || (kind!=='nid' && !validRecordId(id)) || !['member','officer','nid'].includes(kind) ||
       (kind==='officer'?access.role!=='admin' && String(session.accountId)!==id:!(access.canRegister || (kind==='member' && access.canEdit))))
       return send(response,403,render('<p>ছবি যোগ করার অনুমতি নেই।</p>'));
+    if (!configuredQrOrigin() || !executableAvailable(qrEncoder)) return send(response,503,render('<p role="alert">'+qrUnavailableMessage+'</p>'));
     const key=startPhotoTransfer(session,kind,id);
     if (!key) return send(response,429,render('<p>একটু পরে আবার চেষ্টা করুন।</p>'));
     return redirect(response,'/photo-transfer?key='+key);
@@ -1505,7 +1567,7 @@ async function photoTransfer(request,response,url) {
       return send(response,409,render('<p>এই ধাপের ছবি ইতিমধ্যে পাঠানো হয়েছে অথবা আগের ধাপ বাকি।</p>'));
     const uploadRoute=phone+(nid && side==='back'?'&amp;side=back':'');
     if (request.method==='GET') return send(response,200,render('<h1>'+(nid?(side==='back'?'NID-এর পেছনের ছবি তুলুন':'NID-এর সামনের ছবি তুলুন'):'প্রোফাইলের ছবি তুলুন')+'</h1><form id="phone-photo" data-max-bytes="'+(nid?'4000000':'500000')+'" method="post" enctype="multipart/form-data" action="'+uploadRoute+'">'+
-      '<label>পেছনের ক্যামেরা দিয়ে ছবি তুলুন<input type="file" name="photo" accept="image/jpeg,image/png" capture="environment" required></label><p>ছবি বেছে নিশ্চিত করলে নিজে থেকেই পাঠানো হবে।</p><button>অফিসে ছবি পাঠান</button></form><p id="phone-error" role="alert"></p><script>'+phonePhotoScript+'</script>'));
+      (nid?'<p>'+(side==='back'?'ধাপ ২ / ২':'ধাপ ১ / ২')+'</p>':'')+'<label>ছবি তুলুন বা বাছুন<input type="file" name="photo" accept="image/jpeg,image/png" capture="environment" required></label><canvas id="phone-preview" role="img" aria-label="নির্বাচিত ছবির পূর্বরূপ" hidden></canvas><button>অফিসে ছবি পাঠান</button></form><p id="phone-error" role="alert"></p><script>'+phonePhotoScript+'</script>'));
     if (!sameOrigin(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
     transfer.uploading=true;
     try {
@@ -1531,8 +1593,9 @@ async function photoTransfer(request,response,url) {
     return photo?send(response,200,photo,back?transfer.backType:transfer.type):send(response,404,'');
   }
   if (url.pathname==='/photo-transfer/qr') {
-    const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN||'https://130.210.88.84';
-    const png=await promisify(execFile)('/usr/bin/qrencode',['-s','6','-m','3','-o','-',origin+phone],{encoding:'buffer',timeout:2000});
+    const origin=configuredQrOrigin();
+    if (!origin || !executableAvailable(qrEncoder)) return send(response,503,render('<p role="alert">'+qrUnavailableMessage+'</p>'));
+    const png=await promisify(execFile)(qrEncoder,['-s','6','-m','3','-o','-',origin+phone],{encoding:'buffer',timeout:2000});
     return send(response,200,png.stdout,'image/png');
   }
   const nid=transfer.kind==='nid';
@@ -1542,10 +1605,10 @@ async function photoTransfer(request,response,url) {
     (nid?'<img src="/photo-transfer/image?key='+key+'&amp;side=back" alt="NID-এর পেছনের ছবি" width="160">':'')+
     (nid?'<p role="status">NID-এর দুই পাশ পাওয়া গেছে।</p><form id="auto-nid" method="post" action="'+confirmRoute+'"><button>ছবি থেকে তথ্য পড়ুন</button></form><script>'+autoNidScript+'</script>':
       '<form method="post" action="'+confirmRoute+'"><button>এই ছবি সংরক্ষণ করুন</button></form>'):
-    '<div id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-nid="'+(nid?'1':'0')+'"'+(transfer.photo?' data-front-shown="1"':'')+'>'+
-    '<img src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="256" height="256" style="display:block;max-width:100%;height:auto;background:white">'+
+    '<div id="qr-sync-box" data-remaining="'+Math.max(0,transfer.expires-Date.now())+'" data-key="'+escapeHtml(key)+'" data-nid="'+(nid?'1':'0')+'"'+(transfer.photo?' data-front-shown="1"':'')+'>'+
+    '<img src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="256" height="256" style="max-width:100%;height:auto;background:white;border:1px solid var(--line);border-radius:var(--radius);padding:.65rem">'+
     '<p id="qr-sync-status" role="status">'+(nid?(transfer.photo?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ফোনে QR স্ক্যান করে NID-এর দুই পাশ পাঠান।'):'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+'</p>'+
-    '<p>QR পাঁচ মিনিট কার্যকর।</p><p><a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a> · <a href="/photo-transfer?key='+key+'">সিঙ্কের অবস্থা দেখুন</a></p></div>'+
+    '<p id="qr-remaining">QR পাঁচ মিনিট কার্যকর।</p><p><a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a> · <a href="/photo-transfer?key='+key+'">সিঙ্কের অবস্থা দেখুন</a></p></div>'+
     photoQrButton(transfer.kind,transfer.id,'নতুন QR তৈরি করুন')+'<script>'+qrPollScript+'</script>';
   return send(response,200,render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">'+(nid?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p>'));
 }
@@ -1677,8 +1740,9 @@ async function adminOfficers(request, response, url) {
     } else if(device?.enabled) {
       const loginPath='/login?role='+device.role;
       if(url.searchParams.has('qr')) {
-        const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
-        const png=await promisify(execFile)('/usr/bin/qrencode',['-s','5','-m','4','-o','-',new URL(loginPath,origin).href],{encoding:'buffer',timeout:2000});
+        const origin=configuredQrOrigin();
+        if (!origin || !executableAvailable(qrEncoder)) return send(response,503,render('<p role="alert">'+qrUnavailableMessage+'</p>'));
+        const png=await promisify(execFile)(qrEncoder,['-s','5','-m','4','-o','-',new URL(loginPath,origin).href],{encoding:'buffer',timeout:2000});
         return send(response,200,png.stdout,'image/png');
       }
       aux='<section id="permission-extra" class="permissions-editor"><h2>'+escapeHtml(staffLabel(device))+' · মোবাইল লগইন</h2>'+
@@ -2144,8 +2208,9 @@ async function memberProfile(request,response,url) {
   const canEdit=access.role==='admin' || ((access.canEdit || access.canRegister) && member.can_manage_member);
   const qrPath=path+'&amp;view=qr';
   if (url.searchParams.get('view')==='qr') {
-    const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
-    const result=await promisify(execFile)('/usr/bin/qrencode',['-s','5','-m','4','-o','-',new URL(path,origin).href],{encoding:'buffer',timeout:2000});
+    const origin=configuredQrOrigin();
+    if (!origin || !executableAvailable(qrEncoder)) return send(response,503,render('<p role="alert">'+qrUnavailableMessage+'</p>'));
+    const result=await promisify(execFile)(qrEncoder,['-s','5','-m','4','-o','-',new URL(path,origin).href],{encoding:'buffer',timeout:2000});
     return send(response,200,result.stdout,'image/png');
   }
   if (url.searchParams.get('view')==='id-card') {
@@ -2382,7 +2447,7 @@ async function memberNid(request,response,url) {
     if (status===409) return page(409,'<p role="alert">ছবির লিংকের মেয়াদ শেষ বা ছবিটি ইতিমধ্যে ব্যবহার হয়েছে। নতুন QR খুলুন।</p>');
     if (status) return page(status,'<p role="alert">৪ মেগাবাইটের মধ্যে JPG বা PNG ছবি দিন।</p>');
     const read=bytes=>new Promise((resolve,reject)=>{
-      const child=execFile('/usr/bin/tesseract',['stdin','stdout','-l','ben+eng','--psm','11'],{timeout:10000,maxBuffer:65536,env:{...process.env,OMP_THREAD_LIMIT:'1'}},
+      const child=execFile(textRecognizer,['stdin','stdout','-l','ben+eng','--psm','11'],{timeout:10000,maxBuffer:65536,env:{...process.env,OMP_THREAD_LIMIT:'1'}},
         (error,stdout)=>error?reject(error):resolve(stdout));
       child.stdin.on('error',reject); child.stdin.end(bytes);
     });
@@ -5581,7 +5646,10 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       try {
         const encoding=await query('SHOW server_encoding;');
         if (encoding !== 'UTF8') return send(response,503,'{"status":"unavailable","database":"unsupported_encoding"}','application/json; charset=utf-8');
-        return send(response, 200, '{"status":"ok","database":"ok"}', 'application/json; charset=utf-8');
+        const unavailableTools=[qrEncoder,textRecognizer].filter(path=>!executableAvailable(path)).map(path=>path.split('/').at(-1));
+        const health={status:'ok',database:'ok'};
+        if (unavailableTools.length) health.unavailableTools=unavailableTools;
+        return send(response,200,JSON.stringify(health),'application/json; charset=utf-8');
       } catch {
         return send(response, 503, '{"status":"unavailable","database":"unavailable"}', 'application/json; charset=utf-8');
       }
