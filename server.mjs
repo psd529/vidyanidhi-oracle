@@ -488,7 +488,7 @@ const officeSessionHash = createHash('sha256').update(officeSessionScript).diges
 function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
-  const motion = !printable && ['admin-dashboard','admin-settings','office','members','collection','loans','loan-approval','officers'].includes(active);
+  const motion = !printable;
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const adminLinks = role==='admin' && !dashboard
     ? adminNavigation(adminSection || active) : '';
@@ -511,10 +511,10 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
 </head>
 <body${pageClasses?' class="'+pageClasses+'"':''}>
   <a class="skip" href="#main-content">মূল অংশে যান</a>
-  <header class="topbar">
-    <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44">${directory ? '<span><span class="directory-brand-line">বিদ্যানিধি সঞ্চয় ও ঋণদান</span><span class="directory-brand-line">সমবায় সমিতি লিমিটেড</span></span>' : '<span><small class="screen-motto">'+motto+'</small>'+societyName+'</span>'}</a>
-    ${directory?.permissions ? '<div class="admin-header-date"><strong>অ্যাডমিন প্যানেল</strong><small>▣ '+headerDate+'</small></div>' : directory?.admin ? '<time class="admin-header-date">▣ '+headerDate+'</time>' : directory ? '<form class="directory-top-search" method="get" action="/office/search"><input name="q" type="search" maxlength="100" aria-label="সদস্য ও রসিদ অনুসন্ধান" placeholder="সদস্য ও রসিদ অনুসন্ধান"></form>' : ''}
-    <div class="session">${directory?.admin ? '' : '<time class="workspace-date">'+headerDate+'</time>'}${deskSession || '<span>'+officeRoles[role]+'</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
+  <header class="topbar workspace-topbar">
+    <a class="brand" href="/office"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span><span class="directory-brand-line">বিদ্যানিধি সঞ্চয় ও ঋণদান</span><span class="directory-brand-line">সমবায় সমিতি লিমিটেড</span></span></a>
+    ${directory && !directory.admin ? '<form class="directory-top-search" method="get" action="/office/search"><input name="q" type="search" maxlength="100" aria-label="সদস্য ও রসিদ অনুসন্ধান" placeholder="সদস্য ও রসিদ অনুসন্ধান"></form>' : ''}
+    <div class="session"><time class="workspace-date">${headerDate}</time>${deskSession || '<span>'+officeRoles[role]+'</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
   </header>
   ${printable ? printWatermark : ''}
   <div class="workspace">
@@ -646,8 +646,8 @@ function adminMasterPage(date, data, accountId) {
   const kpis='<dl class="admin-kpis">'+cards.map(([glyph,style,label,value,note,href])=>'<div class="admin-card">'+icon(glyph,style)+
     '<dt><a href="'+href+'">'+label+'</a></dt><dd>'+value+'</dd><small>'+note+'</small></div>').join('')+'</dl>';
   const performance=data.officers.map(row=>{
-    const name=staffLabel(row,row.role==='credit_officer'?'CO':'ম্যানেজার');
-    const label=row.display_name?(row.role==='credit_officer'?'CO ':'ম্যানেজার ')+name:name;
+    const name=staffLabel(row,row.role==='credit_officer'?'ক্রেডিট অফিসার':'ম্যানেজার');
+    const label=row.display_name?(row.role==='credit_officer'?'ক্রেডিট অফিসার ':'ম্যানেজার ')+name:name;
     return '<tr><th scope="row"><a href="/admin/officer?id='+escapeHtml(row.id)+'">'+escapeHtml(label)+'</a>'+
       (!row.enabled?'<small>নিষ্ক্রিয় অফিসার</small>':'')+'</th><td>'+number.format(row.members)+' জন</td>'+
       '<td>'+taka(row.total)+(Number(row.pending)?'<small>'+number.format(row.pending)+'টি পোস্ট বাকি</small>':'')+'</td></tr>';
@@ -816,12 +816,12 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
   return renderWorkspace('দৈনিক কার্যক্রম — ড্যাশবোর্ড', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · অফিস ডেস্ক</p>' +
     '<dl class="dashboard-kpis" aria-label="আজকের সমিতির সারাংশ">'+metrics.map(([iconHtml,label,value,href,note])=>'<div>'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'<div class="dashboard-officer-card">'+kpiIcon('♙','gold')+'<dt>অফিসারভিত্তিক আদায়</dt><dd>'+(officers?'<ul class="desk-officers">'+officers+'</ul>':'আজ কোনো আদায় নেই।')+'</dd></div></dl>'+
-    '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল কিউআর সিঙ্ক (QR Sync for Phone)</h2>'+qr+'</section>'+
+    '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল কিউআর সিঙ্ক</h2>'+qr+'</section>'+
     '<section class="desk-desktop-mode"><h2>১টি পিসি মাল্টি-অফিসার মোড</h2>'+
     (sharedPc?'<div class="desk-modes">'+modes+'</div><p>একসঙ্গে কাজ করতে প্রত্যেকে আলাদা ব্রাউজার প্রোফাইলে সাইন ইন করুন।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন।</p>')+'</section></div>'+
     '<div class="desk-overview"><section class="desk-balance"><h2>' + (officer ? 'আমার আদায়ের গত সাত দিন' : 'গত সাত দিনের আদায়') +
     '</h2>' + weeklyChart + '<a href="/reports/daily">আদায়ের হিসাব দেখুন <span aria-hidden="true">→</span></a></section>' +
-    '<section class="desk-queue"><h2>আজকের দ্রুত কাজ (Quick Tasks)</h2>'+taskLinks+'</section></div>' +
+    '<section class="desk-queue"><h2>আজকের দ্রুত কাজ</h2>'+taskLinks+'</section></div>' +
     '<section class="desk-recent"><h2>সর্বশেষ ৫টি আদায় এন্ট্রি</h2>'+(recent?'<ul>'+recent+'</ul>':'<p>এখনও কোনো আদায় নেই।</p>')+'</section>',
     {dashboard: true, deskSession});
 }
@@ -2001,7 +2001,7 @@ async function memberLedger(scope, canSeeWithdrawals) {
 
 function memberLedgerTable(rows, money) {
   const time = new Intl.DateTimeFormat('bn-BD',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Dhaka'});
-  const headers = [['তারিখ ও সময়','Date & Time'],['বিবরণ','Particulars'],['সংগ্রহকারী অফিসার','Officer'],['কিস্তি আদায় (৳)',''],['সঞ্চয় জমা (৳)',''],['লেনদেন মাধ্যম',''],['সঞ্চয় স্থিতি',''],['রসিদ','']];
+  const headers = [['তারিখ ও সময়','Date & Time'],['বিবরণ',''],['সংগ্রহকারী অফিসার',''],['কিস্তি আদায় (৳)',''],['সঞ্চয় জমা (৳)',''],['লেনদেন মাধ্যম',''],['সঞ্চয় স্থিতি',''],['রসিদ','']];
   const lines = rows.map(row => {
     const description = row.kind==='withdrawal'?'সঞ্চয় উত্তোলন':row.kind==='fund'?'আপৎকালীন তহবিল':!row.posted?'হিসাবভুক্তির অপেক্ষায়':
       (row.installment>0 ? loanOrdinal(row.cycle_no)+' ঋণের কিস্তি'+(row.savings>0?' ও সঞ্চয়':''):'সঞ্চয় জমা');
@@ -2281,7 +2281,7 @@ async function memberProfile(request,response,url) {
   const selectedTab=url.searchParams.get('tab');
   const wasEdited=['created','status_saved','basic_saved','identity_saved','contact_saved'].some(key=>url.searchParams.has(key));
   const tab=selectedTab==='cycles'?'cycles':(selectedTab==='documents' || wasEdited) && hasDetails?'documents':'ledger';
-  const tabs = [['ledger','▤ ঋণ ও সঞ্চয় লেনদেন লেজার (Transaction History)'],['cycles','⟳ ঋণ চক্র ইতিহাস (Loan Cycles)'],...(hasDetails?[['documents','▧ গ্রাহক তথ্য ও ডকুমেন্ট']]:[])];
+  const tabs = [['ledger','▤ ঋণ ও সঞ্চয় লেনদেন লেজার'],['cycles','⟳ ঋণ চক্র ইতিহাস'],...(hasDetails?[['documents','▧ গ্রাহক তথ্য ও ডকুমেন্ট']]:[])];
   const profileTabs='<nav class="member-profile-tabs" aria-label="সদস্য প্রোফাইল বিভাগ">'+tabs.map(([key,label])=>
     '<a href="'+path+(key==='ledger'?'':'&amp;tab='+key)+(key==='documents'?'#documents':'')+'"'+(key===tab?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>';
   const meta = access.role==='credit_officer' && !canEdit ? '' :
@@ -2341,6 +2341,7 @@ function memberRegistrationDetails(fields) {
 }
 
 let nidReads=0;
+const banglaDigits=value=>String(value ?? '').replace(/[0-9]/g,digit=>'০১২৩৪৫৬৭৮৯'[Number(digit)]);
 const latinDigits=value=>value.replace(/[০-৯]/g,digit=>String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
 function normalizeNid(value){
   const number=latinDigits((value??'').trim()).replace(/[ -]/g,'');
@@ -2466,7 +2467,7 @@ async function createMember(request, response, session, access) {
 const directoryPageSize = 10;
 
 function staffLabel(staff, roleLabel=officeRoles[staff.role] || 'কর্মকর্তা') {
-  return staff.display_name || roleLabel+' #'+staff.id;
+  return staff.display_name || roleLabel+' #'+banglaDigits(staff.id);
 }
 
 function renderMemberDirectory(rows, access, options) {
@@ -2546,12 +2547,12 @@ function renderMemberDirectory(rows, access, options) {
   const misc = (canRegister?'<a href="/members?register=1">হাতে নিবন্ধন</a> · <a href="/members/nid">NID ফাইল আপলোড</a>':'')+
     (role==='admin'?' · <a href="/members/import">পুরোনো সদস্য যোগ</a> · <a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a> · <a href="'+href({incomplete:filters.incomplete?'':'1'})+'">অসম্পূর্ণ তথ্য</a> · <a href="'+href({former:filters.former?'':'1'})+'">'+(filters.former?'সক্রিয় সদস্য':'পুরোনো অবস্থা')+'</a>':'')+
     (role==='manager'?' <a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>':'');
-  const headers = [['সদস্য','Member'],['দায়িত্বপ্রাপ্ত অফিসার','Officer'],['ঋণ চক্র','Loan Cycle'],['সঞ্চয় স্থিতি','Savings'],['স্ট্যাটাস','Status'],['অ্যাকশন','Actions']];
+  const headers = [['সদস্য',''],['দায়িত্বপ্রাপ্ত অফিসার',''],['ঋণ চক্র',''],['সঞ্চয় স্থিতি',''],['স্ট্যাটাস',''],['অ্যাকশন','']];
   const profile = '/admin/officer?id='+escapeHtml(accountId);
   const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(operator.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
-  const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : (role === 'admin' ? 'সদস্য ব্যবস্থাপনা ও অফিসারভিত্তিক বণ্টন (Admin Member Management)' : 'সদস্য তালিকা (Member List) — অফিসারভিত্তিক');
+  const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : (role === 'admin' ? 'সদস্য ব্যবস্থাপনা ও অফিসারভিত্তিক বণ্টন' : 'সদস্য তালিকা — অফিসারভিত্তিক');
   return renderWorkspace(title,'members',role,
     '<div class="directory-hero'+(qr?'':' no-qr')+'"><div class="member-directory-stats">'+stats+'</div>'+qr+'</div>'+
     '<section class="directory-frame"><div class="directory-filters"><form action="/members" method="get">'+retainedFields+officerSelect+
@@ -2961,9 +2962,9 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
   const taka = v => '৳' + currency.format(Number(v || 0));
   const icon = (glyph, style='') => '<span class="admin-icon '+style+'" aria-hidden="true">'+glyph+'</span>';
 
-  const receipts = report.receipts.map(row => '<li><a href="/print/receipt?id=' + escapeHtml(row.receipt) + '">রসিদ ' + escapeHtml(row.receipt) + '</a> · ' +
+  const receipts = report.receipts.map(row => '<li><a href="/print/receipt?id=' + escapeHtml(row.receipt) + '">রসিদ ' + escapeHtml(banglaDigits(row.receipt)) + '</a> · ' +
     escapeHtml(row.full_name) + ' (' + escapeHtml(row.member_number) + ') · <strong>' +
-    taka(row.amount) + '</strong> <small>· ' + escapeHtml(row.time) +
+    taka(row.amount) + '</strong> <small>· ' + escapeHtml(banglaDigits(row.time)) +
     (row.entered_by ? ' · এন্ট্রি: ' + escapeHtml(row.entered_by) : '') + '</small></li>').join('');
 
   if (pending) {
@@ -2982,7 +2983,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
   const closingLabel=report.closed?'হিসাব বন্ধ':pendingCount?'পোস্ট অপেক্ষমাণ':Number(report.count)?'রসিদ খাতায় পোস্ট হয়েছে':'আদায় নেই';
   const kpiCards = [
     ['↗','green',role==='credit_officer'?'নির্বাচিত দিনের আমার আদায়':'নির্বাচিত দিনের মোট আদায়',taka(report.total),bn.format(Number(report.count||0))+'টি রসিদ'],
-    ['▯','','মোবাইল থেকে আদায় (CO)',taka(report.mobile_total),'মোবাইল সিঙ্ক'],
+    ['▯','','মোবাইল থেকে আদায়',taka(report.mobile_total),'মোবাইল সিঙ্ক'],
     ['▣','','ডেস্কটপ থেকে আদায় (পিসি)',taka(report.desktop_total),'পিসি এন্ট্রি'],
     ['♧','','মোট আদায়কৃত সদস্য',bn.format(Number(report.members_count||0))+' জন','সক্রিয় সংগ্রহ'],
     ['✓',pendingCount?'gold':'green','খাতার অবস্থা',closingLabel,pendingCount?bn.format(pendingCount)+'টি রসিদ বাকি':''],
@@ -2992,7 +2993,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
   ).join('') + '</dl>';
 
   const officerRows = report.officers.map(row => {
-    const roleBadge = row.role === 'credit_officer' ? 'CO' : (officeRoles[row.role] || 'অফিসার');
+    const roleBadge = row.role === 'credit_officer' ? 'ক্রেডিট অফিসার' : (officeRoles[row.role] || 'অফিসার');
     const verified = Number(row.pending_count || 0) === 0;
     const statusHtml = Number(row.total || 0) === 0
       ? '<span class="directory-status">আদায় নেই</span>'
@@ -3132,7 +3133,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     '<span><strong>'+escapeHtml(report.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
   const officerLabel = row => {
-    const roleName = row.role==='credit_officer'?'CO':officeRoles[row.role] || 'কর্মকর্তা';
+    const roleName = row.role==='credit_officer'?'ক্রেডিট অফিসার':officeRoles[row.role] || 'কর্মকর্তা';
     return escapeHtml(row.display_name ? roleName+' '+row.display_name : staffLabel(row,roleName));
   };
   const staffRows = report.officers.map(row=>'<span>'+officerLabel(row)+' ('+bn.format(row.members)+' জন)</span>');
@@ -3169,7 +3170,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       '<input type="hidden" name="member_id" value="'+id+':'+escapeHtml(row.assignment_id)+'">'+inputs('collection-'+id,row.due?.amount)+'<button class="directory-primary">জমা করুন</button></form>' : '';
     const receipt = row.receipt_id ? '<a class="collection-receipt" href="/print/receipt?id='+escapeHtml(row.receipt_id)+'">▤ রসিদ (Receipt)</a>' : '';
     return '<tr><td data-label="সদস্যের তথ্য">'+person(row)+'</td><td data-label="দায়িত্বপ্রাপ্ত অফিসার">'+
-      escapeHtml(row.officer_role==='credit_officer'?'CO':officeRoles[row.officer_role] || '')+'<small>'+escapeHtml(row.officer_name)+'</small></td>'+
+      escapeHtml(row.officer_role==='credit_officer'?'ক্রেডিট অফিসার':officeRoles[row.officer_role] || '')+'<small>'+escapeHtml(row.officer_name)+'</small></td>'+
       '<td data-label="ঋণ চক্র ও কিস্তি">'+escapeHtml(entryDay?dueLabel(row):row.receipt_cycle?loanOrdinal(row.receipt_cycle)+' ঋণ':'—')+'</td>'+
       '<td data-label="কিস্তি আদায়">'+part('installment',row.installment_total)+'</td><td data-label="সঞ্চয় আদায়">'+part('savings',row.savings_total)+'</td>'+
       '<td data-label="এন্ট্রি মাধ্যম"><span class="directory-pill'+(row.entry_source==='mobile'?' mobile-source':'')+'">'+source+'</span></td>'+
@@ -3183,7 +3184,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
   const formAvailable = entryDay && canCollect && options.length;
   const disabled = !entryDay?'পুরোনো দিনের আদায় এখানে দেখা যাবে। নতুন জমা আজকের তারিখে করুন।':
     !canCollect?'এই অ্যাকাউন্টে আদায় এন্ট্রির অনুমতি নেই।':'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য পাওয়া যায়নি।';
-  const quick = '<aside class="collection-quick-panel"><h2>দ্রুত কালেকশন ফর্ম</h2><p class="collection-subtitle">(Quick Collection Entry)</p>'+
+  const quick = '<aside class="collection-quick-panel"><h2>দ্রুত কালেকশন ফর্ম</h2>'+
     (formAvailable ? '<form action="/collection/quick" method="post">'+postFields()+
       '<label for="quick-member">সদস্যের ID / নাম</label><select name="member_id" id="quick-member" required>'+optionMarkup+'</select>'+
       '<div class="quick-selected"><strong>নির্বাচিত সদস্য</strong><div id="quick-member-card"></div></div>'+
@@ -3193,7 +3194,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       '<button class="directory-primary" type="submit">জমা করুন</button></form>' :
       '<p class="member-meta">'+disabled+'</p><label>সদস্যের ID / নাম<input type="text" placeholder="সদস্য বাছুন" disabled></label>'+
       '<label>কিস্তি আদায় পরিমাণ (৳)<input value="৳০" disabled></label><label>সঞ্চয় জমা (৳)<input value="৳০" disabled></label><button disabled>জমা করুন</button>')+'</aside>';
-  const headers = [['সদস্যের তথ্য','Member Details'],['দায়িত্বপ্রাপ্ত অফিসার','Officer'],['ঋণ চক্র ও কিস্তি','Loan Cycle'],['কিস্তি আদায় (৳)',''],['সঞ্চয় আদায় (৳)',''],['এন্ট্রি মাধ্যম','Source'],['অ্যাকশন','Actions']];
+  const headers = [['সদস্যের তথ্য',''],['দায়িত্বপ্রাপ্ত অফিসার',''],['ঋণ চক্র ও কিস্তি',''],['কিস্তি আদায় (৳)',''],['সঞ্চয় আদায় (৳)',''],['এন্ট্রি মাধ্যম',''],['অ্যাকশন','']];
   const table = '<div class="directory-table-wrap"><table class="directory-table collection-desk-table"><thead><tr>'+
     headers.map(([label,en])=>'<th scope="col">'+label+(en?'<small>'+en+'</small>':'')+'</th>').join('')+
     '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧','এই তালিকায় কোনো সদস্য বা আদায় পাওয়া যায়নি।',
@@ -3560,7 +3561,7 @@ async function memberSavings(request, response, url) {
 
 function renderCashClosing(date, report, role) {
   if (report.counted !== null && report.counted !== undefined) {
-    return '<h2 id="daily-cash-closing">দৈনিক সমাপনী</h2><p role="status">দিন বন্ধ হয়েছে। গোনা নগদ ৳' + escapeHtml(report.counted) + '।</p>';
+    return '<h2 id="daily-cash-closing">দৈনিক সমাপনী</h2><p role="status">দিন বন্ধ হয়েছে। গোনা নগদ ৳' + escapeHtml(banglaDigits(report.counted)) + '।</p>';
   }
   if (report.latest_closed && date <= report.latest_closed) {
     return '<h2 id="daily-cash-closing">দৈনিক সমাপনী</h2><p>তারিখটি বন্ধ হওয়া হিসাবের সময়সীমায় পড়েছে।</p>';
@@ -4537,7 +4538,7 @@ async function closingOverview(request,response,url) {
 }
 
 function cashbookPage(date, report, role, notice = '') {
-  const money = value => '৳' + escapeHtml(value);
+  const money = value => '৳' + escapeHtml(banglaDigits(value));
   const summary = '<dl class="ledger-summary">' +
     [['আগের বইয়ের নগদ', report.opening], ['দিনের প্রাপ্তি', report.received], ['দিনের প্রদান', report.paid], ['দিনশেষের বইয়ের নগদ', report.closing]]
       .map(([label, amount]) => '<div><dt>' + label + '</dt><dd>' + money(amount) + '</dd></div>').join('') + '</dl>';
@@ -4551,7 +4552,7 @@ function cashbookPage(date, report, role, notice = '') {
     '<form action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
     '<input id="cashbook-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
     '<button type="submit">হিসাব দেখুন</button></form>' +
-    '<p>হিসাবের তারিখ: <time datetime="' + escapeHtml(date) + '">' + escapeHtml(date) + '</time></p>' + summary + renderCashClosing(date, report, role) +
+    '<p>হিসাবের তারিখ: <time datetime="' + escapeHtml(date) + '">' + escapeHtml(memberDate(date)) + '</time></p>' + summary + renderCashClosing(date, report, role) +
     '<h2>দিনের পোস্ট করা নগদ লেনদেন</h2>' +
     (recent ? '<div class="table-scroll"><table><thead><tr><th scope="col">জার্নাল</th><th scope="col">বিবরণ</th>' +
       '<th scope="col">প্রাপ্তি</th><th scope="col">প্রদান</th></tr></thead><tbody>' + recent + '</tbody></table></div>'
@@ -4726,7 +4727,7 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
   const pagination = '<div class="directory-pagination"><span>'+(total?bn.format((page-1)*directoryPageSize+1)+' থেকে '+bn.format((page-1)*directoryPageSize+rows.length)+' দেখানো হচ্ছে (মোট '+bn.format(total)+')':'মোট ০টি আবেদন')+
     '</span><nav aria-label="আবেদনের পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+pages.map((n,i)=>(i && n-pages[i-1]>1?'<span>…</span>':'')+
     pageLink(n,bn.format(n))).join('')+(page<last?pageLink(page+1,'›'):'')+'</nav></div>';
-  const headers = [['সদস্যের তথ্য','Member Info'],['ঋণ চক্র','Loan Cycle'],['আবেদনের পরিমাণ ও মেয়াদ',''],['তদন্ত ও সুপারিশ','CO Recommendation'],['স্ট্যাটাস','Status'],['ম্যানেজার অ্যাকশন','Actions']];
+  const headers = [['সদস্যের তথ্য',''],['ঋণ চক্র',''],['আবেদনের পরিমাণ ও মেয়াদ',''],['তদন্ত ও সুপারিশ',''],['স্ট্যাটাস',''],['ম্যানেজার অ্যাকশন','']];
   const operator = '<a class="desk-identity" href="/admin/officer?id='+accountId+'">'+(stats.has_photo?'<img src="/admin/officer/photo?id='+accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(stats.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>';
   const picker = '/loans/new';
@@ -5363,13 +5364,13 @@ async function annualAudit(request, response, url) {
     "'debit',round(debit,2)::text,'credit',round(credit,2)::text,'balance',round(balance,2)::text)",
     "ORDER BY label,account_code),'[]'::json)) FROM balances;",
   ].join(' '),reportQueryOptions));
-  const amount = value => '৳' + escapeHtml(value.startsWith('-') ? value.slice(1) : value);
+  const amount = value => '৳' + escapeHtml(banglaDigits(value.startsWith('-') ? value.slice(1) : value));
   const balance = value => amount(value) + (value === '0.00' ? '' : value.startsWith('-') ? ' ক্রেডিট' : ' ডেবিট');
   const rows = report.rows.map(row => '<tr><th scope="row">' + escapeHtml(row.label) +
     '</th><td class="amount">' + balance(row.opening) + '</td><td class="amount">' + amount(row.debit) +
     '</td><td class="amount">' + amount(row.credit) + '</td><td class="amount">' + balance(row.balance) + '</td></tr>').join('');
-  const totals = printFacts([['শুরুর তারিখ',from],['হিসাব নেওয়া হয়েছে',through],['অর্থবছর শেষ',end],
-    ['পোস্ট করা জার্নাল',String(report.entries)],['মোট লেনদেন ডেবিট',amount(report.totals[0])],
+  const totals = printFacts([['শুরুর তারিখ',memberDate(from)],['হিসাব নেওয়া হয়েছে',memberDate(through)],['অর্থবছর শেষ',memberDate(end)],
+    ['পোস্ট করা জার্নাল',banglaDigits(report.entries)],['মোট লেনদেন ডেবিট',amount(report.totals[0])],
     ['মোট লেনদেন ক্রেডিট',amount(report.totals[1])],['শেষের মোট ডেবিট ব্যালেন্স',amount(report.totals[2])],
     ['শেষের মোট ক্রেডিট ব্যালেন্স',amount(report.totals[3])]]);
   const table = rows ? '<div class="table-scroll"><table><thead><tr><th scope="col">খাত</th><th scope="col">শুরুর ব্যালেন্স</th>' +
