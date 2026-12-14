@@ -531,9 +531,11 @@ function protectOfficeForms() {
     if (action.origin !== location.origin) return;
     if (action.pathname === '/logout') {
       if (dirtyForms.size) {
-        event.preventDefault();
-        show('সংরক্ষণ না করা তথ্য আছে। আগে জমা দিন বা ফর্মের লেখা বাতিল করুন।');
-        notice.scrollIntoView({block:'nearest'});
+        if (!window.confirm('সংরক্ষণ না করা তথ্য আছে। লেখা বাদ দিয়ে অ্যাকাউন্ট থেকে বের হবেন?')) {
+          event.preventDefault();
+        } else {
+          window.removeEventListener('beforeunload',warnBeforeLeaving);
+        }
       }
       return;
     }
@@ -1016,6 +1018,8 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
     'Content-Security-Policy': workspaceSecurityPolicy(),
+    'Referrer-Policy': 'same-origin',
+    'Permissions-Policy': 'camera=(self), geolocation=()',
     'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
@@ -5801,6 +5805,10 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   server.listen(3100, '127.0.0.1');
+  setInterval(() => {
+    query('DELETE FROM vidyanidhi.staff_sessions WHERE expires_at<=now();')
+      .catch(error=>console.warn('Expired office session cleanup failed',error.databaseCode || error.code || error.name));
+  }, 60 * 60 * 1000).unref();
 }
 
 export { adminMasterPage, collectionPage, logoBytes, normalizedAmount, officeSessionHash, server, workspaceSecurityPolicy };
