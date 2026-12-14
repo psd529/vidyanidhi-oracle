@@ -99,7 +99,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     }
     if (process.env.VIDYANIDHI_TEST_QR) {
       sql('UPDATE vidyanidhi.staff_accounts SET allow_photo_sync=true WHERE id='+account+'; UPDATE vidyanidhi.societies SET mobile_photo_sync=true;');
-      const transfer=await fetch(running.origin+'/photo-transfer',{
+      const transfer=await fetch(running.origin+'/photo-transfer/start',{
         method:'POST',redirect:'manual',headers:{...headers,'content-type':'application/x-www-form-urlencoded'},
         body:new URLSearchParams({kind:'nid'}),
       });
