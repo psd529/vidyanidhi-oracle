@@ -5578,7 +5578,8 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (request.url === '/healthz') {
       if (request.method !== 'GET') return response.writeHead(405, { Allow: 'GET' }).end();
       try {
-        await query('SELECT 1;');
+        const encoding=await query('SHOW server_encoding;');
+        if (encoding !== 'UTF8') return send(response,503,'{"status":"unavailable","database":"unsupported_encoding"}','application/json; charset=utf-8');
         return send(response, 200, '{"status":"ok","database":"ok"}', 'application/json; charset=utf-8');
       } catch {
         return send(response, 503, '{"status":"unavailable","database":"unavailable"}', 'application/json; charset=utf-8');
