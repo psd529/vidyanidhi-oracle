@@ -64,7 +64,7 @@ test('mobile dock always has four daily sections plus more', () => {
     assert.equal((html.match(/class="mobile-tab"/g) || []).length, 5);
     assert.match(html, /আজকের কাজ[\s\S]*আদায়[\s\S]*সদস্য[\s\S]*ঋণ[\s\S]*আরও/);
     assert.match(html, /<details class="mobile-more" data-current>/);
-    assert.match(html, /আরও বিভাগ/);
+    assert.match(html, /সব বিভাগ/);
   }
 });
 
@@ -139,4 +139,12 @@ test('loan directory is Bengali-first with one focus and three numbers', () => {
   assert.match(html,/ঋণের ডাল[\s\S]*ঋণ সিদ্ধান্ত বাকি/);
   assert.equal((html.match(/class="module-three"/g)||[]).length,1);
   assert.doesNotMatch(html,/Member Info|Loan Cycle|CO Recommendation|>Status<|>Actions<|পেন্ডিং|অ্যাকশন|স্ট্যাটাস/);
+});
+
+test('live audit regressions stay fixed', async () => {
+  const source = await import('node:fs').then(fs => fs.readFileSync(new URL('../server.mjs', import.meta.url), 'utf8'));
+  assert.doesNotMatch(source, /eyebrow:'শিকড় ও কাণ্ড',\.\.\.closingModuleFocus\(\{todayClosed:Boolean\(data\.today\)[^}]*\}\),numbers:\[\n      \['আজকের সমাপনী',data\.today\?'হয়েছে':'বাকি',data\.latest\?'সর্বশেষ '\+showDay\(data\.latest\):'এখনো সমাপনী নেই'\],\n      \['মাসের সমাপনী'/);
+  const mobile = mobileWorkspaceNavigation('admin', 'members');
+  for (const href of ['/office','/reports/daily','/members/quick-assignment','/loans/second','/reports/loan-arrears']) assert.match(mobile, new RegExp(href.replaceAll('/', '\\/')));
+  assert.doesNotMatch(source, /Admin Member Management|Date & Time|সক্রিয় \(Active\)/);
 });

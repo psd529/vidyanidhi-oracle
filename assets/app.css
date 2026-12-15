@@ -1896,3 +1896,28 @@ thead, tfoot { background: #f0f3fa; }
   main table{display:table}
   @media (max-width:720px){ main{overflow-x:hidden} .dashboard-three dd{font-size:1.55rem} }
 }
+
+/* Live audit fixes */
+@media screen {
+  ::view-transition-old(root),::view-transition-new(root){animation:none!important}
+  .workspace-header h1,.desk-title,.admin-title{overflow-wrap:anywhere}
+}
+@media screen and (max-width:720px){
+  body{padding-bottom:6.5rem}
+  .workspace-main,.admin-main,.desk-main{padding-bottom:6.5rem}
+  .mobile-menu-panel{max-height:72vh;overflow:auto}
+}
+.calendar-grid-wrap{background:#fff;border:1px solid #d7e5dc;border-top:3px solid #d8b45f;border-radius:18px;padding:16px;margin:14px 0}
+.calendar-week,.calendar-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center}
+.calendar-week span{font-weight:800;color:#0a5c46;font-size:.82rem}
+.calendar-cell{min-height:52px;border:1px solid #e2eee7;border-radius:12px;display:grid;place-items:center;font-weight:800;background:#f7fbf8}
+.calendar-cell small{color:#b42318;font-size:.7rem}
+.calendar-cell.is-closed{background:#fdecea;border-color:#f3b8b1}
+.calendar-cell.is-today{outline:3px solid #d8b45f}
+.tree-limb{stroke:#f0d48a!important;stroke-width:9!important;stroke-linecap:round;opacity:.95}
+.tree-trunk{stroke:#8a5a2b!important;stroke-width:24!important;stroke-linecap:round}
+#documents{scroll-margin-top:110px}
+.loan-member-picker{list-style:none;padding:0;display:grid;gap:8px}
+.loan-member-picker a{display:block;background:#fff;border:1px solid #d7e5dc;border-left:4px solid #d8b45f;border-radius:14px;padding:13px 16px;font-weight:800;color:#07392c;text-decoration:none}
+.loan-member-picker a:hover{background:#eef7f1;transform:translateX(3px)}
+@media screen and (max-width:900px){.assignment-workspace{display:flex;flex-direction:column}.assignment-sidebar{order:-1}}

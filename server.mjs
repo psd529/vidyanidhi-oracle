@@ -281,6 +281,9 @@ const workspaceSections = [
     ['alert-pending','/reports/daily?pending=1','রসিদ পোস্ট বাকি — হিসাব মেলাতে দেখুন'],
     ['alert-loans','/loans?pending=1','ঋণ সিদ্ধান্ত বাকি — আবেদন দেখুন'],
     ['alert-arrears','/reports/loan-arrears','বকেয়া ঋণ — আদায়ে নজর দিন',['admin','manager']],
+    ['alert-assignment','/members/quick-assignment','সদস্য বরাদ্দ বাকি — সেটআপ শেষ করুন',['admin']],
+    ['alert-opening','/reports/opening-balances','প্রারম্ভিক হিসাব বাকি — শিকড় মেলান',['admin']],
+    ['alert-incomplete','/members?incomplete=1','অসম্পূর্ণ প্রোফাইল — তথ্য পূর্ণ করুন',['admin']],
   ]},
 ];
 
@@ -335,8 +338,8 @@ function mobileWorkspaceNavigation(role, active) {
   return '<nav class="mobile-navigation" aria-label="মোবাইল নেভিগেশন">'+tabs.join('')+
     '<details class="mobile-more"'+(moreCurrent?' data-current':'')+'><summary class="mobile-tab">'+
     '<span class="mobile-tab-icon" aria-hidden="true">⋯</span><span class="mobile-more-label">আরও</span><span class="mobile-close-label">বন্ধ</span></summary>'+
-    '<div class="mobile-menu-panel"><div class="mobile-menu-heading"><strong>আরও বিভাগ</strong><small>সঞ্চয়, খরচ, হিসাব, রিপোর্ট ও সতর্কতা</small></div>'+
-    '<div class="nav section-nav">'+sectionNavigation(role,active,{moreOnly:true,expandAll:true})+'</div></div></details></nav><script>'+mobileNavigationScript+'</script>';
+     '<div class="mobile-menu-panel"><div class="mobile-menu-heading"><strong>সব বিভাগ</strong><small>অফিস ডেস্ক, রসিদ, বরাদ্দ, ঋণ, সঞ্চয়, হিসাব ও সতর্কতা</small></div>'+
+    '<div class="nav section-nav">'+sectionNavigation(role,active,{expandAll:true})+'</div></div></details></nav><script>'+mobileNavigationScript+'</script>';
 }
 
 function enhanceMobileNavigation() {
@@ -535,7 +538,6 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   <title>${title} | বিদ্যানিধি</title>
   ${favicon}
   <link rel="stylesheet" href="${workspaceStyleUrl}">
-  ${motion ? '<style>@media screen and (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}</style>' : ''}
   ${printable ? '<style>'+watermarkStyle+'</style>' : ''}
 </head>
 <body${pageClasses?' class="'+pageClasses+'"':''}>
@@ -897,7 +899,10 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     (Number(summary.pending)>0 ? {title:'রসিদ হিসাবভুক্তি দেখুন',detail:money.format(Number(summary.pending))+'টি রসিদ পোস্টের অপেক্ষায় আছে।',href:'/reports/daily?pending=1',action:'রসিদ দেখুন'} :
       remainingMembers>0 ? {title:'আদায় শুরু করুন',detail:money.format(remainingMembers)+' জন সদস্যের আদায় এখনো বাকি।',href:'/collection',action:'আদায়ে যান'} :
       {title:'আজকের আদায় শেষ',detail:'বরাদ্দের সব সদস্যের আদায় হয়েছে। রসিদ মিলিয়ে নিন।',href:'/reports/daily',action:'রসিদ দেখুন'}) :
-    (Number(summary.loans)>0 ? {title:'ঋণ অনুমোদন দেখুন',detail:money.format(Number(summary.loans))+'টি আবেদন সিদ্ধান্তের অপেক্ষায় আছে।',href:'/loans?pending=1',action:'ঋণ দেখুন'} :
+    (Number(summary.unassigned)>0 ? {title:'সদস্য বরাদ্দ বাকি',detail:money.format(Number(summary.unassigned))+' জন সদস্য এখনো অফিসারের অধীনে যাননি। সেটআপ শেষ না হলে আদায় আটকে থাকবে।',href:'/members/quick-assignment',action:'বরাদ্দ দেখুন'} :
+      summary.opening_posted===false ? {title:'প্রারম্ভিক হিসাব বাকি',detail:'শিকড়ের স্থিতি পোস্ট না হলে হিসাব সম্পূর্ণ হবে না।',href:'/reports/opening-balances',action:'প্রারম্ভিক হিসাব দেখুন'} :
+      Number(summary.incomplete)>0 ? {title:'অসম্পূর্ণ প্রোফাইল',detail:money.format(Number(summary.incomplete))+' জন সদস্যের তথ্য বাকি।',href:'/members?incomplete=1',action:'প্রোফাইল দেখুন'} :
+      Number(summary.loans)>0 ? {title:'ঋণ অনুমোদন দেখুন',detail:money.format(Number(summary.loans))+'টি আবেদন সিদ্ধান্তের অপেক্ষায় আছে।',href:'/loans?pending=1',action:'ঋণ দেখুন'} :
       Number(summary.arrears_count)>0 ? {title:'বকেয়া কিস্তিতে নজর দিন',detail:money.format(Number(summary.arrears_count))+'টি বকেয়া কিস্তি আছে।',href:'/reports/loan-arrears',action:'বকেয়া দেখুন'} :
       Number(summary.new_members)>0 ? {title:'নতুন সদস্য দেখুন',detail:'আজ '+money.format(Number(summary.new_members))+' জন নতুন সদস্য নিবন্ধিত হয়েছেন।',href:'/members',action:'সদস্য দেখুন'} :
       {title:'আজ সব ঠিক আছে',detail:'জরুরি কোনো কাজ বাকি নেই। আজকের আদায় দেখে নিন।',href:'/reports/daily',action:'আজকের রসিদ দেখুন'});
@@ -992,6 +997,8 @@ async function officeSummary(session, date) {
     '(SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(pc.society_id,pc.id) AND j.posted_at IS NOT NULL)),',
     "'loans', (SELECT count(*) FROM actor JOIN vidyanidhi.loan_applications l USING (society_id)",
     "WHERE actor.role IN ('admin','manager') AND l.decision IS NULL),",
+    "'unassigned',(SELECT count(*) FROM actor JOIN vidyanidhi.members m USING(society_id) WHERE actor.role IN ('admin','manager') AND m.status='active' AND NOT EXISTS(SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id,a.member_id)=(m.society_id,m.id) AND a.released_at IS NULL)),",
+    "'opening_posted',EXISTS(SELECT 1 FROM vidyanidhi.office_opening_postings p WHERE p.society_id=(SELECT society_id FROM actor)),",
     "'incomplete', (SELECT count(*) FROM actor JOIN vidyanidhi.members m USING (society_id)",
     "WHERE actor.role = 'admin' AND m.status='active' AND " + memberIncompleteSql + "));",
   ].join(' ')));
@@ -1305,14 +1312,14 @@ function officerPanel({error='',created='',createdId='',password='',accounts=[],
     escapeHtml(staffLabel(account))+'</strong></a><small>'+escapeHtml(account.email)+'</small></td><td data-label="পদবি">'+officeRoles[account.role]+
     '</td><td data-label="সদস্য সংখ্যা">'+number.format(account.member_count)+' জন সদস্য</td><td data-label="অ্যাক্সেস পারমিশন"><div class="permission-switches">'+
     switches(account)+'</div></td><td data-label="অবস্থা"><span class="permission-status'+(account.enabled&&!account.password_change_required?'':' off')+'">'+
-    (account.enabled?(account.password_change_required?'পাসওয়ার্ড বদল বাকি':'সক্রিয় (Active)'):'নিষ্ক্রিয়')+'</span></td><td data-label="কাজ">'+actions(account)+'</td></tr>').join('');
+    (account.enabled?(account.password_change_required?'পাসওয়ার্ড বদল বাকি':'সক্রিয়'):'নিষ্ক্রিয়')+'</span></td><td data-label="কাজ">'+actions(account)+'</td></tr>').join('');
   const table='<div class="directory-frame"><div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+
     ['অফিসারের নাম','পদবি','সদস্য সংখ্যা','অনুমতি','অবস্থা','কাজ'].map(label=>'<th scope="col">'+label+'</th>').join('')+
     '</tr></thead><tbody>'+rows+'</tbody></table>'+(rows?'':'<p class="approval-empty">এখনও কর্মকর্তা যুক্ত হয়নি।</p>')+'</div></div>';
   const switchEditor=(kind,label,value)=>permissionToggle(officerPermissionsPath,'staff',selected.id,kind,label,value);
   const editor=selected?'<section class="permissions-editor" id="permission-editor"><h2>'+escapeHtml(staffLabel(selected))+' · পারমিশন</h2>'+
-    '<div class="permission-editor-tools">'+switchEditor('desktop','ডেস্কটপ এন্ট্রি',selected.allow_desktop_collection)+
-    switchEditor('mobile','মোবাইল কালেকশন',selected.allow_mobile_collection)+switchEditor('photo','মোবাইল QR ছবি সিঙ্ক',selected.allow_photo_sync)+
+    '<div class="permission-editor-tools">'+switchEditor('desktop','ডেস্কটপ এন্ট্রি',collectionEnabled(selected)&&selected.allow_desktop_collection)+
+    switchEditor('mobile','মোবাইল কালেকশন',collectionEnabled(selected)&&selected.allow_mobile_collection)+switchEditor('photo','মোবাইল QR ছবি সিঙ্ক',settings.mobile_photo_sync&&selected.allow_photo_sync&&(selected.can_register_members||selected.can_edit_members))+
     switchEditor('edit','সদস্য সম্পাদনা',selected.can_edit_members)+(selected.role==='manager'?
       switchEditor('collection','বরাদ্দকৃত সদস্যের আদায়',selected.can_collect_members)+switchEditor('register','সদস্য নিবন্ধন ও NID সিঙ্ক',selected.can_register_members)+
       switchEditor('assign','সদস্য বরাদ্দ',selected.can_manage_assignments)+switchEditor('delete','সদস্য স্থায়ীভাবে মুছার অনুমতি',selected.can_delete_members):
@@ -1542,7 +1549,7 @@ async function quickAssignment(request,response,url) {
     '<button type="submit" class="directory-primary" form="assignment-submit" id="assignment-bulk"'+(officers.length?'':' disabled')+'>নির্বাচিতদের বরাদ্দ করুন</button></div>'+
     (undo?'<form method="post" action="'+route+'"><button class="button-secondary" name="undo" value="'+undo.token+'">শেষ বরাদ্দ ফিরিয়ে নিন</button></form>':'')+
     '</aside></div><script>'+quickAssignmentScript+'</script>';
-  return send(response,200,renderWorkspace('সদস্য ব্যবস্থাপনা','members','admin',content,
+  return send(response,200,renderWorkspace('দ্রুত সদস্য বরাদ্দ','assignment','admin',content,
     {directory:{action:'<a href="/members">সদস্য তালিকায় ফিরুন</a>'}}));
 }
 
@@ -2112,7 +2119,7 @@ async function memberLedger(scope, canSeeWithdrawals) {
 
 function memberLedgerTable(rows, money) {
   const time = new Intl.DateTimeFormat('bn-BD',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Dhaka'});
-  const headers = [['তারিখ ও সময়','Date & Time'],['বিবরণ','Particulars'],['সংগ্রহকারী অফিসার','Officer'],['কিস্তি আদায় (৳)',''],['সঞ্চয় জমা (৳)',''],['লেনদেন মাধ্যম',''],['সঞ্চয় স্থিতি',''],['রসিদ','']];
+  const headers = [['তারিখ ও সময়',''],['বিবরণ',''],['সংগ্রহকারী অফিসার',''],['কিস্তি আদায় (৳)',''],['সঞ্চয় জমা (৳)',''],['লেনদেন মাধ্যম',''],['সঞ্চয় স্থিতি',''],['রসিদ','']];
   const lines = rows.map(row => {
     const description = row.kind==='withdrawal'?'সঞ্চয় উত্তোলন':row.kind==='fund'?'আপৎকালীন তহবিল':!row.posted?'হিসাবভুক্তির অপেক্ষায়':
       (row.installment>0 ? loanOrdinal(row.cycle_no)+' ঋণের কিস্তি'+(row.savings>0?' ও সঞ্চয়':''):'সঞ্চয় জমা');
@@ -2659,7 +2666,7 @@ function renderMemberDirectory(rows, access, options) {
   const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(operator.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
-  const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : (role === 'admin' ? 'সদস্য ব্যবস্থাপনা ও অফিসারভিত্তিক বণ্টন (Admin Member Management)' : 'সদস্য তালিকা (Member List) — অফিসারভিত্তিক');
+  const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : (role === 'admin' ? 'সদস্য ব্যবস্থাপনা ও অফিসারভিত্তিক বণ্টন' : 'সদস্য তালিকা — অফিসারভিত্তিক');
   return renderWorkspace(title,'members',role,
     '<div class="directory-hero'+(qr?'':' no-qr')+'"><div class="member-directory-stats">'+stats+'</div>'+qr+'</div>'+
     '<section class="directory-frame"><div class="directory-filters"><form action="/members" method="get">'+retainedFields+officerSelect+
@@ -2735,7 +2742,6 @@ async function members(request, response, url) {
     (incomplete ? 'AND '+memberIncompleteSql+' ' : '')+
     (officerFilter ? 'AND assigned.officer_id='+officerFilter+' ' : '')+
     (loanState ? 'AND state.loan_state='+sqlText(loanState)+' ' : '')+
-    (savingsOnly ? 'AND EXISTS(SELECT 1 FROM vidyanidhi.savings_accounts s WHERE (s.society_id,s.member_id)=(m.society_id,m.id)) ' : '')+
     'AND (strpos(lower(normalize(m.full_name)), lower(normalize(' + termSql + '))) > 0 ' +
     "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0"+mobileSearch+") " +
     'ORDER BY m.full_name,m.id LIMIT '+directoryPageSize+' OFFSET ' + ((page - 1)*directoryPageSize) + ') AS m;'
@@ -4472,11 +4478,7 @@ async function openingBalanceReview(request,response) {
     '<form id="opening-form" method="post" action="'+path+'"><input type="hidden" name="revision" value="'+escapeHtml(revision)+'">'+
     '<section class="opening-section"><h2>অফিসের মোট স্থিতি</h2><label>স্থিতির তারিখ<input name="day" type="date" required max="'+today+'" value="'+escapeHtml(values.get('day')??'')+'"></label>'+
     '<p>বিদ্যানিধিতে কাজ শুরুর আগের দিনের যাচাই করা স্থিতি দিন।</p>'+
-    moduleFocusPanel({eyebrow:'শিকড় ও কাণ্ড',...closingModuleFocus({todayClosed:Boolean(data.today),monthClosed:Boolean(periods.month),yearClosed:Boolean(periods.year),closedMonths:Number(periods.closed_months)}),numbers:[
-      ['আজকের সমাপনী',data.today?'হয়েছে':'বাকি',data.latest?'সর্বশেষ '+showDay(data.latest):'এখনো সমাপনী নেই'],
-      ['মাসের সমাপনী',number.format(data.month)+' দিন',periods.month?'মাস বন্ধ হয়েছে':'মাস খোলা আছে'],
-      ['বছরের মাস',number.format(periods.closed_months)+' / ১২',periods.year?'অর্থবছর বন্ধ':'অর্থবছর খোলা আছে'],
-    ]})+'<div class="closing-grid" id="closing-periods">'+['debit','credit'].map(side=>'<fieldset><legend>'+(side==='debit'?'সম্পদ · ডেবিট':'দায় ও মূলধন · ক্রেডিট')+'</legend>'+
+    '<div class="closing-grid">'+['debit','credit'].map(side=>'<fieldset><legend>'+(side==='debit'?'সম্পদ · ডেবিট':'দায় ও মূলধন · ক্রেডিট')+'</legend>'+
       accounts.filter(account=>account[2]===side).map(([key,label])=>'<label>'+label+' (৳)<input name="'+key+'" inputmode="decimal" required value="'+
       escapeHtml(values.get(key)??'0')+'"></label>').join('')+'</fieldset>').join('')+'</div></section>'+
     '<section class="opening-section"><h2>সদস্যভিত্তিক তথ্য</h2><p>পুরোনো ঋণ বা সঞ্চয় থাকলে প্রযোজ্য অংশ খুলে Excel থেকে শিরোনাম ছাড়া সারিগুলো পেস্ট করুন।</p>'+
@@ -4555,7 +4557,7 @@ async function monthlyPayables(request,response,url) {
     '<label>পাওনাদার<input name="creditor" maxlength="100" required></label><label>কিস্তির স্বতন্ত্র নম্বর<input name="reference" maxlength="60" required></label>'+
     '<label>পরিশোধের নির্ধারিত তারিখ<input name="due" type="date" required></label><label>আসল (৳)<input name="principal" inputmode="decimal" value="0" required></label>'+
     '<label>সুদ বা খরচ (৳)<input name="expense" inputmode="decimal" value="0" required></label><button>কিস্তি তালিকায় যোগ করুন</button></form></details>':'';
-  return send(response,error?400:200,renderWorkspace('সমিতির মাসিক দায়','payables',access.role,
+  return send(response,error?400:200,renderWorkspace('মাসিক খরচ ও দায়','payables',access.role,
     '<form class="closing-filter" method="get" action="'+route+'"><label for="payable-month">মাস বেছে নিন</label>'+
     '<input id="payable-month" type="month" name="month" value="'+month+'" required><button>দেখুন</button></form>'+
     moduleFocusPanel({eyebrow:'খরচ ও দায়',...expenseModuleFocus({pending:Number(report.pending),total:Number(report.total)}),numbers:[
@@ -4631,6 +4633,7 @@ async function closingOverview(request,response,url) {
     '<button name="period" value="'+period+'">'+label+' বন্ধ করুন</button></form></details>':'';
   return send(response,error?409:200,renderWorkspace('হিসাব সমাপনী','closing',access.role,
     (error?'<p role="alert">'+error+'</p>':url.searchParams.has('closed')?'<p role="status">সমাপনী সংরক্ষিত হয়েছে।</p>':'')+
+    moduleFocusPanel({eyebrow:'শিকড় ও কাণ্ড',...closingModuleFocus({todayClosed:Boolean(data.today),monthClosed:Boolean(periods.month),yearClosed:Boolean(periods.year),closedMonths:Number(periods.closed_months)}),numbers:[['আজকের সমাপনী',data.today?'হয়েছে':'বাকি',data.latest?'সর্বশেষ '+showDay(data.latest):'এখনো সমাপনী নেই'],['মাসের সমাপনী',number.format(data.month)+' দিন',periods.month?'মাস বন্ধ হয়েছে':'মাস খোলা আছে'],['বছরের মাস',number.format(periods.closed_months)+' / ১২',periods.year?'অর্থবছর বন্ধ':'অর্থবছর খোলা আছে']]})+
     '<form class="closing-filter" method="get" action="/reports/closing"><label for="closing-month">পর্যালোচনার মাস</label>'+
     '<input type="month" id="closing-month" name="month" value="'+requested+'" max="'+currentMonth+'" required><button>দেখুন</button></form>'+
     '<div class="closing-grid">'+
@@ -4820,13 +4823,13 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
     segment('officer','','সকল')+staff.map(item=>segment('officer',item.id,escapeHtml(staffLabel(item)))).join('')+'</nav>';
   const cycles = '<nav class="directory-segments" aria-label="ঋণ চক্র"><span>ঋণ চক্র</span>'+segment('cycle','','সকল')+
     [...new Set([1,2,3,4,...(stats.cycles || []),Number(filters.cycle)])].filter(Boolean).sort((a,b)=>a-b).map(value=>segment('cycle',value,loanOrdinal(value)+' ঋণ')).join('')+'</nav>';
-  const pending = '<nav class="directory-segments" aria-label="আবেদন অবস্থা"><a href="'+href({pending:filters.pending?'':'1'})+'"'+
+  const pending = '<nav class="directory-segments" aria-label="আবেদন অবস্থা"><span>অবস্থা</span><a href="'+href({pending:''})+'"'+(!filters.pending?' aria-current="true"':'')+'>সকল</a><a href="'+href({pending:'1'})+'"'+
     (filters.pending?' aria-current="true"':'')+'>সিদ্ধান্ত বাকি</a></nav>';
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(n=>n>=1&&n<=last).sort((a,b)=>a-b);
   const pageLink = (n,label) => '<a href="'+href({page:n})+'"'+(n===page && label===bn.format(n)?' aria-current="page"':'')+'>'+label+'</a>';
   const pagination = '<div class="directory-pagination"><span>'+(total?bn.format((page-1)*directoryPageSize+1)+' থেকে '+bn.format((page-1)*directoryPageSize+rows.length)+' দেখানো হচ্ছে (মোট '+bn.format(total)+')':'মোট ০টি আবেদন')+
-    '</span><nav aria-label="আবেদনের পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+pages.map((n,i)=>(i && n-pages[i-1]>1?'<span>…</span>':'')+
-    pageLink(n,bn.format(n))).join('')+(page<last?pageLink(page+1,'›'):'')+'</nav></div>';
+    '</span>'+(total?'<nav aria-label="আবেদনের পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+pages.map((n,i)=>(i && n-pages[i-1]>1?'<span>…</span>':'')+
+    pageLink(n,bn.format(n))).join('')+(page<last?pageLink(page+1,'›'):'')+'</nav>':'')+'</div>';
   const headers = ['সদস্য','ঋণ চক্র','পরিমাণ ও মেয়াদ','তদন্ত ও সুপারিশ','অবস্থা','কাজ'];
   const operator = '<a class="desk-identity" href="/admin/officer?id='+accountId+'">'+(stats.has_photo?'<img src="/admin/officer/photo?id='+accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(stats.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>';
@@ -4877,7 +4880,15 @@ async function societyCalendar(request, response) {
     '<label for="calendar-action">অবস্থা</label><select id="calendar-action" name="action"><option value="close">বন্ধ</option>' +
     '<option value="open">খোলা</option></select><button type="submit">সংরক্ষণ করুন</button></form>' : '';
   const upcoming = days.filter(day => day >= localReportDate.format(new Date())).slice(0, 60);
-  return send(response, 200, renderWorkspace('সমিতির ক্যালেন্ডার', 'calendar', access.role, form +
+  const todayKey=localReportDate.format(new Date()); const [cy,cm]=todayKey.split('-').map(Number);
+  const first=new Date(Date.UTC(cy,cm-1,1)); const daysInMonth=new Date(Date.UTC(cy,cm,0)).getUTCDate();
+  const closedSet=new Set(days); const bnDay=new Intl.NumberFormat('bn-BD');
+  const monthName=new Intl.DateTimeFormat('bn-BD',{month:'long',year:'numeric',timeZone:'UTC'}).format(first);
+  let cells=''; for(let i=0;i<first.getUTCDay();i++)cells+='<span></span>';
+  for(let d=1;d<=daysInMonth;d++){const key=cy+'-'+String(cm).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+    cells+='<span class="calendar-cell'+(closedSet.has(key)?' is-closed':'')+(key===todayKey?' is-today':'')+'">'+bnDay.format(d)+(closedSet.has(key)?'<small>বন্ধ</small>':'')+'</span>';}
+  const grid='<section class="calendar-grid-wrap"><h2>'+monthName+'</h2><div class="calendar-week"><span>রবি</span><span>সোম</span><span>মঙ্গল</span><span>বুধ</span><span>বৃহস্পতি</span><span>শুক্র</span><span>শনি</span></div><div class="calendar-grid">'+cells+'</div></section>';
+  return send(response, 200, renderWorkspace('সমিতির ক্যালেন্ডার', 'calendar', access.role, form + grid +
     '<h2>পরবর্তী বন্ধের দিন</h2>' + (upcoming.length ? '<ul class="items">' + upcoming.map(day => '<li><time datetime="' +
       escapeHtml(day) + '">' + escapeHtml(day) + '</time></li>').join('') + '</ul>' : '<p>সামনে কোনো বন্ধের দিন যোগ করা নেই।</p>')));
 }
@@ -5102,7 +5113,7 @@ async function loanRoutes(request, response, url) {
     const list=members.map(member=>'<li><a href="/loans/new?id='+escapeHtml(member.id)+'">'+escapeHtml(member.full_name)+' · '+escapeHtml(member.member_number)+'</a></li>').join('');
     return send(response,200,renderWorkspace('নতুন ঋণ আবেদনের সদস্য বাছুন','loans',access.role,
       '<form method="get" action="/loans/new"><label for="loan-member-q">সদস্যের নাম বা নম্বর</label><input id="loan-member-q" name="q" type="search" maxlength="100" value="'+escapeHtml(term)+'"><button>খুঁজুন</button></form>'+
-      (list?'<ul>'+list+'</ul>':'<p>আবেদনের জন্য সক্রিয় সদস্য পাওয়া যায়নি।</p>')+'<p><a href="/loans">ঋণ তালিকায় ফিরুন</a></p>'));
+      '<p class="muted">নাম বা নম্বর লিখে খুঁজুন; একবারে সর্বোচ্চ ৩০ জন দেখানো হয়। বরাদ্দপ্রাপ্ত সক্রিয় সদস্যই আসবেন।</p>'+(list?'<ul class="loan-member-picker">'+list+'</ul>':'<p>আবেদনের জন্য সক্রিয় সদস্য পাওয়া যায়নি। বরাদ্দ আছে কি না যাচাই করুন।</p>')+'<p><a href="/loans">ঋণ তালিকায় ফিরুন</a></p>'));
   }
 
   const id = url.searchParams.get('id');
@@ -5352,6 +5363,7 @@ async function auditLog(request, response, url) {
     (auditDay?'<p>হিসাবের তারিখ <time datetime="'+auditDay+'">'+auditDay+'</time></p>':'')+
     (access.role==='admin'?'<p><a href="/reports/audit?download=csv'+memberFilter+'">'+(auditDay?'এই দিনের অডিট CSV':'চলতি মাসের অডিট CSV')+'</a></p>':'')+table +
     (before !== null || memberOnly ? '<p><a href="/reports/audit">সকল সাম্প্রতিক কার্যক্রম</a></p>' : '') +
+    (!rows.length?'<p>এখনো অডিট কার্যক্রম নথিভুক্ত হয়নি। সদস্যের অবস্থা পরিবর্তন হলে এখানে আসবে; লগইন/অ্যাকাউন্ট তৈরি এখানে নথিভুক্ত হয় না।</p>':'')+
     (rows.length > 50 ? '<p><a href="/reports/audit?before=' + escapeHtml(entries.at(-1).id) + memberFilter+'">আরও পুরোনো কার্যক্রম</a></p>' : '')));
 }
 
@@ -5484,7 +5496,7 @@ async function annualAudit(request, response, url) {
     ['মোট সম্পদ',signed(p.assets)],['মোট দায়',signed(p.liabilities)],['মূলধন',signed(p.equity)],
     ['সমাপনী খাতে স্থানান্তর বাকি নিট আয়-ব্যয়',signed(p.unclosed)],['দায়, মূলধন ও নিট আয়-ব্যয়',signed(p.funding)],
   ]);
-  const content = (through < end ? '<p>চলতি অর্থবছরের হিসাব</p>' : '') + statements +
+  const content = (through < end ? '<p>চলতি অর্থবছর ('+(year-1)+'–'+year+') — বছর শেষ হয়নি, আজ পর্যন্ত হিসাব</p>' : '') + statements +
     '<h3>খাতভিত্তিক ট্রায়াল ব্যালেন্স</h3>' + totals + table;
   const path = '/reports/annual?year=' + year;
   if (url.searchParams.get('view') === 'print') return printPage(response,'বার্ষিক অডিট রিপোর্ট',content,path);
