@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizedAmount, officeSessionHash, server } from '../server.mjs';
+import { adminMasterPage, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -33,4 +33,110 @@ test('office session status requires an authenticated same-origin request', asyn
     const signIn = await fetch(origin+'/login?next=%2F%2Fexample.invalid');
     assert.match(await signIn.text(),/action="\/login"/);
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('one nine-section shell is filtered by role without hiding daily work', () => {
+  const sections = html => [...html.matchAll(/data-section="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(sections(sectionNavigation('admin','admin-dashboard')), [
+    'today','collection','members','loans','deposits','expense','accounts','reports','alerts',
+  ]);
+  assert.deepEqual(sections(sectionNavigation('manager','office')), [
+    'today','collection','members','loans','deposits','expense','accounts','reports','alerts',
+  ]);
+  assert.deepEqual(sections(sectionNavigation('credit_officer','collection')), [
+    'today','collection','members','loans','deposits','alerts',
+  ]);
+
+  const manager = sectionNavigation('manager','deposits');
+  assert.match(manager, /সঞ্চয় ও আমানত/);
+  assert.match(manager, /ডিপিএস ও এফডিআর/);
+  assert.doesNotMatch(manager, /প্রারম্ভিক হিসাব|অফিসার ও পারমিশন|দ্রুত সদস্য বরাদ্দ/);
+
+  const officer = sectionNavigation('credit_officer','collection');
+  assert.match(officer, /সদস্যভিত্তিক সঞ্চয়/);
+  assert.doesNotMatch(officer, /ডিপিএস ও এফডিআর|খরচ ও দায়|হিসাব ও সেটআপ|রিপোর্ট ও অডিট/);
+  assert.match(sectionNavigation('credit_officer','reports'), /href="\/reports\/daily" aria-current="page"/);
+});
+
+test('mobile dock always has four daily sections plus more', () => {
+  for (const role of ['admin','manager','credit_officer']) {
+    const html = mobileWorkspaceNavigation(role,'savings');
+    assert.equal((html.match(/class="mobile-tab"/g) || []).length, 5);
+    assert.match(html, /আজকের কাজ[\s\S]*আদায়[\s\S]*সদস্য[\s\S]*ঋণ[\s\S]*আরও/);
+    assert.match(html, /<details class="mobile-more" data-current>/);
+    assert.match(html, /আরও বিভাগ/);
+  }
+});
+
+
+test('aday desk has one entry path and only three status numbers', () => {
+  const report = {
+    display_name:'পরীক্ষা অফিসার', has_photo:false, mobile:0, total:'1250', members:1,
+    officers:[{id:'7',role:'credit_officer',display_name:'পরীক্ষা অফিসার',members:2}],
+    rows:[
+      {id:'11',assignment_id:'21',officer_id:'7',officer_role:'credit_officer',officer_name:'পরীক্ষা অফিসার',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',joined_on:null,has_photo:false,loan_cycles:1,due:{number:1,count:12,amount:'500'},receipt_id:null,entry_source:null,installment_total:'0',savings_total:'0',eligible:true,receipt_cycle:null},
+      {id:'12',assignment_id:'22',officer_id:'7',officer_role:'credit_officer',officer_name:'পরীক্ষা অফিসার',full_name:'জমা দেওয়া সদস্য',member_number:'TEST-2',joined_on:null,has_photo:false,loan_cycles:0,due:null,receipt_id:'99',entry_source:'mobile',installment_total:'0',savings_total:'1250',eligible:true,receipt_cycle:null},
+    ],
+  };
+  const html = collectionDeskPage('2026-12-15', report, {role:'credit_officer',canCollect:true,sharedPc:false}, '7', {
+    today:'2026-12-15', officer:'', term:'', device:'mobile', notice:'',
+  });
+  assert.match(html, /আজকের মোট আদায়[\s\S]*জমা হয়েছে[\s\S]*জমা বাকি/);
+  assert.match(html, /একটাই পথ: সদস্য খুঁজুন → মোট টাকা লিখুন → জমা করুন/);
+  assert.equal((html.match(/action="\/collection\/quick"/g) || []).length, 1);
+  assert.doesNotMatch(html, /দ্রুত কালেকশন ফর্ম|Quick Collection Entry|Member Details|একটি পিসি · একাধিক কর্মকর্তা/);
+  assert.match(html, /<th scope="col">সদস্য<\/th><th scope="col">অবস্থা<\/th><th scope="col">আজকের হিসাব<\/th><th scope="col">কাজ<\/th>/);
+});
+
+
+test('dashboard shows one focus, three numbers, and folds details', () => {
+  const admin = adminMasterPage('2026-12-15', {
+    cash:2500,bank:12000,total:1250,active_members:154,members:167,members_collected:1,
+    overdue:0,outstanding:0,loan_pending:1,second_pending:0,member_changes:0,closing_pending:0,
+    staff:6,managers:2,credit_officers:3,setup:{unnamed:0,unassigned:154,incomplete:154,opening_posted:false},
+    officers:[],mobile:500,desktop:750,trend:[{day:'2026-12-15',total:1250}],
+  }, '1');
+  assert.match(admin, /এখনকার প্রধান কাজ[\s\S]*সদস্য বরাদ্দ[\s\S]*১৫৪ জন সদস্য বরাদ্দের অপেক্ষায়/);
+  assert.equal((admin.match(/<dl class="admin-kpis">[\s\S]*?<\/dl>/)?.[0].match(/class="admin-card"/g) || []).length, 3);
+  assert.match(admin, /হিসাব-বৃক্ষ[\s\S]*আদায়ের ফল[\s\S]*সঞ্চয়ের ডাল[\s\S]*ঋণের ডাল[\s\S]*সদস্যের পাতা[\s\S]*শিকড় = প্রারম্ভিক হিসাব · কাণ্ড = ক্যাশবুক/);
+  assert.match(admin, /আজকের মোট আদায়[\s\S]*মোট বকেয়া[\s\S]*হাতে নগদ/);
+  assert.match(admin, /<details class="dashboard-more"><summary>আরও তথ্য দেখুন<\/summary>/);
+
+  const officer = officeDashboard('credit_officer','2026-12-15',{
+    display_name:'পরীক্ষা অফিসার',has_photo:false,active_members:10,collected_members:3,total:1500,
+    cash:null,bank:null,pending:0,new_members:0,loans:0,arrears_count:0,officers:[],recent:[],
+    weekly:[{day:'2026-12-15',amount:1500}],
+  },'7','',true);
+  assert.match(officer, /আদায় শুরু করুন[\s\S]*৭ জন সদস্যের আদায় এখনো বাকি/);
+  assert.match(officer, /হিসাব-বৃক্ষ[\s\S]*আদায়ের ফল[\s\S]*সদস্যের পাতা/);
+  assert.match(officer, /আমার সদস্য[\s\S]*আদায় হয়েছে[\s\S]*আজকের মোট আদায়/);
+  assert.doesNotMatch(officer, /Quick Tasks|Cash in Hand|Bank Balance/);
+  assert.match(officer, /<details class="dashboard-more"><summary>আরও তথ্য দেখুন<\/summary>/);
+});
+
+
+test('member profile focus puts arrears, today, missing info in order', () => {
+  assert.equal(memberProfileFocus({status:'active',overdue:500,today:2400,missing:['যোগাযোগ'],canCollect:true,canEdit:true}).title,'বকেয়া কিস্তিতে নজর দিন');
+  assert.equal(memberProfileFocus({status:'active',overdue:0,today:2400,missing:['যোগাযোগ'],canCollect:true,canEdit:true}).title,'আজকের কিস্তি বাকি');
+  assert.equal(memberProfileFocus({status:'active',overdue:0,today:0,missing:['যোগাযোগ'],canCollect:true,canEdit:true}).title,'সদস্যের তথ্য পূর্ণ করুন');
+  assert.equal(memberProfileFocus({status:'active',overdue:0,today:0,missing:[],canCollect:true,canEdit:true}).title,'সব ঠিক আছে');
+});
+
+
+test('remaining modules choose one honest focus', () => {
+  assert.equal(loanModuleFocus({pending:2,role:'manager'}).title,'ঋণ সিদ্ধান্ত বাকি');
+  assert.equal(loanModuleFocus({pending:0,role:'manager'}).title,'বকেয়া ঋণে নজর দিন');
+  assert.equal(depositModuleFocus({kind:'fdr',policyMissing:true}).title,'এফডিআর নীতিমালা সংরক্ষণ করুন');
+  assert.equal(depositModuleFocus({kind:'fdr',unposted:1,maturing:1,total:3}).title,'এফডিআর জমা পোস্ট বাকি');
+  assert.equal(depositModuleFocus({kind:'dps',maturing:1,total:3}).title,'মেয়াদ কাছে এসেছে');
+  assert.equal(expenseModuleFocus({pending:500,total:1000}).title,'পরিশোধ বাকি আছে');
+  assert.equal(closingModuleFocus({todayClosed:false}).title,'আজকের নগদ মেলান');
+  assert.equal(closingModuleFocus({todayClosed:true,monthClosed:true,yearClosed:true,closedMonths:12}).title,'সব সমাপনী হয়েছে');
+});
+
+test('loan directory is Bengali-first with one focus and three numbers', () => {
+  const html=loanDirectory([],{pending:2,approved:3,max_cycle:2,has_photo:false,display_name:'পরীক্ষা'},[],'manager','1',{},1);
+  assert.match(html,/ঋণের ডাল[\s\S]*ঋণ সিদ্ধান্ত বাকি/);
+  assert.equal((html.match(/class="module-three"/g)||[]).length,1);
+  assert.doesNotMatch(html,/Member Info|Loan Cycle|CO Recommendation|>Status<|>Actions<|পেন্ডিং|অ্যাকশন|স্ট্যাটাস/);
 });

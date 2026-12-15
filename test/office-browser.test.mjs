@@ -98,7 +98,7 @@ test('collection form keeps its draft across expiry and requires allocation conf
       await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
       await page.evaluate(()=>{
         window.menuLongTasks=[];
-        document.querySelector('.mobile-more summary').addEventListener('pointerdown',()=>{
+        document.querySelector('.mobile-more > summary').addEventListener('pointerdown',()=>{
           const observer=new PerformanceObserver(entries=>{
             for (const entry of entries.getEntries()) window.menuLongTasks.push(entry.duration);
           });
@@ -111,7 +111,7 @@ test('collection form keeps its draft across expiry and requires allocation conf
         });
       });
     }
-    await page.locator('.mobile-more summary').click();
+    await page.locator('.mobile-more > summary').click();
     if (cdp) {
       const tasks=await page.evaluate(async ()=>{
         await window.menuFinished;
