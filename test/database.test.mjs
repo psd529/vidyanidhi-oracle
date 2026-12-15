@@ -82,6 +82,56 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       assert.equal(cashbook.status,200);
       assert.match(await cashbook.text(),/দিন বন্ধ করার আগে প্রারম্ভিক হিসাব যাচাই করুন/);
     }
+    // Officer creation, password reset and disable/enable through the panel.
+    const panelPath='/office/admin/officers-permissions';
+    const postForm=(path,fields,extraHeaders=headers)=>fetch(running.origin+path,{method:'POST',redirect:'manual',
+      headers:{...extraHeaders,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields)});
+    const temporaryFrom=html=>/id="temporary-password" value="([^"]+)"/.exec(html)?.[1];
+    const officerLogin=async passwordValue=>{
+      const attempt=await postForm('/login',{email:'officer@example.test',password:passwordValue},{origin:running.origin});
+      await attempt.arrayBuffer();
+      return attempt;
+    };
+    const created=await postForm(panelPath,{display_name:'পরীক্ষার অফিসার',email:'officer@example.test',role:'credit_officer'});
+    assert.equal(created.status,303);
+    assert.match(created.headers.get('location'),/temporary=\d+/);
+    const createdPage=await fetch(running.origin+created.headers.get('location'),{headers});
+    const firstTemporary=temporaryFrom(await createdPage.text());
+    assert.ok(firstTemporary,'creation shows the temporary password after redirect');
+    const refreshed=await fetch(running.origin+created.headers.get('location'),{headers});
+    assert.equal(temporaryFrom(await refreshed.text()),firstTemporary,'refresh keeps the temporary password');
+    assert.equal((await officerLogin(firstTemporary)).headers.get('location'),'/password/change');
+    const officerId=sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='officer@example.test';");
+    const failedPost=await postForm(panelPath,{permission_scope:'staff',target:officerId,permission_kind:'bogus',allowed:'1'});
+    assert.equal(failedPost.status,400);
+    const failedHtml=await failedPost.text();
+    assert.match(failedHtml,/officer@example\.test/);
+    assert.doesNotMatch(failedHtml,/এখনও কর্মকর্তা যুক্ত হয়নি/);
+    const selfDisable=await postForm(panelPath,{account_action:'disable',account_target:account,confirm:'yes'});
+    assert.equal(selfDisable.status,400);
+    await selfDisable.arrayBuffer();
+    const reset=await postForm(panelPath,{account_action:'reset_password',account_target:officerId,confirm:'yes'});
+    assert.equal(reset.status,303);
+    const resetPage=await fetch(running.origin+reset.headers.get('location'),{headers});
+    const secondTemporary=temporaryFrom(await resetPage.text());
+    assert.ok(secondTemporary && secondTemporary!==firstTemporary,'reset issues a new temporary password');
+    assert.equal((await officerLogin(firstTemporary)).status,401,'old password stops working after reset');
+    assert.equal((await officerLogin(secondTemporary)).headers.get('location'),'/password/change');
+    const disabled=await postForm(panelPath,{account_action:'disable',account_target:officerId,confirm:'yes'});
+    assert.equal(disabled.status,303);
+    await disabled.arrayBuffer();
+    assert.equal((await officerLogin(secondTemporary)).status,401,'disabled officer cannot sign in');
+    const resetDisabled=await postForm(panelPath,{account_action:'reset_password',account_target:officerId,confirm:'yes'});
+    assert.equal(resetDisabled.status,409);
+    await resetDisabled.arrayBuffer();
+    const enabled=await postForm(panelPath,{account_action:'enable',account_target:officerId,confirm:'yes'});
+    assert.equal(enabled.status,303);
+    await enabled.arrayBuffer();
+    assert.equal((await officerLogin(secondTemporary)).headers.get('location'),'/password/change');
+    const auditEvents=sql('SELECT string_agg(event_type,\',\' ORDER BY id) FROM vidyanidhi.audit_events;');
+    for (const event of ['officer_created','officer_password_reset','officer_disabled','officer_enabled']) {
+      assert.match(auditEvents,new RegExp(event));
+    }
     const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers});
     assert.equal(loggedOut.status,303);
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');

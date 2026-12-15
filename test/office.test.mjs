@@ -361,3 +361,57 @@ test('brief fixes: emergency column, allocation tick, denial reasons, tab counts
   assert.match(source, /count\(\*\) FILTER \(WHERE state\.loan_state='overdue'\)/);
   assert.doesNotMatch(source, /PIN দিয়ে লগইন|pin-login/);
 });
+
+test('officer account actions, temporary notice, sidebar card and closing anchor', () => {
+  const account={id:'9',email:'m@example.com',display_name:'ম্যানেজার',role:'manager',enabled:true,
+    password_change_required:false,member_count:0,can_register_members:false,can_manage_assignments:false,
+    can_collect_members:false,can_edit_members:false,can_delete_members:false,allow_desktop_collection:false,
+    allow_mobile_collection:false,allow_photo_sync:false,supervising_manager_id:null};
+  const panel=officerPanel({accounts:[account],settings:{mobile_photo_sync:false},edit:'9',accountId:'1',operator:{},
+    temporaryNotice:{kind:'reset',id:'9',email:'m@example.com',password:'TempPass123'}});
+  // Enabled officer: reset + disable forms, each behind a confirm checkbox.
+  assert.match(panel,/name="account_action" value="reset_password"/);
+  assert.match(panel,/name="account_action" value="disable"/);
+  assert.match(panel,/name="account_target" value="9"/);
+  assert.equal((panel.match(/name="confirm" value="yes" required/g)||[]).length,2);
+  // The issued temporary password is shown with a clear/acknowledge action.
+  assert.match(panel,/id="temporary-password-panel"[\s\S]*value="TempPass123"/);
+  assert.match(panel,/name="account_action" value="clear_temporary"/);
+  // Sidebar card no longer shares the officer-switch card class.
+  assert.match(panel,/class="sidebar-officer-card"/);
+  assert.doesNotMatch(panel,/class="officer-card"/);
+
+  const disabled=officerPanel({accounts:[{...account,enabled:false}],settings:{},edit:'9',accountId:'1',operator:{}});
+  assert.match(disabled,/name="account_action" value="enable"/);
+  assert.doesNotMatch(disabled,/value="reset_password"/);
+  assert.match(disabled,/নিষ্ক্রিয়/);
+
+  // Error rendering keeps the real officer rows instead of the empty state.
+  const errored=officerPanel({accounts:[account],settings:{},accountId:'1',operator:{},error:'কাজটি হয়নি।'});
+  assert.match(errored,/কাজটি হয়নি।[\s\S]*m@example\.com/);
+  assert.doesNotMatch(errored,/এখনও কর্মকর্তা যুক্ত হয়নি/);
+
+  const css=readFileSync(new URL('../assets/app.css',import.meta.url),'utf8');
+  assert.equal((css.match(/^\.officer-card\{/gm)||[]).length,1,'switch card keeps the only .officer-card rule');
+  assert.match(css,/^\.sidebar-officer-card\{margin-top:auto/m);
+  assert.doesNotMatch(css,/\.officer-card-avatar|\.officer-card-switch/);
+
+  const source=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  // Closing focus button anchor resolves to a real element, exactly once.
+  assert.equal(closingModuleFocus({todayClosed:true}).href,'#closing-periods');
+  assert.equal((source.match(/id="closing-periods"/g)||[]).length,1);
+  // Reset/disable/enable write audit events and revoke live sessions; the
+  // admin can never target their own account.
+  for (const event of ['officer_password_reset','officer_disabled','officer_enabled']) assert.match(source,new RegExp(event));
+  assert.match(source,/DELETE FROM vidyanidhi\.staff_sessions WHERE staff_id IN \(SELECT id FROM updated\)/);
+  assert.match(source,/target===session\.accountId/);
+  assert.match(source,/s\.id<>.*session\.accountId/);
+  // Failed officer POSTs render the loaded panel, never a bare empty panel.
+  assert.doesNotMatch(source,/officerPanel\(\{error:/);
+  assert.doesNotMatch(source,/officerPanel\(\)/);
+  // Temporary passwords survive the POST redirect via session state.
+  assert.match(source,/session\.pendingTemporary=\{kind:'reset'/);
+  assert.match(source,/session\.pendingTemporary=\{kind:'created'/);
+  const migration=readFileSync(new URL('../db/migrations/062_officer_account_audit.sql',import.meta.url),'utf8');
+  for (const event of ['officer_password_reset','officer_disabled','officer_enabled']) assert.match(migration,new RegExp(event));
+});

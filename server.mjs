@@ -699,7 +699,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     <aside class="screenshot-sidebar">
       <a class="brand screenshot-brand" href="${role==='admin'?'/office/admin-dashboard':'/office'}"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span><strong>বিদ্যানিধি</strong><small>সঞ্চয় ও ঋণদান সমবায় সমিতি</small></span></a>
       <nav class="nav desktop-navigation simple-navigation" aria-label="প্রধান মেনু">${links}</nav>
-      <div class="officer-card"><span class="officer-card-avatar" aria-hidden="true">${officeRoles[role].slice(0,1)}</span><span><strong>${officeRoles[role]}</strong><small>অফিসার বদল: Alt+O</small></span><a class="officer-card-switch" href="${role==='admin'?officerPermissionsPath:'/office'}" aria-label="অফিসার বদলুন">⇄</a></div>
+      <div class="sidebar-officer-card"><span class="sidebar-officer-avatar" aria-hidden="true">${officeRoles[role].slice(0,1)}</span><span><strong>${officeRoles[role]}</strong><small>অফিসার বদল: Alt+O</small></span><a class="sidebar-officer-switch" href="${role==='admin'?officerPermissionsPath:'/office'}" aria-label="অফিসার বদলুন">⇄</a></div>
     </aside>
     ${mobileWorkspaceNavigation(role,currentNav)}
     <div class="screenshot-main">
@@ -1618,7 +1618,7 @@ function permissionToggle(action,scope,id,kind,label,on) {
     '"><span class="desk-mode-indicator" aria-hidden="true"></span>'+escapeHtml(label)+'</button></span></form>';
 }
 
-function officerPanel({error='',created='',createdId='',password='',accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false,draft={}} = {}) {
+function officerPanel({error='',created='',createdId='',password='',temporaryNotice=null,accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false,draft={}} = {}) {
   const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const managerOptions=accounts.filter(account=>account.role==='manager' && account.enabled);
   const selected=accounts.find(account=>account.id===edit);
@@ -1655,7 +1655,19 @@ function officerPanel({error='',created='',createdId='',password='',accounts=[],
       '<label>তত্ত্বাবধায়ক ম্যানেজার<select name="scope_manager"><option value="">বরাদ্দ নেই</option>'+
       managerOptions.map(manager=>'<option value="'+manager.id+'"'+(manager.id===selected.supervising_manager_id?' selected':'')+'>'+escapeHtml(staffLabel(manager))+'</option>').join('')+
       '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>')+'</div>'+
-    '<p class="permission-save-note" role="status">সুইচ বদলালেই সঙ্গে সঙ্গে সংরক্ষিত হয় — আলাদা সেভ বোতাম লাগে না।</p><p class="permission-note">ঋণ অনুমোদন আলাদা সুইচ নয়: শুধু ম্যানেজার সিদ্ধান্ত দিতে পারেন, নিজের জমা দেওয়া আবেদনে নয়; বড় ঋণে অ্যাডমিনের দ্বিতীয় অনুমোদন লাগে। বরাদ্দের ধারাবাহিকতা: অ্যাডমিন/অনুমতিপ্রাপ্ত ম্যানেজার সদস্য বরাদ্দ করেন → বরাদ্দপ্রাপ্ত অফিসার আদায় নেন → রসিদে বরাদ্দপ্রাপ্ত অফিসার ও এন্ট্রিকারী দুজনের পরিচয় থাকে। বরাদ্দ না থাকলে আদায় এন্ট্রি বন্ধ থাকে।</p></section>':'';
+    '<p class="permission-save-note" role="status">সুইচ বদলালেই সঙ্গে সঙ্গে সংরক্ষিত হয় — আলাদা সেভ বোতাম লাগে না।</p><p class="permission-note">ঋণ অনুমোদন আলাদা সুইচ নয়: শুধু ম্যানেজার সিদ্ধান্ত দিতে পারেন, নিজের জমা দেওয়া আবেদনে নয়; বড় ঋণে অ্যাডমিনের দ্বিতীয় অনুমোদন লাগে। বরাদ্দের ধারাবাহিকতা: অ্যাডমিন/অনুমতিপ্রাপ্ত ম্যানেজার সদস্য বরাদ্দ করেন → বরাদ্দপ্রাপ্ত অফিসার আদায় নেন → রসিদে বরাদ্দপ্রাপ্ত অফিসার ও এন্ট্রিকারী দুজনের পরিচয় থাকে। বরাদ্দ না থাকলে আদায় এন্ট্রি বন্ধ থাকে।</p>'+
+    accountActions(selected)+'</section>':'';
+  function accountActions(account) {
+    const form=(action,confirmText,button)=>'<form method="post" action="'+officerPermissionsPath+'">'+
+      '<input type="hidden" name="account_action" value="'+action+'"><input type="hidden" name="account_target" value="'+account.id+'">'+
+      '<label><input type="checkbox" name="confirm" value="yes" required> '+confirmText+'</label><button>'+button+'</button></form>';
+    return '<section class="account-actions"><h3>অ্যাকাউন্ট ও পাসওয়ার্ড</h3>'+(account.enabled?
+      '<p>পাসওয়ার্ড ভুলে গেলে নতুন অস্থায়ী পাসওয়ার্ড দিন — প্রথম লগইনে তিনি নিজের পাসওয়ার্ড বসাবেন।</p>'+
+      form('reset_password','বুঝেছি — পুরোনো পাসওয়ার্ড আর চলবে না, তাঁকে আবার লগইন করতে হবে','নতুন অস্থায়ী পাসওয়ার্ড দিন')+
+      form('disable','বুঝেছি — তিনি আর লগইন করতে পারবেন না','অ্যাকাউন্ট নিষ্ক্রিয় করুন'):
+      '<p>অ্যাকাউন্ট নিষ্ক্রিয় আছে — তিনি লগইন করতে পারছেন না। পাসওয়ার্ড রিসেটের আগে সক্রিয় করুন।</p>'+
+      form('enable','বুঝেছি — তিনি আবার লগইন করতে পারবেন','অ্যাকাউন্ট সক্রিয় করুন'))+'</section>';
+  }
   const configuration=Object.hasOwn(settings,'shared_pc_mode')?officeSettingsControls(settings,adminSettingsPath,'permissions-settings'):'';
   const emailFeedback=fieldError('office-email',draft.errors?.email);
   const nameFeedback=fieldError('officer-name',draft.errors?.name);
@@ -1667,19 +1679,23 @@ function officerPanel({error='',created='',createdId='',password='',accounts=[],
     '<select id="role" name="role" required><option value="">পদবি বেছে নিন</option>'+Object.entries(assignableRoles).map(([key,label])=>
     '<option value="'+key+'"'+(key===draft.role?' selected':'')+'>'+label+'</option>').join('')+'</select>'+
     '<div class="onboard-actions"><button>অ্যাকাউন্ট তৈরি করুন</button><a class="permission-action" href="'+officerPermissionsPath+'">ফিরুন</a></div></form></section>':'';
-  const confirmation=created?'<section class="permissions-editor officer-create"><h2>অফিসার যুক্ত হয়েছে</h2><p role="status">'+escapeHtml(created)+'</p>'+
-    '<label for="temporary-password">একবার দেখানো অস্থায়ী পাসওয়ার্ড</label><input id="temporary-password" value="'+escapeHtml(password)+
-    '" readonly autocomplete="off" spellcheck="false"><p>নিরাপদভাবে অফিসারকে দিন। প্রথমবার সাইন ইন করে তিনি এটি বদলাবেন।</p>'+
-    '<div class="onboard-actions"><a class="permission-action" href="'+officerPermissionsPath+'?device='+createdId+'#permission-extra">মোবাইল লগইন QR</a>'+
-    '<a class="permission-action" href="'+officerPermissionsPath+'?edit='+createdId+'#permission-editor">পারমিশন সেট করুন</a></div>'+
-    '<p>প্রথমবার পাসওয়ার্ড বদলানোর পর কর্মকর্তার নামে সদস্য বরাদ্দ করা যাবে।</p></section>':'';
+  const notice=temporaryNotice || (created?{kind:'created',id:createdId,email:created,password}:null);
+  const confirmation=notice?'<section class="permissions-editor officer-create" id="temporary-password-panel"><h2>'+
+    (notice.kind==='created'?'অফিসার যুক্ত হয়েছে':'পাসওয়ার্ড রিসেট হয়েছে')+'</h2><p role="status">'+escapeHtml(notice.email)+'</p>'+
+    '<label for="temporary-password">অস্থায়ী পাসওয়ার্ড</label><input id="temporary-password" value="'+escapeHtml(notice.password)+
+    '" readonly autocomplete="off" spellcheck="false"><p>নিরাপদভাবে অফিসারকে দিন। প্রথমবার সাইন ইন করে তিনি এটি বদলাবেন। পেজ রিফ্রেশ হলেও এই পাসওয়ার্ড ১০ মিনিট পর্যন্ত এখানেই দেখা যাবে; দেখা শেষ হলে মুছে ফেলুন।</p>'+
+    '<div class="onboard-actions">'+(notice.kind==='created'?'<a class="permission-action" href="'+officerPermissionsPath+'?device='+notice.id+'#permission-extra">মোবাইল লগইন QR</a>':'')+
+    '<a class="permission-action" href="'+officerPermissionsPath+'?edit='+notice.id+'#permission-editor">পারমিশন সেট করুন</a>'+
+    '<form method="post" action="'+officerPermissionsPath+'"><input type="hidden" name="account_action" value="clear_temporary">'+
+    '<button>দেখেছি — এখন মুছে ফেলুন</button></form></div>'+
+    (notice.kind==='created'?'<p>প্রথমবার পাসওয়ার্ড বদলানোর পর কর্মকর্তার নামে সদস্য বরাদ্দ করা যাবে।</p>':'')+'</section>':'';
   const deskSession=accountId?'<a class="desk-identity" href="/admin/officer?id='+accountId+'">'+
     (operator.has_photo?'<img src="/admin/officer/photo?id='+accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">অ</span>')+
     '<span><strong>'+escapeHtml(operator.display_name || 'অ্যাডমিন')+'</strong><small>অ্যাডমিন</small></span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>':'';
   return renderWorkspace('অফিসার ও পারমিশন','officers','admin',
     '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
-    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+(created?confirmation:form+aux+editor+table+configuration),
+    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+confirmation+form+aux+editor+table+configuration,
     {directory:{action:created||add?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
 }
 
@@ -2081,6 +2097,41 @@ async function officerProfile(request,response,url) {
 }
 
 
+// The officer panel data (accounts/settings/operator) for the signed-in admin,
+// or null when the admin account cannot be verified. Error paths must render
+// this real data too — an empty panel falsely claims no officers exist.
+async function loadOfficerPanel(session) {
+  const result=await query([
+    'WITH actor AS (SELECT id,society_id,display_name,photo_bytes IS NOT NULL AS has_photo FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+    " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
+    'officers AS (SELECT s.id::text,s.username AS email,s.display_name,s.role,s.enabled,s.password_change_required,s.can_register_members,s.can_manage_assignments,',
+    's.can_collect_members,s.supervising_manager_id::text,s.can_edit_members,s.can_delete_members,s.allow_desktop_collection,s.allow_mobile_collection,s.allow_photo_sync,',
+    "(SELECT count(*) FROM vidyanidhi.member_assignments a JOIN vidyanidhi.members m ON (a.society_id,a.member_id)=(m.society_id,m.id) WHERE (a.society_id,a.officer_id)=(s.society_id,s.id) AND a.released_at IS NULL AND m.status='active') AS member_count",
+    "FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.role IN ('manager','credit_officer'))",
+    "SELECT json_build_object('accounts',(SELECT coalesce(json_agg(o ORDER BY o.enabled DESC,o.role DESC,o.display_name NULLS LAST,o.id),'[]'::json) FROM officers o),",
+    "'operator',json_build_object('display_name',a.display_name,'has_photo',a.has_photo),",
+    "'settings',json_build_object('shared_pc_mode',s.shared_pc_mode,'mobile_photo_sync',s.mobile_photo_sync,'loan_application_limit',s.loan_application_limit::text))",
+    'FROM actor a JOIN vidyanidhi.societies s ON s.id=a.society_id;'
+  ].join(' '));
+  return result ? JSON.parse(result) : null;
+}
+
+async function officerPanelError(session, response, status, error, extra = {}) {
+  let panel = null;
+  try { panel = await loadOfficerPanel(session); } catch { panel = null; }
+  return send(response, status, officerPanel({...(panel ?? {}), accountId:session.accountId, error, ...extra}));
+}
+
+// A just-issued temporary password lives only in the admin's in-process
+// session state until acknowledged or 10 minutes pass, so the POST-redirect
+// page can be refreshed without losing it. It is never stored in the database.
+function pendingTemporaryNotice(session, id) {
+  const pending = session.pendingTemporary;
+  if (!pending || pending.id !== id) return null;
+  if (pending.expiresAt <= Date.now()) { delete session.pendingTemporary; return null; }
+  return pending;
+}
+
 async function adminOfficers(request, response, url) {
   const session = activeSession(request);
   if (!session) return redirect(response, '/login');
@@ -2090,20 +2141,8 @@ async function adminOfficers(request, response, url) {
   if (access.role !== 'admin') return send(response, 403, render('<p>এই কাজ শুধু অ্যাডমিন করতে পারবেন।</p>'));
 
   if (request.method === 'GET') {
-    const result=await query([
-      'WITH actor AS (SELECT id,society_id,display_name,photo_bytes IS NOT NULL AS has_photo FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
-      " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
-      'officers AS (SELECT s.id::text,s.username AS email,s.display_name,s.role,s.enabled,s.password_change_required,s.can_register_members,s.can_manage_assignments,',
-      's.can_collect_members,s.supervising_manager_id::text,s.can_edit_members,s.can_delete_members,s.allow_desktop_collection,s.allow_mobile_collection,s.allow_photo_sync,',
-      "(SELECT count(*) FROM vidyanidhi.member_assignments a JOIN vidyanidhi.members m ON (a.society_id,a.member_id)=(m.society_id,m.id) WHERE (a.society_id,a.officer_id)=(s.society_id,s.id) AND a.released_at IS NULL AND m.status='active') AS member_count",
-      "FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.role IN ('manager','credit_officer'))",
-      "SELECT json_build_object('accounts',(SELECT coalesce(json_agg(o ORDER BY o.enabled DESC,o.role DESC,o.display_name NULLS LAST,o.id),'[]'::json) FROM officers o),",
-      "'operator',json_build_object('display_name',a.display_name,'has_photo',a.has_photo),",
-      "'settings',json_build_object('shared_pc_mode',s.shared_pc_mode,'mobile_photo_sync',s.mobile_photo_sync,'loan_application_limit',s.loan_application_limit::text))",
-      'FROM actor a JOIN vidyanidhi.societies s ON s.id=a.society_id;'
-    ].join(' '));
-    if (!result) return send(response,403,render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
-    const panel=JSON.parse(result);
+    const panel=await loadOfficerPanel(session);
+    if (!panel) return send(response,403,render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
     const history=panel.accounts.find(item=>item.id===url.searchParams.get('history'));
     const device=panel.accounts.find(item=>item.id===url.searchParams.get('device'));
     let aux='';
@@ -2132,19 +2171,72 @@ async function adminOfficers(request, response, url) {
         '<a class="permission-action" href="'+loginPath+'">লগইন পেজ খুলুন</a></section>';
     }
     if(url.searchParams.has('device')&&!device?.enabled)return send(response,404,render('<p>সক্রিয় অফিসারের লগইন QR পাওয়া যায়নি।</p><p><a href="'+officerPermissionsPath+'">অফিসার তালিকায় ফিরুন</a></p>'));
-    return send(response,200,officerPanel({...panel,accountId:session.accountId,edit:url.searchParams.get('edit'),add:url.searchParams.has('add'),aux}));
+    return send(response,200,officerPanel({...panel,accountId:session.accountId,edit:url.searchParams.get('edit'),add:url.searchParams.has('add'),aux,temporaryNotice:pendingTemporaryNotice(session,url.searchParams.get('temporary'))}));
   }
-  if (!isFormPost(request)) return send(response, 403, officerPanel({ error: 'অনুমোদন যাচাই করা যায়নি।' }));
+  if (!isFormPost(request)) return officerPanelError(session, response, 403, 'অনুমোদন যাচাই করা যায়নি।');
   // Body first, slot second (see login): slow bodies hold no global slot.
   const fields = await readForm(request, 4096, formReadDeadlineMs);
   if (!fields) {
     return request.formTimedOut
-      ? send(response, 408, officerPanel({ error: formSlowMessage }))
-      : send(response, 413, officerPanel({ error: 'ফর্মের তথ্য অনেক বড়।' }));
+      ? officerPanelError(session, response, 408, formSlowMessage)
+      : officerPanelError(session, response, 413, 'ফর্মের তথ্য অনেক বড়।');
   }
-  if (checksInProgress >= 2) return send(response, 429, officerPanel({ error: 'একটু পরে আবার চেষ্টা করুন।' }));
+  if (checksInProgress >= 2) return officerPanelError(session, response, 429, 'একটু পরে আবার চেষ্টা করুন।');
   checksInProgress++;
   try {
+    if (fields.has('account_action')) {
+      const action=fields.get('account_action'), target=fields.get('account_target');
+      if (action==='clear_temporary') {
+        delete session.pendingTemporary;
+        return redirect(response, officerPermissionsPath);
+      }
+      if (!['reset_password','disable','enable'].includes(action) || !validRecordId(target)) {
+        return officerPanelError(session,response,400,'সঠিক অফিসার ও কাজ বেছে নিন।',{edit:target});
+      }
+      if (target===session.accountId) {
+        return officerPanelError(session,response,400,'নিজের অ্যাকাউন্টে এই কাজ করা যাবে না — অ্যাডমিন নিজেকে বন্ধ করে ফেলতে পারবেন না।');
+      }
+      if (fields.get('confirm')!=='yes') {
+        return officerPanelError(session,response,400,'কাজটি নিশ্চিত করে আবার চেষ্টা করুন।',{edit:target});
+      }
+      const existing=await query('SELECT s.username,s.enabled FROM vidyanidhi.staff_accounts s WHERE s.society_id='+singleSociety+
+        ' AND s.id='+target+" AND s.role IN ('manager','credit_officer') AND EXISTS(SELECT 1 FROM vidyanidhi.staff_accounts a WHERE a.id="+
+        session.accountId+" AND a.society_id=s.society_id AND a.role='admin' AND a.enabled AND NOT a.password_change_required);");
+      if (!existing) return officerPanelError(session,response,404,'অফিসার পাওয়া যায়নি।');
+      const [targetEmail,targetEnabled]=existing.split('|');
+      if (action==='reset_password' && targetEnabled!=='t') {
+        return officerPanelError(session,response,409,'নিষ্ক্রিয় অফিসারের পাসওয়ার্ড রিসেট করা যাবে না — আগে অ্যাকাউন্ট সক্রিয় করুন।',{edit:target});
+      }
+      if (action==='disable' && targetEnabled!=='t') {
+        return officerPanelError(session,response,409,'অ্যাকাউন্ট আগেই নিষ্ক্রিয় আছে।',{edit:target});
+      }
+      if (action==='enable' && targetEnabled==='t') {
+        return officerPanelError(session,response,409,'অ্যাকাউন্ট আগেই সক্রিয় আছে।',{edit:target});
+      }
+      const temporary=action==='reset_password' ? randomBytes(20).toString('base64url') : '';
+      const assignment=action==='reset_password'
+        ? 'password_hash='+sqlText(await hashPassword(temporary))+',password_change_required=true'
+        : 'enabled='+(action==='enable');
+      const eventType={reset_password:'officer_password_reset',disable:'officer_disabled',enable:'officer_enabled'}[action];
+      // One statement: account change + audit event + (for reset/disable)
+      // revoking the officer's live sessions, so the old password/session
+      // stops working immediately. The admin can never target themselves.
+      const saved=await query(
+        'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
+        " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE), '+
+        'updated AS (UPDATE vidyanidhi.staff_accounts s SET '+assignment+' FROM actor WHERE s.society_id=actor.society_id AND s.id='+target+
+        " AND s.role IN ('manager','credit_officer') AND s.enabled="+(action!=='enable')+" AND s.id<>"+session.accountId+' RETURNING s.id,s.society_id), '+
+        'audit AS (INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,'+session.accountId+','+
+        sqlText(eventType)+',id::text FROM updated RETURNING id)'+
+        (action==='enable' ? ' SELECT id::text FROM updated;' :
+          ', revoked AS (DELETE FROM vidyanidhi.staff_sessions WHERE staff_id IN (SELECT id FROM updated) RETURNING staff_id) SELECT id::text FROM updated;'));
+      if (!saved) return officerPanelError(session,response,403,'অ্যাকাউন্টের কাজটি সংরক্ষণ করা যায়নি।',{edit:target});
+      if (action==='reset_password') {
+        session.pendingTemporary={kind:'reset',id:target,email:targetEmail,password:temporary,expiresAt:Date.now()+10*60*1000};
+        return redirect(response, officerPermissionsPath+'?temporary='+target+'#temporary-password-panel');
+      }
+      return redirect(response, officerPermissionsPath+'?edit='+target+'#permission-editor');
+    }
     if(fields.has('permission_scope')) {
       const scope=fields.get('permission_scope'), kind=fields.get('permission_kind'), target=fields.get('target');
       if (scope==='office') {
@@ -2165,9 +2257,9 @@ async function adminOfficers(request, response, url) {
           (managerOnly?" AND s.role='manager'":" AND s.role IN ('manager','credit_officer')")+' RETURNING s.id,s.society_id), '+
           'audit AS (INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,'+session.accountId+',\'permission_changed\',id::text||\':'+kind+':'+allowed+'\' FROM updated RETURNING id) SELECT id FROM updated;';
       }
-      if(!update)return send(response,400,officerPanel({error:'সঠিক অনুমতি বা ঋণের সীমা দিন।'}));
+      if(!update)return officerPanelError(session,response,400,'সঠিক অনুমতি বা ঋণের সীমা দিন।',{edit:target});
       const saved=await query(actor+update);
-      if(!saved)return send(response,403,officerPanel({error:'সেটিংস সংরক্ষণ করা যায়নি।'}));
+      if(!saved)return officerPanelError(session,response,403,'সেটিংস সংরক্ষণ করা যায়নি।',{edit:target});
       return redirect(response,officerPermissionsPath+'?edit='+target+'#permission-editor');
     }
     if (fields.has('assignment_manager') || fields.has('scope_officer')) {
@@ -2175,7 +2267,7 @@ async function adminOfficers(request, response, url) {
       const target = fields.get(settingPermission ? 'assignment_manager' : 'scope_officer');
       const value = fields.get(settingPermission ? 'assignment_allowed' : 'scope_manager');
       if (!validRecordId(target) || !(settingPermission ? ['0','1'].includes(value) : value === '' || validRecordId(value))) {
-        return send(response, 400, officerPanel({error:'সঠিক অফিসার ও ম্যানেজার বেছে নিন।'}));
+        return officerPanelError(session, response, 400, 'সঠিক অফিসার ও ম্যানেজার বেছে নিন।', {edit:target});
       }
       const update = settingPermission ? 'can_manage_assignments=' + (value === '1') : 'supervising_manager_id=' + (value || 'NULL');
       const managerCheck = !settingPermission && value ? " AND EXISTS (SELECT 1 FROM vidyanidhi.staff_accounts m WHERE m.id=" + value +
@@ -2186,31 +2278,31 @@ async function adminOfficers(request, response, url) {
         'UPDATE vidyanidhi.staff_accounts AS staff SET ' + update + ' FROM actor WHERE staff.society_id=actor.society_id AND staff.id=' +
         target + ' AND staff.role=' + sqlText(settingPermission ? 'manager' : 'credit_officer') + managerCheck + ' RETURNING staff.id;'
       );
-      if (!saved) return send(response, 403, officerPanel({error:'বরাদ্দের সেটিংস সংরক্ষণ করা যায়নি।'}));
+      if (!saved) return officerPanelError(session, response, 403, 'বরাদ্দের সেটিংস সংরক্ষণ করা যায়নি।', {edit:target});
       return redirect(response, officerPermissionsPath+'?edit='+target+'#permission-editor');
     }
     if(fields.has('member_permission_staff')){
       const id=fields.get('member_permission_staff'), kind=fields.get('member_permission'), allowed=fields.get('member_permission_allowed');
-      if(!validRecordId(id)||!['edit','delete'].includes(kind)||!['0','1'].includes(allowed)) return send(response,400,officerPanel({error:'সঠিক কর্মকর্তা ও অনুমতি বেছে নিন।'}));
+      if(!validRecordId(id)||!['edit','delete'].includes(kind)||!['0','1'].includes(allowed)) return officerPanelError(session,response,400,'সঠিক কর্মকর্তা ও অনুমতি বেছে নিন।',{edit:id});
       const saved=await query('WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
         " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE) UPDATE vidyanidhi.staff_accounts staff SET '+
         (kind==='edit'?'can_edit_members':'can_delete_members')+'='+(allowed==='1')+
         " FROM actor WHERE staff.society_id=actor.society_id AND staff.id="+id+
         (kind==='edit'?" AND staff.role IN ('manager','credit_officer')":" AND staff.role='manager'")+' RETURNING staff.id;');
-      return saved?redirect(response,'/admin/officers'):send(response,403,officerPanel({error:'অনুমতি পরিবর্তন করা যায়নি।'}));
+      return saved?redirect(response,'/admin/officers'):officerPanelError(session,response,403,'অনুমতি পরিবর্তন করা যায়নি।',{edit:id});
     }
     if (fields.has('registration_manager') || fields.has('collection_manager')) {
       const collection = fields.has('collection_manager');
       const manager = fields.get(collection?'collection_manager':'registration_manager');
       const allowed = fields.get(collection?'collection_allowed':'registration_allowed');
-      if (!validRecordId(manager) || !['0','1'].includes(allowed)) return send(response, 400, officerPanel());
+      if (!validRecordId(manager) || !['0','1'].includes(allowed)) return officerPanelError(session, response, 400, 'সঠিক ম্যানেজার ও অনুমতি বেছে নিন।', {edit:manager});
       const saved = await query(
         'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
         " AND role='admin' AND enabled AND NOT password_change_required AND society_id=" + singleSociety + ' FOR SHARE) ' +
         'UPDATE vidyanidhi.staff_accounts AS manager SET ' + (collection?'can_collect_members':'can_register_members') + '=' + (allowed === '1') +
         " FROM actor WHERE manager.society_id=actor.society_id AND manager.role='manager' AND manager.id=" + manager + ' RETURNING manager.id;'
       );
-      if (!saved) return send(response, 403, officerPanel({error:'অনুমতি পরিবর্তন করা যায়নি।'}));
+      if (!saved) return officerPanelError(session, response, 403, 'অনুমতি পরিবর্তন করা যায়নি।', {edit:manager});
       return redirect(response, '/admin/officers');
     }
     const email = fields.get('email')?.trim().toLowerCase();
@@ -2220,7 +2312,7 @@ async function adminOfficers(request, response, url) {
     const accountId=session.accountId;
     if (!name || !validEmail(email) || !Object.hasOwn(assignableRoles, role)) {
       draft.errors={name:!name?'পূর্ণ নাম লিখুন।':'',email:!validEmail(email)?'সঠিক অফিস ইমেইল লিখুন।':''};
-      return send(response, 400, officerPanel({ add:true,draft,accountId,error:'পূর্ণ নাম, সঠিক ইমেইল ও পদবি দিন।' }));
+      return officerPanelError(session, response, 400, 'পূর্ণ নাম, সঠিক ইমেইল ও পদবি দিন।', {add:true,draft});
     }
     const temporary = randomBytes(20).toString('base64url');
     const hash = await hashPassword(temporary);
@@ -2239,10 +2331,11 @@ async function adminOfficers(request, response, url) {
     if (outcome === 'forbidden') return send(response, 403, render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
     if (outcome === 'duplicate') {
       draft.errors={email:'এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে।'};
-      return send(response,409,officerPanel({add:true,draft,accountId,error:draft.errors.email}));
+      return officerPanelError(session,response,409,draft.errors.email,{add:true,draft});
     }
     if(!validRecordId(outcome))throw Error('Officer creation did not return an ID');
-    return send(response, 201, officerPanel({created:email,createdId:outcome,password:temporary,accountId}));
+    session.pendingTemporary={kind:'created',id:outcome,email,password:temporary,expiresAt:Date.now()+10*60*1000};
+    return redirect(response, officerPermissionsPath+'?temporary='+outcome+'#temporary-password-panel');
   } finally {
     checksInProgress--;
   }
@@ -5195,7 +5288,7 @@ async function closingOverview(request,response,url) {
     moduleFocusPanel({eyebrow:'শিকড় ও কাণ্ড',...closingModuleFocus({todayClosed:Boolean(data.today),monthClosed:Boolean(periods.month),yearClosed:Boolean(periods.year),closedMonths:Number(periods.closed_months)}),numbers:[['আজকের সমাপনী',data.today?'হয়েছে':'বাকি',data.latest?'সর্বশেষ '+showDay(data.latest):'এখনো সমাপনী নেই'],['মাসের সমাপনী',number.format(data.month)+' দিন',periods.month?'মাস বন্ধ হয়েছে':'মাস খোলা আছে'],['বছরের মাস',number.format(periods.closed_months)+' / ১২',periods.year?'অর্থবছর বন্ধ':'অর্থবছর খোলা আছে']]})+
     '<form class="closing-filter" method="get" action="/reports/closing"><label for="closing-month">পর্যালোচনার মাস</label>'+
     '<input type="month" id="closing-month" name="month" value="'+requested+'" max="'+currentMonth+'" required><button>দেখুন</button></form>'+
-    '<div class="closing-grid">'+
+    '<div class="closing-grid" id="closing-periods">'+
     panel('দৈনিক',data.today?'আজকের হিসাব বন্ধ':'আজকের হিসাব খোলা',data.latest?'সর্বশেষ সমাপনী '+showDay(data.latest):'হাতে গোনা নগদ ক্যাশবুকের সঙ্গে মেলান।','/reports/cashbook?day='+today,'ক্যাশবুক খুলুন')+
     panel('মাসিক',periods.month?'মাস বন্ধ হয়েছে':number.format(data.month)+' দিন সমাপনী হয়েছে','নির্বাচিত মাসের দৈনিক সমাপনী পর্যালোচনা।','/reports/cashbook?day='+month.start,'মাসের ক্যাশবুক খুলুন')+
     panel('বার্ষিক',periods.year?'অর্থবছর বন্ধ হয়েছে':number.format(periods.closed_months)+' / ১২ মাস বন্ধ','অর্থবছর '+number.format(year.year-1).replace(/,/g,'')+'–'+number.format(year.year).replace(/,/g,''),'/reports/annual?year='+year.year,'বার্ষিক অডিট খুলুন')+
@@ -5874,7 +5967,7 @@ const auditLabels = {
   collection_recorded: 'আদায় নথিভুক্ত', savings_posted: 'সঞ্চয় পোস্ট',
   loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
   loan_second_approved: 'ঋণের দ্বিতীয় অনুমোদন', loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
-  staff_signed_in:'লগইন', staff_signed_out:'লগ আউট', officer_created:'অফিসার অ্যাকাউন্ট তৈরি', permission_changed:'পারমিশন পরিবর্তন', pin_set:'PIN সেট', pin_reset:'PIN রিসেট', pin_login_failed:'ভুল PIN', officer_switched:'অফিসার বদল',
+  staff_signed_in:'লগইন', staff_signed_out:'লগ আউট', officer_created:'অফিসার অ্যাকাউন্ট তৈরি', permission_changed:'পারমিশন পরিবর্তন', officer_password_reset:'অফিসারের পাসওয়ার্ড রিসেট', officer_disabled:'অফিসার নিষ্ক্রিয়', officer_enabled:'অফিসার সক্রিয়', pin_set:'PIN সেট', pin_reset:'PIN রিসেট', pin_login_failed:'ভুল PIN', officer_switched:'অফিসার বদল',
 };
 
 async function auditLog(request, response, url) {

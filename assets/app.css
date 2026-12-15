@@ -2038,7 +2038,7 @@ tbody tr.swiped-right{transform:translateX(14px);background:#fff6d8}
   .permission-switch.is-on .permission-state{color:#8ce5a8}
   .permission-switch:not(.is-on) .permission-state{color:#f7d899}
   .permission-save-note{background:#144637;border:1px solid #286e58;color:#d9f5e8;border-radius:.6rem;padding:.6rem .8rem;font-weight:750}
-  #permission-editor,#permission-extra,#new-officer,#office-configuration,#documents,#assignment-panel{scroll-margin-top:6rem}
+  #permission-editor,#permission-extra,#new-officer,#office-configuration,#documents,#assignment-panel,#closing-periods,#temporary-password-panel{scroll-margin-top:6rem}
   .assignment-row.is-disabled{opacity:.62;background:#f3f5f4}
   .assignment-row.is-disabled button:disabled,.assignment-row button:disabled{opacity:.55;cursor:not-allowed;background:#e8ecea;color:#5b6b62;border:1px solid #c9d4cd}
   .assignment-row input:disabled{cursor:not-allowed;accent-color:#8aa79a}
@@ -2101,10 +2101,10 @@ body.screenshot-shell{background:#f4f6f1!important;color:#14201a}
 .simple-nav-item[aria-current=page]{background:#ffffff1f;color:#fff!important}
 .simple-nav-item[aria-current=page]::before{content:"";position:absolute;left:-1rem;top:20%;height:60%;width:.28rem;border-radius:99px;background:#c9a24a}
 .simple-nav-icon{width:1.4rem;text-align:center;font-size:1.1rem}
-.officer-card{margin-top:auto;display:flex;gap:.7rem;align-items:center;background:#ffffff12;border:1px solid #ffffff1a;border-radius:1rem;padding:.85rem}
-.officer-card-avatar{display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:50%;background:#0a7a5c;color:#fff;font-weight:900}
-.officer-card strong{display:block;color:#fff}.officer-card small{color:#a9c6b4}
-.officer-card-switch{margin-inline-start:auto;color:#e8f3ec;text-decoration:none;font-size:1.2rem}
+.sidebar-officer-card{margin-top:auto;display:flex;gap:.7rem;align-items:center;background:#ffffff12;border:1px solid #ffffff1a;border-radius:1rem;padding:.85rem}
+.sidebar-officer-avatar{display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:50%;background:#0a7a5c;color:#fff;font-weight:900}
+.sidebar-officer-card strong{display:block;color:#fff}.sidebar-officer-card small{color:#a9c6b4}
+.sidebar-officer-switch{margin-inline-start:auto;color:#e8f3ec;text-decoration:none;font-size:1.2rem}
 .screenshot-main{min-width:0;display:flex;flex-direction:column}
 .screenshot-topbar{position:sticky;top:0;z-index:8;display:flex;gap:1rem;align-items:center;padding:1.1rem 1.6rem;background:#f4f6f1e8!important;backdrop-filter:blur(10px);border-bottom:1px solid #e2e8e0;color:#14201a!important}
 .topbar-title h1{margin:0;font-size:1.7rem;line-height:1.15}.topbar-title time{color:#6b7a6f;font-size:.9rem}
