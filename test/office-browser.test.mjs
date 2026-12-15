@@ -214,3 +214,77 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     await page.close();
   } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
 });
+
+test('liquid tab pill follows wrapped rows with readable text', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
+  const { chromium } = await import('playwright');
+  const session = html => html.replace('name="office-session" content=""','name="office-session" content="9:1800000"');
+  const base = session(officeDashboard('manager','2026-12-15',{
+    display_name:'পরীক্ষা ম্যানেজার',has_photo:false,active_members:10,collected_members:1,
+    total:'0',savings_total:'0',active_loans:0,outstanding:'0',cash:null,bank:null,
+    pending:0,new_members:0,loans:0,arrears_count:0,unassigned:0,opening_posted:true,
+    incomplete:0,officers:[],recent:[],weekly:[{day:'2026-12-15',amount:0}],
+  },'9','',true));
+  // Many tabs at mobile width must wrap; the active tab sits on a later row.
+  const tabs = ['সবাই','সক্রিয়/নিয়মিত','বকেয়া/খেলাপি','ঋণহীন','অসম্পূর্ণ','আরও একটি বিভাগ']
+    .map((label,i)=>'<a href="#tab-'+i+'"'+(i===5?' aria-current="true"':'')+'>'+label+'</a>').join('');
+  const html = base.replace('</main>','<nav class="directory-segments" aria-label="পরীক্ষা ট্যাব">'+tabs+'</nav></main>');
+  assert.notEqual(html,base);
+  const assets = new Map([
+    ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
+    ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
+    ['/assets/vidyanidhi-seal.png',['image/png',logoBytes]],
+  ]);
+  const host = createServer((request,response) => {
+    const path = new URL(request.url,'http://localhost').pathname;
+    if (path === '/office/session') {
+      return response.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({remaining:1800000}));
+    }
+    const asset = assets.get(path);
+    if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
+    response.writeHead(200,{'content-type':'text/html; charset=utf-8',
+      'content-security-policy':workspaceSecurityPolicy()}).end(html);
+  });
+  const browser = await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME||undefined});
+  host.listen(0,'127.0.0.1');
+  await once(host,'listening');
+  try {
+    const page = await browser.newPage({viewport:{width:360,height:800}});
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(String(error)));
+    await page.goto('http://127.0.0.1:'+host.address().port+'/');
+    await page.waitForTimeout(600); // pill transition is 380ms
+    const geometry = await page.evaluate(() => {
+      const nav = document.querySelector('.directory-segments.liquid-tabs');
+      const pill = nav.querySelector('.liquid-pill');
+      const active = nav.querySelector('[aria-current]');
+      const first = nav.querySelector('a');
+      const box = el => { const r = el.getBoundingClientRect();
+        return {x:r.x,y:r.y,width:r.width,height:r.height}; };
+      return {nav:box(nav), pill:box(pill), active:box(active), first:box(first),
+        activeColor:getComputedStyle(active).color,
+        pillOpacity:getComputedStyle(pill).opacity};
+    });
+    assert.ok(geometry.active.y > geometry.first.y + 4, 'fixture tabs must actually wrap');
+    assert.equal(geometry.pillOpacity,'1');
+    for (const key of ['x','y','width','height']) {
+      assert.ok(Math.abs(geometry.pill[key]-geometry.active[key]) <= 3, // offsetWidth/Height are integer-rounded
+        'pill '+key+' '+geometry.pill[key]+' must match active tab '+geometry.active[key]);
+    }
+    assert.ok(geometry.pill.height < geometry.nav.height - 4, 'pill must not span the full wrapped height');
+    assert.equal(geometry.activeColor,'rgb(255, 255, 255)','active text must be readable on the dark pill');
+    // Hovering a first-row tab moves the pill there, with light text too.
+    await page.locator('.directory-segments.liquid-tabs a').first().hover();
+    await page.waitForTimeout(600);
+    const hovered = await page.evaluate(() => {
+      const nav = document.querySelector('.directory-segments.liquid-tabs');
+      const pill = nav.querySelector('.liquid-pill').getBoundingClientRect();
+      const first = nav.querySelector('a');
+      const r = first.getBoundingClientRect();
+      return {dy:Math.abs(pill.y-r.y), dx:Math.abs(pill.x-r.x), color:getComputedStyle(first).color};
+    });
+    assert.ok(hovered.dy <= 2 && hovered.dx <= 2, 'pill must follow hover to the first row');
+    assert.equal(hovered.color,'rgb(255, 255, 255)');
+    assert.deepEqual(pageErrors,[]);
+    await page.close();
+  } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
+});

@@ -369,7 +369,7 @@ function simpleNavigation(role, active) {
       ? ['savings','/members?view=savings','সঞ্চয়','◍',['savings']]
       : ['cashbook','/reports/cashbook','ক্যাশবুক','▦',['cashbook','opening','closing','payables','deposits']],
     ['reports', role==='credit_officer'?'/reports/daily':'/reports/annual', 'রিপোর্ট', '▥', ['annual','audit','collection-report']],
-    ['qr', '/members', 'ছবি পাঠানো (QR)', '▣', ['qr']],
+    ['qr', role==='credit_officer'?'/members':'/members/nid', 'ছবি পাঠানো (QR)', '▣', ['qr']],
     role==='admin'
       ? ['settings', adminSettingsPath, 'সেটিংস', '⚙', ['settings','officers','calendar']]
       : ['alerts','/loans?pending=1','সতর্কতা','✦',['alert-pending','alert-loans','alert-arrears']],
@@ -594,11 +594,13 @@ function protectOfficeForms() {
   for (const nav of document.querySelectorAll('.liquid-tabs,.directory-segments,.member-tabs,.member-profile-tabs')) {
     nav.classList.add('liquid-tabs');
     const pill=document.createElement('span'); pill.className='liquid-pill'; pill.setAttribute('aria-hidden','true'); nav.prepend(pill);
-    const move=el=>{ if(!el)return; pill.style.width=el.offsetWidth+'px'; pill.style.transform='translateX('+el.offsetLeft+'px)'; pill.style.opacity='1'; };
+    const move=el=>{ if(!el)return; pill.style.width=el.offsetWidth+'px'; pill.style.height=el.offsetHeight+'px'; pill.style.transform='translate('+el.offsetLeft+'px,'+el.offsetTop+'px)'; pill.style.opacity='1'; };
     move(nav.querySelector('[aria-current]')||nav.querySelector('a'));
     nav.addEventListener('pointerover',e=>move(e.target.closest('a')));
     nav.addEventListener('focusin',e=>move(e.target.closest('a')));
     nav.addEventListener('pointerleave',()=>move(nav.querySelector('[aria-current]')||nav.querySelector('a')));
+    nav.addEventListener('focusout',e=>{ if(!nav.contains(e.relatedTarget)) move(nav.querySelector('[aria-current]')||nav.querySelector('a')); });
+    window.addEventListener('resize',()=>move(nav.querySelector('[aria-current]')||nav.querySelector('a')));
   }
   for (const dot of document.querySelectorAll('.insight-dot')) {
     const tip=dot.closest('.insight-chart')?.querySelector('.insight-tooltip');
@@ -606,7 +608,7 @@ function protectOfficeForms() {
     dot.addEventListener('pointerover',show); dot.addEventListener('focus',show); dot.addEventListener('click',show);
   }
   document.addEventListener('keydown',event=>{
-    if(event.altKey&&event.key.toLowerCase()==='o'){const el=document.getElementById('officer-switch');if(el){event.preventDefault();el.scrollIntoView({block:'center'});el.querySelector('a,button')?.focus();}}
+    if(event.altKey&&event.key.toLowerCase()==='o'){event.preventDefault();const el=document.getElementById('officer-switch');if(el){el.scrollIntoView({block:'center'});el.querySelector('a,button')?.focus();}else{const link=document.querySelector('.sidebar-officer-switch');if(link)location.href=link.getAttribute('href')==='/office'?'/office#officer-switch':link.href;}}
   });
   // Dynamic island success (mobile + desktop): mirrors collection success, dismissible.
   const success=document.querySelector('.collection-success');
@@ -705,7 +707,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     <div class="screenshot-main">
       <header class="topbar screenshot-topbar">
         <div class="topbar-title"><h1>${title}</h1><time>${headerDate}</time></div>
-        <form class="topbar-search" method="get" action="/office/search"><span aria-hidden="true">⌕</span><input name="q" type="search" maxlength="100" aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
+        <form class="topbar-search" method="get" action="/office/search"><span aria-hidden="true">⌕</span><input name="q" type="search" maxlength="100" required aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
         <a class="topbar-bell" href="/loans?pending=1" aria-label="সতর্কতা দেখুন">🔔<i aria-hidden="true"></i></a>
         <div class="session">${deskSession || '<span>'+officeRoles[role]+'</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
       </header>
@@ -1154,7 +1156,7 @@ async function officeSearch(request,response,url){
   const term=(url.searchParams.get('q')??'').replace(/\u0000/g,'').trim().normalize('NFC').slice(0,100);
   const form='<form method="get" action="/office/search" class="member-list-search"><label for="office-search">সদস্যের নাম, নম্বর বা রসিদ নম্বর</label><input type="search" name="q" id="office-search" required maxlength="100" value="'+escapeHtml(term)+'"><button>খুঁজুন</button></form>';
   const page=body=>send(response,200,renderWorkspace('সদস্য ও রসিদ খুঁজুন','office',access.role,form+body));
-  if(!term)return page('');
+  if(!term)return page('<p>সদস্যের নাম, নম্বর বা রসিদ নম্বর লিখে খুঁজুন।</p>');
   const receipt=latinDigits(term).replace(/^#/, '');
   const memberTerm=sqlText(term), digitTerm=sqlText(latinDigits(term));
   const rows=JSON.parse(await query([
@@ -1622,12 +1624,16 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
   const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const managerOptions=accounts.filter(account=>account.role==='manager' && account.enabled);
   const selected=accounts.find(account=>account.id===edit);
-  const status=(label,on)=>'<span class="permission-switch'+(on?' is-on':'')+'"><span class="desk-mode-indicator" aria-hidden="true"></span>'+
-    escapeHtml(label)+'<span class="permission-state"> · '+(on?'চালু':'বন্ধ')+'</span></span>';
+  // Show the stored permission, never a composite: a switch that reads OFF
+  // while the stored value is ON cannot be turned off, and silently becomes
+  // effective when the master gate opens. When a master gate blocks a stored
+  // ON value, say so instead of hiding the stored value.
+  const status=(label,on,effective=on)=>'<span class="permission-switch'+(on?' is-on':'')+'"><span class="desk-mode-indicator" aria-hidden="true"></span>'+
+    escapeHtml(label)+'<span class="permission-state"> · '+(on?'চালু':'বন্ধ')+(on&&!effective?' (মাস্টার বন্ধ — এখন কার্যকর নয়)':'')+'</span></span>';
   const collectionEnabled=account=>account.role==='credit_officer' || account.can_collect_members;
-  const switches=account=>status('ডেস্কটপ এন্ট্রি',collectionEnabled(account)&&account.allow_desktop_collection)+
-    status('মোবাইল কালেকশন',collectionEnabled(account)&&account.allow_mobile_collection)+
-    status('কিউআর ছবি / NID সিঙ্ক',settings.mobile_photo_sync&&account.allow_photo_sync&&(account.can_register_members||account.can_edit_members))+
+  const switches=account=>status('ডেস্কটপ এন্ট্রি',account.allow_desktop_collection,collectionEnabled(account)&&account.allow_desktop_collection)+
+    status('মোবাইল কালেকশন',account.allow_mobile_collection,collectionEnabled(account)&&account.allow_mobile_collection)+
+    status('কিউআর ছবি / NID সিঙ্ক',account.allow_photo_sync,settings.mobile_photo_sync&&account.allow_photo_sync&&(account.can_register_members||account.can_edit_members))+
     status('ঋণ অনুমোদন',account.role==='manager')+
     status('সদস্য সম্পাদনা',account.can_edit_members)+
     (account.role==='manager'?status('বরাদ্দকৃত সদস্যের আদায়',account.can_collect_members)+status('সদস্য নিবন্ধন ও NID সিঙ্ক',account.can_register_members)+
@@ -1646,8 +1652,8 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
     '</tr></thead><tbody>'+rows+'</tbody></table>'+(rows?'':'<p class="approval-empty">এখনও কর্মকর্তা যুক্ত হয়নি।</p>')+'</div></div>';
   const switchEditor=(kind,label,value)=>permissionToggle(officerPermissionsPath,'staff',selected.id,kind,label,value);
   const editor=selected?'<section class="permissions-editor" id="permission-editor"><h2>'+escapeHtml(staffLabel(selected))+' · পারমিশন</h2>'+
-    '<div class="permission-editor-tools">'+switchEditor('desktop','ডেস্কটপ এন্ট্রি',collectionEnabled(selected)&&selected.allow_desktop_collection)+
-    switchEditor('mobile','মোবাইল কালেকশন',collectionEnabled(selected)&&selected.allow_mobile_collection)+switchEditor('photo','মোবাইল QR ছবি সিঙ্ক',settings.mobile_photo_sync&&selected.allow_photo_sync&&(selected.can_register_members||selected.can_edit_members))+
+    '<div class="permission-editor-tools">'+switchEditor('desktop','ডেস্কটপ এন্ট্রি',selected.allow_desktop_collection)+
+    switchEditor('mobile','মোবাইল কালেকশন',selected.allow_mobile_collection)+switchEditor('photo','মোবাইল QR ছবি সিঙ্ক',selected.allow_photo_sync)+
     switchEditor('edit','সদস্য সম্পাদনা',selected.can_edit_members)+(selected.role==='manager'?
       switchEditor('collection','বরাদ্দকৃত সদস্যের আদায়',selected.can_collect_members)+switchEditor('register','সদস্য নিবন্ধন ও NID সিঙ্ক',selected.can_register_members)+
       switchEditor('assign','সদস্য বরাদ্দ',selected.can_manage_assignments)+switchEditor('delete','সদস্য স্থায়ীভাবে মুছার অনুমতি',selected.can_delete_members):
@@ -1655,6 +1661,10 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
       '<label>তত্ত্বাবধায়ক ম্যানেজার<select name="scope_manager"><option value="">বরাদ্দ নেই</option>'+
       managerOptions.map(manager=>'<option value="'+manager.id+'"'+(manager.id===selected.supervising_manager_id?' selected':'')+'>'+escapeHtml(staffLabel(manager))+'</option>').join('')+
       '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>')+'</div>'+
+    ((!collectionEnabled(selected)&&(selected.allow_desktop_collection||selected.allow_mobile_collection))?
+      '<p class="permission-note" role="status">ডেস্কটপ/মোবাইল এন্ট্রি চালু আছে, কিন্তু “বরাদ্দকৃত সদস্যের আদায়” মাস্টার সুইচ বন্ধ — মাস্টার চালু না হলে এন্ট্রি কার্যকর হবে না।</p>':'')+
+    ((selected.allow_photo_sync&&!(settings.mobile_photo_sync&&(selected.can_register_members||selected.can_edit_members)))?
+      '<p class="permission-note" role="status">মোবাইল QR ছবি সিঙ্ক চালু আছে, কিন্তু '+(settings.mobile_photo_sync?'সদস্য নিবন্ধন/সম্পাদনার অনুমতি বন্ধ':'অফিসের QR সিঙ্ক মাস্টার সুইচ বন্ধ')+' — সেটি চালু না হলে QR কার্যকর হবে না।</p>':'')+
     '<p class="permission-save-note" role="status">সুইচ বদলালেই সঙ্গে সঙ্গে সংরক্ষিত হয় — আলাদা সেভ বোতাম লাগে না।</p><p class="permission-note">ঋণ অনুমোদন আলাদা সুইচ নয়: শুধু ম্যানেজার সিদ্ধান্ত দিতে পারেন, নিজের জমা দেওয়া আবেদনে নয়; বড় ঋণে অ্যাডমিনের দ্বিতীয় অনুমোদন লাগে। বরাদ্দের ধারাবাহিকতা: অ্যাডমিন/অনুমতিপ্রাপ্ত ম্যানেজার সদস্য বরাদ্দ করেন → বরাদ্দপ্রাপ্ত অফিসার আদায় নেন → রসিদে বরাদ্দপ্রাপ্ত অফিসার ও এন্ট্রিকারী দুজনের পরিচয় থাকে। বরাদ্দ না থাকলে আদায় এন্ট্রি বন্ধ থাকে।</p>'+
     accountActions(selected)+'</section>':'';
   function accountActions(account) {
@@ -1917,14 +1927,52 @@ function startPhotoTransfer(session, kind, id, reuse = false) {
   return key;
 }
 
+// Peek only: the transfer is consumed by consumeTransferredPhoto AFTER the
+// caller has saved, so a failed update/OCR never destroys the uploaded photo.
 function transferredPhoto(request,session,kind,id) {
   const url=new URL(request.url,'http://localhost');
   const token=url.searchParams.get('transfer');
   const transfer=photoTransfers.get(token);
   if (!transfer || transfer.session!==session || transfer.kind!==kind || transfer.id!==id || transfer.expires<=Date.now() || !transfer.photo) return null;
   if (kind==='nid' && !transfer.back) return null;
-  photoTransfers.delete(token);
   return {photo:transfer.photo,type:transfer.type,back:transfer.back,backType:transfer.backType};
+}
+
+function consumeTransferredPhoto(request,session,kind,id) {
+  const url=new URL(request.url,'http://localhost');
+  const token=url.searchParams.get('transfer');
+  const transfer=photoTransfers.get(token);
+  if (transfer && transfer.session===session && transfer.kind===kind && transfer.id===id) photoTransfers.delete(token);
+}
+
+// The exact scope the confirm step enforces, checked at QR start (and again
+// on every transfer request) so an officer never photographs a member whose
+// photo they cannot save. Member scope mirrors memberProfile's editPolicy.
+async function photoTransferScope(session,kind,id,access) {
+  if (kind==='nid') return access.canRegister;
+  if (kind==='officer') {
+    if (access.role!=='admin' && String(session.accountId)!==id) return false;
+    return Boolean(await query('SELECT id FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+' AND id='+id+
+      ' AND EXISTS (SELECT 1 FROM vidyanidhi.staff_accounts actor WHERE actor.society_id='+singleSociety+
+      ' AND actor.id='+session.accountId+" AND actor.enabled AND NOT actor.password_change_required AND (actor.role='admin' OR actor.id="+id+'));'));
+  }
+  if (!(access.canEdit || access.canRegister)) return false;
+  const scope='FROM vidyanidhi.members m JOIN vidyanidhi.staff_accounts a ON a.society_id=m.society_id AND a.id='+session.accountId+
+    ' WHERE m.id='+id+' AND m.society_id='+singleSociety+
+    " AND a.enabled AND NOT a.password_change_required AND (a.role IN ('admin','manager') OR (a.role='credit_officer' AND EXISTS"+
+    '(SELECT 1 FROM vidyanidhi.member_assignments x WHERE (x.society_id,x.member_id)=(m.society_id,m.id)'+
+    ' AND x.officer_id=a.id AND x.released_at IS NULL)))';
+  const ownAssignment='EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id)=(m.society_id,m.id) AND own.officer_id=a.id AND own.released_at IS NULL)';
+  const managedMember='((NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments active WHERE (active.society_id,active.member_id)=(m.society_id,m.id) AND active.released_at IS NULL) AND m.registered_by=a.id) OR '+ownAssignment+')';
+  const editPolicy=" AND (a.role='admin' OR ((a.can_edit_members OR (a.role='manager' AND a.can_register_members)) AND "+managedMember+'))';
+  return Boolean(await query('SELECT m.id '+scope+editPolicy+';'));
+}
+
+function photoScopeMessage(kind) {
+  return kind==='member'
+    ? 'এই সদস্যের ছবি বদলানোর অনুমতি নেই — সদস্য আপনার বরাদ্দে নেই, অথবা সদস্য সম্পাদনা/নিবন্ধনের অনুমতি বন্ধ। বরাদ্দ বা অনুমতি ঠিক হলে আবার QR খুলুন।'
+    : kind==='officer' ? 'এই কর্মকর্তার ছবি বদলানোর অনুমতি নেই।'
+    : 'সদস্য নিবন্ধনের অনুমতি প্রয়োজন।';
 }
 
 async function photoTransfer(request,response,url) {
@@ -1935,9 +1983,14 @@ async function photoTransfer(request,response,url) {
     const access=await officerAccess(session);
     const fields=await readForm(request);
     const kind=fields?.get('kind'), id=kind==='nid'?'':fields?.get('id');
-    if (!access || !access.photoSync || access.temporary || session.temporary || (kind!=='nid' && !validRecordId(id)) || !['member','officer','nid'].includes(kind) ||
-      (kind==='officer'?access.role!=='admin' && String(session.accountId)!==id:!(access.canRegister || (kind==='member' && access.canEdit))))
+    if (!access || access.temporary || session.temporary)
       return send(response,403,render('<p>ছবি যোগ করার অনুমতি নেই।</p>'));
+    if (!['member','officer','nid'].includes(kind) || (kind!=='nid' && !validRecordId(id)))
+      return send(response,400,render('<p>সঠিক ছবির কাজ বেছে নিন।</p>'));
+    if (!access.photoSync)
+      return send(response,403,render('<p>QR ছবি সিঙ্ক বন্ধ আছে — অফিসের মাস্টার সুইচ ও আপনার QR অনুমতি, দুটোই চালু থাকতে হবে। অ্যাডমিনকে চালু করতে বলুন, অথবা সরাসরি ছবি আপলোড করুন।</p>'));
+    if (!(await photoTransferScope(session,kind,id,access)))
+      return send(response,403,render('<p>'+photoScopeMessage(kind)+'</p>'));
     const key=startPhotoTransfer(session,kind,id);
     if (!key) return send(response,429,render('<p>একটু পরে আবার চেষ্টা করুন।</p>'));
     return redirect(response,'/photo-transfer?key='+key);
@@ -1947,12 +2000,10 @@ async function photoTransfer(request,response,url) {
   if (!transfer || transfer.expires<=Date.now() || transfer.session.expiresAt<=Date.now()) return send(response,404,render(
     '<h1>QR লিংকের মেয়াদ শেষ</h1><p>অফিসের পেজ থেকে নতুন QR খুলুন।</p>'+(session?'<p><a href="/members/nid">NID সিঙ্ক পেজ খুলুন</a> · <a href="/office">অফিসে ফিরুন</a></p>':'')));
   const transferAccess=await officerAccess(transfer.session);
-  if(!transferAccess?.photoSync || transferAccess.temporary ||
-    (transfer.kind==='nid' && !transferAccess.canRegister) ||
-    (transfer.kind==='member' && !transferAccess.canRegister && !transferAccess.canEdit)) {
-    photoTransfers.delete(key);
-    return send(response,403,render('<p>QR ছবি সিঙ্কের অনুমতি নেই।</p>'));
-  }
+  if(!transferAccess?.photoSync || transferAccess.temporary)
+    return send(response,403,render('<p>QR ছবি সিঙ্ক বন্ধ আছে — অফিসের মাস্টার সুইচ ও QR অনুমতি, দুটোই চালু থাকতে হবে। অনুমতি চালু হলে মেয়াদের মধ্যে আবার চেষ্টা করুন।</p>'));
+  if(!(await photoTransferScope(transfer.session,transfer.kind,transfer.id,transferAccess)))
+    return send(response,403,render('<p>'+photoScopeMessage(transfer.kind)+'</p>'));
   const phone='/photo-transfer/phone?key='+key;
   if (url.pathname==='/photo-transfer/phone') {
     const nid=transfer.kind==='nid';
@@ -2065,9 +2116,12 @@ async function officerProfile(request,response,url) {
     }
     if(url.searchParams.has('transfer')&&!access.photoSync)return send(response,403,render('<p>QR ছবি সিঙ্কের অনুমতি নেই।</p>'));
     const {photo,type,status}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'officer',id)??{status:409}):await readProfilePhoto(request);
+    if (status===409) return send(response,409,render('<p>ছবির লিংকের মেয়াদ শেষ বা ছবি এখনো পৌঁছায়নি। নতুন QR খুলে আবার পাঠান।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
     if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
     const saved=await query("UPDATE vidyanidhi.staff_accounts SET photo_type="+sqlText(type)+",photo_bytes=decode('"+photo.toString('base64')+"','base64')"+editableScope.slice(0,-1)+' RETURNING id;');
-    return saved?redirect(response,route):send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি।</p>'));
+    if (!saved) return send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি বা অনুমতি বদলেছে। ছবি মেয়াদের মধ্যে থাকলে অনুমতি ঠিক করে আবার সংরক্ষণ করুন।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
+    consumeTransferredPhoto(request,session,'officer',id);
+    return redirect(response,route);
   }
   const result=await query([
     'WITH officer AS (SELECT id,society_id,username,display_name,role,enabled,photo_bytes IS NOT NULL AS has_photo FROM vidyanidhi.staff_accounts WHERE id='+id+' AND society_id='+singleSociety+'),',
@@ -2678,11 +2732,14 @@ async function memberProfile(request,response,url) {
     if (!(access.canEdit || access.canRegister) || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
     if(url.searchParams.has('transfer')&&!access.photoSync)return send(response,403,render('<p>QR ছবি সিঙ্কের অনুমতি নেই।</p>'));
     const {photo,type,status}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'member',id)??{status:409}):await readProfilePhoto(request);
+    if (status===409) return send(response,409,render('<p>ছবির লিংকের মেয়াদ শেষ বা ছবি এখনো পৌঁছায়নি। নতুন QR খুলে আবার পাঠান।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     const result = await query("UPDATE vidyanidhi.members SET photo_type='" + type + "',photo_bytes=decode('" +
       photo.toString('base64') + "','base64') WHERE (society_id,id) IN (SELECT m.society_id,m.id " +
       scope + editPolicy + ' FOR SHARE OF a) RETURNING id;');
-    return result ? redirect(response,path) : send(response,404,render('<p>সদস্য পাওয়া যায়নি।</p>'));
+    if (!result) return send(response,404,render('<p>'+photoScopeMessage('member')+' ছবি মেয়াদের মধ্যে থাকলে বরাদ্দ/অনুমতি ঠিক করে আবার সংরক্ষণ করুন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
+    consumeTransferredPhoto(request,session,'member',id);
+    return redirect(response,path);
   }
   const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,right(m.national_id,4) AS nid_suffix,a.display_name AS operator_name,a.photo_bytes IS NOT NULL AS operator_photo,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
     "(SELECT json_build_object('name',coalesce(o.display_name,o.username),'role',o.role,'manager',supervisor.display_name) FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
@@ -2927,7 +2984,7 @@ async function memberNid(request,response,url) {
   if (session.temporary || access.temporary) return redirect(response,'/password/change');
   if (!access.canRegister) return send(response,403,render('<p>সদস্য নিবন্ধনের অনুমতি প্রয়োজন।</p>'));
   const form='<form method="post" enctype="multipart/form-data" action="/members/nid"><label>NID-এর সামনের ছবি · JPG বা PNG<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি থেকে তথ্য পড়ুন</button></form>'+
-    (access.photoSync?photoQrButton('nid',''):'')+'<p><a href="/members?register=1">হাতে তথ্য লিখুন</a></p>';
+    (access.photoSync?photoQrButton('nid',''):'<p role="status">QR সিঙ্ক বন্ধ আছে — অফিসের মাস্টার সুইচ ও আপনার QR অনুমতি, দুটোই চালু থাকতে হবে। ততক্ষণ ছবি আপলোড করুন বা হাতে তথ্য লিখুন।</p>')+'<p><a href="/members?register=1">হাতে তথ্য লিখুন</a></p>';
   const page=(status,message='')=>send(response,status,renderWorkspace('NID ছবি দিয়ে নিবন্ধন','members',access.role,message+form));
   if (request.method==='GET') return page(200);
   if (!sameOrigin(request)) return page(403,'<p role="alert">অনুমোদন যাচাই করা যায়নি।</p>');
@@ -2965,6 +3022,7 @@ async function memberNid(request,response,url) {
       const address=backText.match(/(?:ঠিকানা|Address)\s*[:：]\s*([^\n]+)/iu)?.[1];
       if(address && memberContactText(address,180)) draft.set('permanent_address',address.trim());
     }
+    consumeTransferredPhoto(request,session,'nid','');
     return send(response,200,memberPage([], '',true,'',1,false,access.role,false,false,draft,false,false,false,
       [...draft.keys()].some(key=>key!=='nid_document')?'ছবি থেকে পাওয়া তথ্য মিলিয়ে নিন এবং ফাঁকা ঘর পূরণ করুন।':'ছবির তথ্য পড়া যায়নি। ঘরগুলো হাতে পূরণ করুন।'));
   } catch (error) {
@@ -3633,7 +3691,7 @@ async function memberCollection(request, response, url) {
     'WHERE m.id = ' + memberId + ' AND m.society_id = ' + singleSociety + " AND m.status='active' AND a.released_at IS NULL " +
     "AND (a.officer_id = actor.id OR (soc.shared_pc_mode AND actor.role IN ('manager','admin')))) m;"
   );
-  if (!member) return send(response, 404, render('<p>আপনার দায়িত্বে এই সদস্য পাওয়া যায়নি। সদস্য বরাদ্দ না থাকলে আগে বরাদ্দ করুন।</p><p><a href="/members/quick-assignment">সদস্য বরাদ্দ</a> · <a href="/collection">দৈনিক আদায়</a> · <a href="/members">সদস্য তালিকা</a></p>'));
+  if (!member) return send(response, 404, render('<p>আপনার দায়িত্বে এই সদস্য পাওয়া যায়নি। '+(access.role==='admin'?'সদস্য বরাদ্দ না থাকলে আগে বরাদ্দ করুন।':'সদস্য বরাদ্দ না থাকলে অ্যাডমিনকে বরাদ্দ করতে বলুন।')+'</p><p>'+(access.role==='admin'?'<a href="/members/quick-assignment">সদস্য বরাদ্দ</a> · ':'')+'<a href="/collection">দৈনিক আদায়</a> · <a href="/members">সদস্য তালিকা</a></p>'));
   const records = JSON.parse(await query(
     "SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC), '[]'::json) FROM (" +
     "SELECT c.id::text, c.amount_bdt::text AS amount, EXISTS (SELECT 1 FROM vidyanidhi.savings_receipt_postings p WHERE (p.society_id,p.collection_id)=(c.society_id,c.id)) AS savings_posted, l.purpose AS loan_purpose,l.amount_bdt::text AS loan_amount, to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day, c.recorded_at " +
@@ -3895,12 +3953,12 @@ function collectionDeskPage(date, report, access, accountId, filters) {
   const hasEntry = entryDay && report.rows.some(row=>canEnterForRow(row) && row.eligible);
   const entryNotice = hasEntry ? '<p class="collection-one-path">একটাই পথ: সদস্য খুঁজুন → মোট টাকা লিখুন → জমা করুন। কিস্তি ও সঞ্চয়ের ভাগ অ্যাপ নিজে দেখাবে।</p>' :
     '<p class="collection-one-path">'+(!entryDay?'পুরোনো দিনের আদায় শুধু দেখা যাবে। নতুন জমা আজকের তারিখে করুন।':
-      !canCollect?(role==='admin'?'অ্যাডমিন হিসেবে সরাসরি আদায় নেওয়া যায় না। সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার আদায় নেবেন। <a href="/members/quick-assignment">সদস্য বরাদ্দ করুন</a> · <a href="/reports/daily">আজকের রসিদ দেখুন</a>':'এই অ্যাকাউন্টে আদায় এন্ট্রির অনুমতি নেই। অ্যাডমিনকে অনুমতি চালু করতে বলুন। <a href="/reports/daily">রসিদ দেখুন</a>'):Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি বলে আদায় আটকে আছে। <a href="/members/quick-assignment">আগে সদস্য বরাদ্দ করুন</a>':'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য পাওয়া যায়নি।')+'</p>';
+      !canCollect?(role==='admin'?'অ্যাডমিন হিসেবে সরাসরি আদায় নেওয়া যায় না। সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার আদায় নেবেন। <a href="/members/quick-assignment">সদস্য বরাদ্দ করুন</a> · <a href="/reports/daily">আজকের রসিদ দেখুন</a>':'এই অ্যাকাউন্টে আদায় এন্ট্রির অনুমতি নেই। অ্যাডমিনকে অনুমতি চালু করতে বলুন। <a href="/reports/daily">রসিদ দেখুন</a>'):Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি বলে আদায় আটকে আছে। '+(role==='admin'?'<a href="/members/quick-assignment">আগে সদস্য বরাদ্দ করুন</a>':'অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন।'):'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য পাওয়া যায়নি।')+'</p>';
   const headers = ['সদস্য','অবস্থা','আজকের হিসাব','কাজ'];
   const table = '<div class="directory-table-wrap"><table class="directory-table collection-desk-table"><thead><tr>'+
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+
-    '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧',Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি। বরাদ্দ না হলে আদায় এন্ট্রি খুলবে না। আগে সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।':'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য নেই। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই এখানে এন্ট্রি খুলবে।',
-      term?'/collection':'/members/quick-assignment',term?'সব সদস্য দেখুন':'সদস্য বরাদ্দ করুন'))+'</div>';
+    '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧',Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি। বরাদ্দ না হলে আদায় এন্ট্রি খুলবে না। '+(role==='admin'?'আগে সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।':'অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।'):'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য নেই। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই এখানে এন্ট্রি খুলবে।',
+      term?'/collection':role==='admin'?'/members/quick-assignment':'/members',term?'সব সদস্য দেখুন':role==='admin'?'সদস্য বরাদ্দ করুন':'সদস্য তালিকা দেখুন'))+'</div>';
   const todayAside = '<aside class="collection-col collection-today-card"><h2>আজকের তালিকা</h2><p class="collection-today-count">'+bn.format(collectedCount)+'/'+bn.format(report.rows.length)+'</p><p>জমা হয়েছে '+bn.format(collectedCount)+' জন · বাকি '+bn.format(remainingCount)+' জন</p><a href="/reports/daily?day='+date+'">আজকের রসিদ দেখুন</a></aside>';
   const hisabAside = '<aside class="collection-col collection-hisab-card"><h2>আমার আজকের হিসাব</h2><p class="collection-hisab-total">'+taka(report.total)+'</p><p>বাকি '+bn.format(remainingCount)+' জন</p>'+(notice||'')+'</aside>';
   return renderWorkspace('আদায় নিন','collection',role,summary+
@@ -6493,4 +6551,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(3100, '127.0.0.1');
 }
 
-export { adminMasterPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
+export { adminMasterPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };

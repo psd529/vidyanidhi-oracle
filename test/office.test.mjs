@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, sectionNavigation, simpleNavigation, server } from '../server.mjs';
+import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -261,7 +261,8 @@ test('verification gaps: login history decoupled, QR expiry, permissions, office
   for (const label of ['ডেস্কটপ এন্ট্রি','মোবাইল কালেকশন','ঋণ অনুমোদন','সদস্য সম্পাদনা','বরাদ্দকৃত সদস্যের আদায়','সদস্য নিবন্ধন','সদস্য বরাদ্দ','স্থায়ীভাবে মুছা']) assert.match(panel,new RegExp(label));
   assert.match(panel,/নিজের জমা দেওয়া আবেদনে নয়[\s\S]*বরাদ্দ না থাকলে আদায় এন্ট্রি বন্ধ/);
   const desk=collectionDeskPage('2026-12-15',{display_name:'অফিসার',has_photo:false,total:'0',rows:[],officers:[],unassigned:154},{role:'credit_officer',canCollect:true,sharedPc:false},'7',{today:'2026-12-15',officer:'',term:'',device:'mobile',notice:''});
-  assert.match(desk,/১৫৪ জন সদস্য বরাদ্দ হয়নি[\s\S]*আদায় এন্ট্রি খুলবে না[\s\S]*সদস্য বরাদ্দ করুন/);
+  assert.match(desk,/১৫৪ জন সদস্য বরাদ্দ হয়নি[\s\S]*আদায় এন্ট্রি খুলবে না[\s\S]*অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন/);
+  assert.doesNotMatch(desk,/quick-assignment/,'credit officer must not get the admin-only assignment link');
   assert.match(source,/member-profile-tabs[\s\S]*liquid|liquid-tabs,.directory-segments,.member-tabs,.member-profile-tabs/);
   assert.match(source,/officer-switch[\s\S]*Alt\+O/);
   assert.match(source,/touchend[\s\S]*clientY-touchY>64/);
@@ -414,4 +415,73 @@ test('officer account actions, temporary notice, sidebar card and closing anchor
   assert.match(source,/session\.pendingTemporary=\{kind:'created'/);
   const migration=readFileSync(new URL('../db/migrations/062_officer_account_audit.sql',import.meta.url),'utf8');
   for (const event of ['officer_password_reset','officer_disabled','officer_enabled']) assert.match(migration,new RegExp(event));
+});
+
+test('permission switch shows stored value, QR photo survives failed save, dead links fixed', () => {
+  // Stored ON + master OFF: editor switch must read ON and offer allowed=0,
+  // otherwise the permission can never be turned off.
+  const account={id:'9',email:'m@example.com',display_name:'ম্যানেজার',role:'manager',enabled:true,
+    password_change_required:false,member_count:0,can_register_members:false,can_manage_assignments:false,
+    can_collect_members:false,can_edit_members:false,can_delete_members:false,allow_desktop_collection:true,
+    allow_mobile_collection:true,allow_photo_sync:true,supervising_manager_id:null};
+  const panel=officerPanel({accounts:[account],settings:{mobile_photo_sync:false},edit:'9',accountId:'1',operator:{}});
+  for (const kind of ['desktop','mobile','photo']) {
+    assert.match(panel,new RegExp('name="permission_kind" value="'+kind+'"><input type="hidden" name="allowed" value="0"'),
+      kind+' switch must offer turning the stored ON value off');
+  }
+  assert.match(panel,/aria-checked="true" aria-label="ডেস্কটপ এন্ট্রি"/);
+  assert.match(panel,/ডেস্কটপ এন্ট্রি<span class="permission-state"> · চালু \(মাস্টার বন্ধ — এখন কার্যকর নয়\)/);
+  assert.match(panel,/মাস্টার সুইচ বন্ধ — মাস্টার চালু না হলে এন্ট্রি কার্যকর হবে না/);
+  assert.match(panel,/অফিসের QR সিঙ্ক মাস্টার সুইচ বন্ধ/);
+  // Topbar search cannot be submitted empty.
+  assert.match(panel,/class="topbar-search"[^>]*><span aria-hidden="true">⌕<\/span><input name="q" type="search" maxlength="100" required/);
+
+  // Sidebar QR goes to the real QR/NID page (member list for credit officers,
+  // whose photo QR lives on the member profile), never a fake /members jump.
+  assert.match(simpleNavigation('admin','members'),/data-simple="qr" href="\/members\/nid"/);
+  assert.match(simpleNavigation('manager','members'),/data-simple="qr" href="\/members\/nid"/);
+  assert.match(simpleNavigation('credit_officer','members'),/data-simple="qr" href="\/members"/);
+
+  // Collection desk: only admin gets the quick-assignment link.
+  const deskArgs=['2026-12-15',{display_name:'অফিসার',has_photo:false,total:'0',rows:[],officers:[],unassigned:3}];
+  const officerDesk=collectionDeskPage(...deskArgs,{role:'credit_officer',canCollect:true,sharedPc:false},'7',
+    {today:'2026-12-15',officer:'',term:'',device:'mobile',notice:''});
+  assert.doesNotMatch(officerDesk,/quick-assignment/);
+  assert.match(officerDesk,/অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন/);
+  const adminDesk=collectionDeskPage(...deskArgs,{role:'admin',canCollect:false,sharedPc:false},'1',
+    {today:'2026-12-15',officer:'',term:'',device:'desktop',notice:''});
+  assert.match(adminDesk,/href="\/members\/quick-assignment"/);
+
+  // Transferred photo is peeked, not consumed, until the caller saved it:
+  // a failed save leaves the upload available for retry within its expiry.
+  const session={accountId:'7'};
+  const key=startPhotoTransfer(session,'member','5');
+  const transfer=photoTransfers.get(key);
+  transfer.photo=Buffer.from([255,216,255,217]); transfer.type='image/jpeg';
+  const request={url:'/members/profile?id=5&transfer='+key};
+  assert.equal(transferredPhoto(request,session,'member','5').type,'image/jpeg');
+  assert.equal(transferredPhoto(request,session,'member','5').type,'image/jpeg','peek must not consume');
+  consumeTransferredPhoto(request,session,'member','5');
+  assert.equal(transferredPhoto(request,session,'member','5'),null,'consumed after save');
+
+  const source=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  // QR start and every transfer request enforce the confirm-step scope.
+  assert.match(source,/await photoTransferScope\(session,kind,id,access\)/);
+  assert.match(source,/await photoTransferScope\(transfer\.session,transfer\.kind,transfer\.id,transferAccess\)/);
+  assert.match(source,/async function photoTransferScope[\s\S]{0,2400}managedMember/);
+  assert.doesNotMatch(source,/transferAccess\?\.photoSync[\s\S]{0,400}photoTransfers\.delete\(key\)/,
+    'permission failure must not destroy the uploaded photo');
+  // Consume happens after save in all three confirm paths.
+  assert.equal((source.match(/consumeTransferredPhoto\(request,session,'(officer|member|nid)'/g)||[]).length,3);
+  // Alt+O works off-dashboard via the sidebar switch link.
+  assert.match(source,/sidebar-officer-switch[\s\S]{0,200}officer-switch/);
+  // Empty search explains itself instead of a blank page.
+  assert.match(source,/সদস্যের নাম, নম্বর বা রসিদ নম্বর লিখে খুঁজুন/);
+
+  const css=readFileSync(new URL('../assets/app.css',import.meta.url),'utf8');
+  // Liquid pill: JS-sized to the tab box, light text on the dark pill.
+  assert.match(css,/\.liquid-pill\{position:absolute;top:0;left:0;height:0;/);
+  assert.doesNotMatch(css,/\.liquid-pill\{[^}]*height:calc\(100% - 8px\)/);
+  assert.match(css,/\.liquid-tabs a\[aria-current\][^{]*\{color:#fff/);
+  assert.match(source,/pill\.style\.height=el\.offsetHeight\+'px'; pill\.style\.transform='translate\('\+el\.offsetLeft\+'px,'\+el\.offsetTop\+'px\)'/);
 });
