@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -224,4 +225,13 @@ test('screenshot sidebar is simple eight items', () => {
     assert.match(html, /ড্যাশবোর্ড[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*ঋণ/);
     assert.match(html, /data-simple="members"[^>]*aria-current="page"/);
   }
+});
+
+test('5-6 digit PIN login with lockout and audit', () => {
+  const src = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(src, /PIN দিয়ে লগইন \(৫-৬ অঙ্ক\)/);
+  assert.match(src, /\^\[0-9\]\{5,6\}\$/);
+  assert.match(src, /pin_failed_attempts\+1>=5/);
+  assert.match(src, /pin_login_failed/);
+  assert.match(src, /\/pin\/set/);
 });

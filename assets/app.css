@@ -2132,3 +2132,5 @@ body.screenshot-shell{background:#f4f6f1!important;color:#14201a}
 .screenshot-shell .directory-table-wrap{overflow-x:auto;max-width:100%}
 .screenshot-shell main,.screenshot-shell .surface{min-width:0;max-width:100%}
 @media(max-width:900px){.screenshot-shell .directory-table{min-width:0!important;width:100%}}
+
+.pin-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:.7rem 0}.pin-keypad button{padding:.8rem;font-size:1.2rem}.pin-login{margin-top:1rem}
