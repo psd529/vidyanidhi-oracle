@@ -648,6 +648,17 @@ function setupSequence(setup={}, data={}) {
   return {steps,done:steps.filter(step=>step.done).length,total:steps.length,
     next:steps.find(step=>!step.done)||null};
 }
+
+function dashboardInsight(points, tasks, chartTitle='মাসিক আদায়') {
+  const nums=points.map(v=>Number(v)||0); const peak=Math.max(1,...nums);
+  const coords=nums.map((v,i)=>Math.round(i*(nums.length>1?560/(nums.length-1):560))+','+Math.round(150-(v/peak)*130)).join(' ');
+  const bn=new Intl.NumberFormat('bn-BD');
+  return '<section class="dashboard-insight"><div class="insight-chart"><h2>'+escapeHtml(chartTitle)+'</h2>'+
+    '<svg viewBox="0 0 560 170" role="img" aria-label="'+escapeHtml(chartTitle)+' চার্ট"><polyline class="insight-line" points="'+coords+'"/>'+
+    nums.map((v,i)=>'<circle class="insight-dot" cx="'+Math.round(i*(nums.length>1?560/(nums.length-1):560))+'" cy="'+Math.round(150-(v/peak)*130)+'" r="5"/>').join('')+'</svg>'+
+    '<p>সর্বোচ্চ ৳'+bn.format(peak)+'</p></div>'+
+    '<div class="insight-tasks"><h2>আজকের কাজ</h2>'+(tasks.length?'<ul>'+tasks.slice(0,5).map(t=>'<li><span aria-hidden="true">○</span><a href="'+t.href+'">'+escapeHtml(t.title)+'</a><small>'+escapeHtml(t.detail||'')+'</small></li>').join('')+'</ul>':'<p>আজকের জরুরি কাজ বাকি নেই।</p>')+'</div></section>';
+}
 function adminMasterPage(date, data, accountId) {
   const avatar=(id,hasPhoto,name)=>hasPhoto?'<img class="desk-avatar" src="/admin/officer/photo?id='+escapeHtml(id)+'" alt="">':
     '<span class="desk-avatar" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(name)[Symbol.iterator]().next().value?.segment || '●')+'</span>';
@@ -717,7 +728,7 @@ function adminMasterPage(date, data, accountId) {
     (peak?'<ol class="admin-trend">'+trend+'</ol>':'<p>গত ৭ দিনে কোনো আদায় নথিভুক্ত হয়নি।</p>')+
     '<p class="member-meta">'+channels.map(([, ,label,amount])=>label+' '+taka(amount)+' ('+percent(amount,data.total)+')').join(' · ')+'</p></section></div></div></details>';
   return renderWorkspace('আজকের কাজ',
-    'admin-dashboard','admin','<div class="admin-overview dashboard-guchano">'+heroPanel+kpis+nextPanel+details+'</div>',
+    'admin-dashboard','admin','<div class="admin-overview dashboard-guchano">'+heroPanel+kpis+dashboardInsight(data.trend.map(r=>r.total),actions,'গত ৭ দিনের আদায়')+nextPanel+details+'</div>',
     {directory:{action:'',admin:true},deskSession});
 }
 
@@ -950,7 +961,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · '+(officer?'আমার দিন':'অফিসের দিন')+'</p>' +
     heroPanel +
     '<dl class="dashboard-kpis dashboard-three" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div>'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
-    nextPanel+details,
+    dashboardInsight(summary.weekly.map(r=>r.amount),nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href})),'গত ৭ দিনের আদায়')+nextPanel+details,
     {dashboard: true, deskSession});
 }
 async function officeSearch(request,response,url){
@@ -1678,7 +1689,7 @@ async function photoTransfer(request,response,url) {
     '<div id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-nid="'+(nid?'1':'0')+'"'+(transfer.photo?' data-front-shown="1"':'')+'>'+
     '<img src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="256" height="256" style="display:block;max-width:100%;height:auto;background:white">'+
     '<p id="qr-sync-status" role="status">'+(nid?(transfer.photo?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ফোনে QR স্ক্যান করে NID-এর দুই পাশ পাঠান।'):'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+'</p>'+
-    '<p>QR পাঁচ মিনিট কার্যকর।</p><p><a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a> · <a href="/photo-transfer?key='+key+'">সিঙ্কের অবস্থা দেখুন</a></p></div>'+
+    '<div class="qr-countdown" role="img" aria-label="QR পাঁচ মিনিট কার্যকর"><span>০৫:০০</span></div><p>QR পাঁচ মিনিট কার্যকর। ফোন সংযুক্ত হলে ছবি নিজে থেকে আসবে।</p><p><a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a> · <a href="/photo-transfer?key='+key+'">সিঙ্কের অবস্থা দেখুন</a></p></div>'+
     photoQrButton(transfer.kind,transfer.id,'নতুন QR তৈরি করুন')+'<script>'+qrPollScript+'</script>';
   return send(response,200,render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">'+(nid?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p>'));
 }
@@ -2660,13 +2671,15 @@ function renderMemberDirectory(rows, access, options) {
     const cycles = Number(row.loan_cycles);
     const ordinal = ['', '১ম', '২য়', '৩য়', '৪র্থ'][cycles] || number.format(cycles)+'তম';
     const cycle = cycles ? ordinal+' ঋণ'+(row.loan_state==='no_loan'?' শেষ':'') : 'ঋণ নেই';
+    const totalDots=Math.min(24,Number(row.installments)||0);
+    const dots=totalDots?'<span class="installment-dots" aria-label="'+number.format(row.paid_installments)+'টি কিস্তি পরিশোধিত">'+Array.from({length:totalDots},(_,i)=>'<i class="'+(i<Number(row.paid_installments)?'paid':i<Number(row.paid_installments)+Number(row.late_installments||0)?'late':'')+'"></i>').join('')+'</span>':'';
     const progress = row.installments ? '<small>'+number.format(row.paid_installments)+'/'+number.format(row.installments)+' কিস্তি'+
-      (row.late_installments?' · বকেয়া '+number.format(row.late_installments):'')+'</small>' : '';
+      (row.late_installments?' · বকেয়া '+number.format(row.late_installments):'')+'</small>'+dots : '';
     const more = '<details class="directory-action-menu"><summary aria-label="আরও কাজ">⋮</summary><a href="/members/savings?id='+id+'">সঞ্চয় হিসাব</a>'+
       (canAssign && active?'<a href="/members/assignment?id='+id+'">কর্মকর্তা বরাদ্দ</a>':'')+
       (active && (role==='admin'||own)?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</details>';
     return '<tr><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
-      '<small>ID: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small>'+
+      '<small>সদস্য নম্বর: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small><span class="member-preview">সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0)+' · '+escapeHtml(status)+'</span>'+
       (row.officer_name?'<small>'+officer+'</small>':'')+'</div></div></td>'+
       '<td data-label="দায়িত্বপ্রাপ্ত অফিসার"><span class="directory-pill">'+officer+'</span></td><td data-label="ঋণ চক্র">'+cycle+progress+'</td>'+
       '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
@@ -3295,7 +3308,9 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       '<input type="hidden" name="member_id" value="'+id+':'+escapeHtml(row.assignment_id)+'">'+inputs('collection-'+id,row.due?.amount)+'<button class="directory-primary">জমা করুন</button></form>' : '';
     const receipt = row.receipt_id ? '<a class="collection-receipt" href="/print/receipt?id='+escapeHtml(row.receipt_id)+'">▤ রসিদ দেখুন</a><small>'+source+'</small>' : '';
     const state = entryDay ? dueLabel(row) : row.receipt_cycle ? loanOrdinal(row.receipt_cycle)+' ঋণ' : 'আদায় নেই';
-    const account = '<span class="collection-account-line">কিস্তি '+part('installment',row.installment_total)+'</span>'+
+    const vesselTotal=Math.max(1,Number(row.installment_total||0)+Number(row.savings_total||0));
+    const account = '<span class="aday-vessels" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:'+Math.round(Number(row.installment_total||0)/vesselTotal*100)+'%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:'+Math.round(Number(row.savings_total||0)/vesselTotal*100)+'%"></i></span></span>'+
+      '<span class="collection-account-line">কিস্তি '+part('installment',row.installment_total)+'</span>'+
       '<span class="collection-account-line">সঞ্চয় '+part('savings',row.savings_total)+'</span>'+
       (entryDay && !row.receipt_id && row.due ? '<small>বাকি কিস্তি '+taka(row.due.amount)+'</small>' : '');
     return '<tr><td data-label="সদস্য">'+person(row)+'</td><td data-label="অবস্থা">'+escapeHtml(state)+'</td>'+
@@ -4254,6 +4269,10 @@ function renderAllocationPreview() {
     const installment = !fund && due>0 && total>=due ? due : 0;
     const savings = fund ? 0 : total-installment;
     for (const part of parts) part.textContent=taka(part.dataset.collectionPart==='installment'?installment:savings);
+    for (const fill of container.querySelectorAll('[data-vessel]')) {
+      const val=fill.dataset.vessel==='installment'?installment:savings;
+      fill.style.height=(total?Math.round(val/total*100):0)+'%';
+    }
     if (output) output.textContent=fund?'সম্ভাব্য ভাগ · আপৎকালীন তহবিল '+taka(total):
       'সম্ভাব্য ভাগ · কিস্তি '+taka(installment)+' · সঞ্চয় '+taka(savings);
     if (installment && total >= due * 2) {
@@ -4323,6 +4342,27 @@ function renderAllocationPreview() {
     });
     field.form.querySelector('select[name=purpose]')?.addEventListener('change',()=>update(field,true));
     update(field);
+  }
+
+  for (const field of document.querySelectorAll('[data-collection-total]')) {
+    if (field.dataset.keypadReady) continue; field.dataset.keypadReady='1';
+    const pad=document.createElement('div'); pad.className='bn-keypad'; pad.setAttribute('aria-label','বাংলা সংখ্যার কিপ্যাড');
+    for (const key of ['১','২','৩','৪','৫','৬','৭','৮','৯','⌫','০','✓']) {
+      const btn=document.createElement('button'); btn.type='button'; btn.textContent=key;
+      btn.addEventListener('click',()=>{
+        if (key==='⌫') field.value=field.value.slice(0,-1);
+        else if (key==='✓') field.form.requestSubmit();
+        else field.value+=key;
+        field.dispatchEvent(new Event('input',{bubbles:true})); field.focus();
+      });
+      pad.append(btn);
+    }
+    const hold=document.createElement('button'); hold.type='button'; hold.className='hold-confirm';
+    hold.textContent='চেপে ধরে জমা দিন'; let timer;
+    const start=()=>{hold.classList.add('holding');timer=setTimeout(()=>field.form.requestSubmit(),800);};
+    const stop=()=>{hold.classList.remove('holding');clearTimeout(timer);};
+    hold.addEventListener('pointerdown',start); hold.addEventListener('pointerup',stop); hold.addEventListener('pointerleave',stop);
+    field.after(pad,hold);
   }
   if (quickMember && quickAmount) {
     quickMember.addEventListener('change',showSelectedMember);
