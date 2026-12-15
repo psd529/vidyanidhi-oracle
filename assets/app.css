@@ -2136,3 +2136,16 @@ body.screenshot-shell{background:#f4f6f1!important;color:#14201a}
 .pin-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:.7rem 0}.pin-keypad button{padding:.8rem;font-size:1.2rem}.pin-login{margin-top:1rem}
 
 .pin-switch-form{display:grid;gap:.6rem;max-width:22rem}.idle-lock{position:fixed;inset:0;z-index:99;background:rgba(4,32,24,.72);backdrop-filter:blur(10px);display:grid;place-items:center}.idle-lock[hidden]{display:none}.idle-lock-card{background:#07382a;color:#fff;border:1px solid #d9b45b;border-radius:1.2rem;padding:1.4rem;max-width:min(92vw,24rem)}.idle-lock-card form{display:grid;gap:.6rem}
+
+/* Real-data KPI / tab counts / aday member figures / cashbook scale */
+.tab-count{display:inline-block;min-width:1.5rem;padding:.05rem .4rem;border-radius:999px;background:#e7f2ec;color:#0a5c46;font-weight:800;text-align:center}
+.directory-segments a[aria-current] .tab-count{background:#0a5c46;color:#fff}
+.collection-member-info{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;margin:.8rem 0}
+.collection-member-info>div{background:#fff;border:1px solid #e6ece5;border-radius:1rem;padding:.7rem .9rem}
+.collection-member-info dt{color:#5b6b62;font-size:.85rem;font-weight:700}
+.collection-member-info dd{margin:.15rem 0 0;font-size:1.15rem;font-weight:900;color:#06382c}
+.collection-member-info-line{display:block;margin-top:.35rem;color:#31584a;font-size:.88rem;font-weight:700}
+.scale-formula{margin:.2rem 0 .8rem;font-weight:850;color:#0a5c46}
+.scale-pan small{display:block;margin-top:.25rem;color:#5b6b62;font-weight:700}
+@media screen and (min-width:721px){.admin-overview .admin-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:560px){.collection-member-info{grid-template-columns:minmax(0,1fr)}}

@@ -54,7 +54,7 @@ test('collection form keeps its draft across expiry and requires allocation conf
     await page.goto(origin);
     const amount = page.locator('#amount');
     await amount.fill('১২৫০');
-    const confirm = page.getByRole('checkbox',{name:'এই ভাগে জমা নিশ্চিত করছি'});
+    const confirm = page.getByRole('checkbox',{name:'আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি'});
     await confirm.waitFor();
     if (output) {
       for (const width of [360,1366]) {

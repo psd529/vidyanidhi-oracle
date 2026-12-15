@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, simpleNavigation, server } from '../server.mjs';
+import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -95,10 +95,14 @@ test('dashboard shows one focus, three numbers, and folds details', () => {
     cash:2500,bank:12000,total:1250,active_members:154,members:167,members_collected:1,
     overdue:0,outstanding:0,loan_pending:1,second_pending:0,member_changes:0,closing_pending:0,
     staff:6,managers:2,credit_officers:3,setup:{unnamed:0,unassigned:154,incomplete:154,opening_posted:false},
-    officers:[],mobile:500,desktop:750,trend:[{day:'2026-12-15',total:1250}],
+    officers:[],mobile:500,desktop:750,total_savings:42000,active_loans:96,
+    trend:[{day:'2026-12-14',total:1000},{day:'2026-12-15',total:1250}],
+    monthly:[{month:'2026-11-01',total:9000},{month:'2026-12-01',total:1250}],
   }, '1');
   assert.match(admin, /এখনকার প্রধান কাজ[\s\S]*সদস্য বরাদ্দ[\s\S]*১৫৪ জন সদস্য বরাদ্দের অপেক্ষায়/);
-  assert.equal((admin.match(/<dl class="admin-kpis">[\s\S]*?<\/dl>/)?.[0].match(/class="admin-card"/g) || []).length, 3);
+  assert.equal((admin.match(/<dl class="admin-kpis">[\s\S]*?<\/dl>/)?.[0].match(/class="admin-card"/g) || []).length, 4);
+  assert.match(admin, /আজকের মোট আদায়[\s\S]*গতকালের চেয়ে \+২৫%[\s\S]*মোট সঞ্চয়[\s\S]*৳৪২,০০০[\s\S]*চলমান ঋণ[\s\S]*৯৬টি[\s\S]*মাসিক আদায় \(গত ৬ মাস\)/);
+  assert.doesNotMatch(admin, /আদায়ের হার|লক্ষ্য ৯৫/);
   assert.match(admin, /হিসাব-বৃক্ষ[\s\S]*আদায়ের ফল[\s\S]*সঞ্চয়ের ডাল[\s\S]*ঋণের ডাল[\s\S]*সদস্যের পাতা[\s\S]*শিকড় = প্রারম্ভিক হিসাব · কাণ্ড = ক্যাশবুক/);
   assert.match(admin, /আজকের মোট আদায়[\s\S]*মোট বকেয়া[\s\S]*হাতে নগদ/);
   assert.match(admin, /<details class="dashboard-more"><summary>আরও তথ্য দেখুন<\/summary>/);
@@ -165,8 +169,12 @@ test('video gaps: task cards dedupe, chart tooltip, cashbook Bengali scale, vess
   const insight=dashboardInsight([100,200],[{title:'কাজ',detail:'১টি',href:'/loans'},{title:'কাজ',detail:'১টি',href:'/loans'}]);
   assert.equal((insight.match(/class="insight-task-card"/g)||[]).length,1);
   assert.match(insight,/data-label="আদায় ৳২০০"[\s\S]*<title>আদায় ৳২০০<\/title>/);
-  const cash=cashbookPage('2026-12-15',{opening:'0.00',received:'1500.00',paid:'500.00',closing:'1000.00',accounts:[],recent:[],more:false,debit:'1500.00',credit:'1500.00'},'admin');
-  assert.match(cash,/data-balanced="1"[\s\S]*মিলেছে ✓/);
+  const cash=cashbookPage('2026-12-15',{opening:'200.00',received:'1500.00',paid:'700.00',closing:'1000.00',counted:'1000.00',accounts:[],recent:[],more:false,debit:'1500.00',credit:'1500.00'},'admin');
+  assert.match(cash,/আগের বইয়ের নগদ \+ দিনের প্রাপ্তি = দিনের প্রদান \+ দিনশেষের বইয়ের নগদ/);
+  assert.match(cash,/data-balanced="1"[\s\S]*আগের নগদ \+ প্রাপ্তি[\s\S]*৳১,৭০০\.০০[\s\S]*প্রদান \+ দিনশেষের নগদ[\s\S]*মিলেছে ✓/);
+  const openCash=cashbookPage('2026-12-15',{opening:'200.00',received:'1500.00',paid:'700.00',closing:'1000.00',counted:null,accounts:[],recent:[],more:false,debit:'1500.00',credit:'1500.00'},'admin');
+  assert.doesNotMatch(openCash,/মিলেছে ✓/);
+  assert.match(openCash,/দিন বন্ধ হয়নি/);
   assert.match(cash,/৳১,৫০০\.০০/);
   assert.doesNotMatch(cash,/৳1500/);
   const page=collectionPage({id:'1',full_name:'করিম',member_number:'১',assignment_id:'2',installment_due:'1000'},[]);
@@ -232,4 +240,62 @@ test('simple login options, no PIN, 5-6 digit password accepted', () => {
   assert.doesNotMatch(src, /PIN দিয়ে লগইন|pin-login|\/pin\/set|\/office\/switch/);
   assert.match(src, /অফিসের ইমেইল[\s\S]*password-toggle[\s\S]*এই পিসিতে মনে রাখুন[\s\S]*লগইন করুন[\s\S]*পাসওয়ার্ড ভুলে গেছেন/);
   assert.match(src, /৫-৬ অঙ্কের পাসওয়ার্ড হলেও চলবে/);
+});
+
+test('brief fixes: emergency column, allocation tick, denial reasons, tab counts, aday figures', async () => {
+  const daily = dailyReportPage('2026-12-15', {
+    total:'3187.50', count:'3', mobile_total:'0', desktop_total:'3187.50', members_count:'3', pending_count:'0', closed:false,
+    officers:[{email:'রহিম',role:'credit_officer',member_count:4,total:'3187.50',mobile_total:'0',desktop_total:'3187.50',
+      savings_total:'2400',installment_total:'700',emergency_total:'87.50',pending_count:'0'}],
+    receipts:[],
+  }, 'admin');
+  assert.match(daily, /সঞ্চয় জমা \(৳\)[\s\S]*কিস্তি আদায় \(৳\)[\s\S]*আপৎকালীন তহবিল \(৳\)/);
+  assert.match(daily, /৳২,৪০০[\s\S]*৳৭০০[\s\S]*৳৮৭\.৫/);
+
+  const page = collectionPage({id:'1',full_name:'করিম',member_number:'১',assignment_id:'2',installment_due:'500',
+    arrears_count:2,loan_remaining:'4900',savings_balance:'1400'}, []);
+  assert.match(page, /বকেয়া কিস্তি[\s\S]*২ কিস্তি[\s\S]*ঋণ বাকি[\s\S]*৳৪,৯০০[\s\S]*সঞ্চয়[\s\S]*৳১,৪০০/);
+  assert.match(page, /name="allocation_confirmed" value="1"/);
+  assert.match(page, /এক রসিদে সর্বোচ্চ একটি পূর্ণ কিস্তি কাটবে[\s\S]*কিস্তির চেয়ে কম জমা দিলে পুরো টাকাই সঞ্চয়ে/);
+
+  const desk = collectionDeskPage('2026-12-15', {
+    display_name:'অফিসার',has_photo:false,total:'0',unassigned:0,
+    officers:[{id:'7',role:'credit_officer',display_name:'অফিসার',members:1}],
+    rows:[{id:'11',assignment_id:'21',officer_id:'7',officer_role:'credit_officer',officer_name:'অফিসার',
+      full_name:'করিম',member_number:'১',has_photo:false,loan_cycles:1,due:{number:3,count:8,amount:'500'},
+      receipt_id:null,entry_source:null,installment_total:'0',savings_total:'0',eligible:true,receipt_cycle:null,
+      arrears_count:2,loan_remaining:'4900',savings_balance:'1400'}],
+  }, {role:'credit_officer',canCollect:true,sharedPc:false}, '7',
+  {today:'2026-12-15',officer:'',term:'',device:'desktop',notice:''});
+  assert.match(desk, /name="allocation_confirmed" value="1" required/);
+  assert.match(desk, /বকেয়া ২ কিস্তি · ঋণ বাকি ৳৪,৯০০ · সঞ্চয় ৳১,৪০০/);
+
+  assert.match(collectionDenialMessage({member_exists:true,member_status:'active',current_assignment_id:'9',
+    assignment_id:'9',current_officer_id:'8',actor_id:'7',actor_role:'credit_officer'}),
+    /অন্য অফিসারের দায়িত্বে/);
+  assert.match(collectionDenialMessage({member_exists:true,member_status:'active',current_assignment_id:'9',
+    assignment_id:'9',current_officer_id:'8',actor_id:'7',actor_role:'manager',shared_pc_mode:false,can_collect_members:true}),
+    /মাল্টি-অফিসার মোড বন্ধ/);
+  assert.match(collectionDenialMessage({member_exists:true,member_status:'active',current_assignment_id:null}),
+    /বরাদ্দ হয়নি/);
+
+  const directory = renderMemberDirectory([], {role:'credit_officer',canRegister:false,canAssign:false,canCollect:true,canEdit:false,sharedPc:false},
+    {page:1,filters:{},officers:[],operator:{},accountId:'7',qrKey:'',
+     tabCounts:{all:154,regular:132,overdue:12,no_loan:10,incomplete:9}});
+  assert.match(directory, /সবাই <span class="tab-count">১৫৪<\/span>[\s\S]*সক্রিয়\/নিয়মিত <span class="tab-count">১৩২<\/span>[\s\S]*বকেয়া\/খেলাপি <span class="tab-count">১২<\/span>[\s\S]*অসম্পূর্ণ <span class="tab-count">৯<\/span>/);
+  assert.match(directory, /href="\/members\?incomplete=1"/);
+
+  assert.equal(collectionChangeNote(1250,1000), 'গতকালের চেয়ে +২৫%');
+  assert.equal(collectionChangeNote(500,0), 'গতকাল আদায় ছিল না');
+  assert.equal(monthlyChart([{month:'2026-12-01',total:0}]), null);
+  assert.deepEqual(monthlyChart([{month:'2026-12-01',total:5}]).points, [5]);
+
+  const source = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(source, /purpose=\\'fund\\'\),0\) AS fund_bdt/);
+  assert.match(source, /sum\(sc\.fund_bdt\),0\)::text AS emergency_total/);
+  assert.match(source, /allocationConfirmationNeeded\(memberId, amount\)/);
+  assert.match(source, /if\(!allocationConfirmed\(fields\)\)return send\(response,400/);
+  assert.match(source, /checkbox\.name = 'allocation_confirmed'/);
+  assert.match(source, /count\(\*\) FILTER \(WHERE state\.loan_state='overdue'\)/);
+  assert.doesNotMatch(source, /PIN দিয়ে লগইন|pin-login/);
 });
