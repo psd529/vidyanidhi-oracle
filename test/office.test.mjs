@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, server } from '../server.mjs';
+import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -158,4 +158,21 @@ test('setup sequence is one senior order with progress', () => {
   const later=setupSequence({unnamed:0,unassigned:0,incomplete:0,opening_posted:true,dps_policy:true,fdr_policy:false,holidays:0},
     {managers:1,credit_officers:1,active_members:10});
   assert.equal(later.done,4); assert.equal(later.next.href,'/reports/term-deposits/policy?kind=fdr');
+});
+
+test('video gaps: task cards dedupe, chart tooltip, cashbook Bengali scale, vessels, login audit decoupled', async () => {
+  const insight=dashboardInsight([100,200],[{title:'কাজ',detail:'১টি',href:'/loans'},{title:'কাজ',detail:'১টি',href:'/loans'}]);
+  assert.equal((insight.match(/class="insight-task-card"/g)||[]).length,1);
+  assert.match(insight,/<title>৳২০০<\/title>/);
+  const cash=cashbookPage('2026-12-15',{opening:'0.00',received:'1500.00',paid:'500.00',closing:'1000.00',accounts:[],recent:[],more:false,debit:'1500.00',credit:'1500.00'},'admin');
+  assert.match(cash,/data-balanced="1"[\s\S]*মিলেছে ✓/);
+  assert.match(cash,/৳১,৫০০\.০০/);
+  assert.doesNotMatch(cash,/৳1500/);
+  const page=collectionPage({id:'1',full_name:'করিম',member_number:'১',assignment_id:'2',installment_due:'1000'},[]);
+  assert.match(page,/aday-vessels[\s\S]*data-vessel="installment"[\s\S]*data-vessel="savings"/);
+  const source=await import('node:fs').then(fs=>fs.readFileSync(new URL('../server.mjs',import.meta.url),'utf8'));
+  assert.match(source,/Audit is best-effort/);
+  assert.doesNotMatch(source,/audit AS \(INSERT INTO vidyanidhi\.audit_events[\s\S]{0,200}staff_signed_in/);
+  assert.match(source,/accountRole==='admin' \? '\/office\/admin-dashboard'/);
+  assert.match(source,/dynamic-island|liquid-pill|qr-countdown span|officer-carousel/);
 });
