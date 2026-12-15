@@ -234,4 +234,7 @@ test('5-6 digit PIN login with lockout and audit', () => {
   assert.match(src, /pin_failed_attempts\+1>=5/);
   assert.match(src, /pin_login_failed/);
   assert.match(src, /\/pin\/set/);
+  assert.match(src, /\/office\/switch/);
+  assert.match(src, /officer_switched/);
+  assert.match(src, /120000/);
 });

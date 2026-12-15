@@ -2134,3 +2134,5 @@ body.screenshot-shell{background:#f4f6f1!important;color:#14201a}
 @media(max-width:900px){.screenshot-shell .directory-table{min-width:0!important;width:100%}}
 
 .pin-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:.7rem 0}.pin-keypad button{padding:.8rem;font-size:1.2rem}.pin-login{margin-top:1rem}
+
+.pin-switch-form{display:grid;gap:.6rem;max-width:22rem}.idle-lock{position:fixed;inset:0;z-index:99;background:rgba(4,32,24,.72);backdrop-filter:blur(10px);display:grid;place-items:center}.idle-lock[hidden]{display:none}.idle-lock-card{background:#07382a;color:#fff;border:1px solid #d9b45b;border-radius:1.2rem;padding:1.4rem;max-width:min(92vw,24rem)}.idle-lock-card form{display:grid;gap:.6rem}
