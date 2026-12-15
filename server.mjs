@@ -242,8 +242,8 @@ const officeRoles = { admin: 'অ্যাডমিন', manager: 'ম্যা�
 // server-side authorization stay unchanged.
 const workspaceSections = [
   {key:'today', label:'আজকের কাজ', icon:'◉', primary:true, items:[
-    ['today-admin','/office/admin-dashboard','অ্যাডমিন ড্যাশবোর্ড',['admin']],
-    ['today-office','/office','অফিস ডেস্ক'],
+    ['today-admin','/office/admin-dashboard','আজকের কাজ',['admin']],
+    ['today-office','/office','আজকের কাজ',['manager','credit_officer']],
   ]},
   {key:'collection', label:'আদায়', icon:'▣', primary:true, items:[
     ['collection','/collection','আদায় এন্ট্রি'],
@@ -828,7 +828,7 @@ async function adminSettings(request,response,url,session) {
     '<span><strong>'+escapeHtml(settings.display_name || 'অ্যাডমিন')+'</strong><small>অ্যাডমিন</small></span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
   const links=[['অফিসার ও পারমিশন',officerPermissionsPath],['সমিতির ক্যালেন্ডার','/office/calendar'],['প্রারম্ভিক হিসাব','/reports/opening-balances'],
-    ['দৈনিক, মাসিক ও বার্ষিক সমাপনী','/reports/closing'],['অডিট লগ','/reports/audit'],['অফিস ডেস্ক','/office?view=desk']];
+    ['দৈনিক, মাসিক ও বার্ষিক সমাপনী','/reports/closing'],['অডিট লগ','/reports/audit'],['আজকের কাজ','/office/admin-dashboard']];
   return send(response,status,renderWorkspace('সেটিংস ও কনফিগারেশন','admin-settings','admin',
     (message?'<p role="alert">'+message+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">সেটিংস সংরক্ষণ হয়েছে।</p>':'')+
     officeSettingsControls(settings,adminSettingsPath,'admin-card admin-configuration',limitValue)+
@@ -5801,7 +5801,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       const access = await officerAccess(session);
       if (!access) return redirect(response, '/login');
       if (session.temporary || access.temporary) return redirect(response, '/password/change');
-      if (access.role==='admin' && url.searchParams.get('view')!=='desk') return redirect(response,adminDashboardPath);
+      if (access.role==='admin') return redirect(response,adminDashboardPath);
       const date = localReportDate.format(new Date());
       const summary=await officeSummary(session,date);
       const qrKey=access.canRegister && access.photoSync ? startPhotoTransfer(session,'nid','',true) : '';
