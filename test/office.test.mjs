@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, server } from '../server.mjs';
+import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -163,7 +163,7 @@ test('setup sequence is one senior order with progress', () => {
 test('video gaps: task cards dedupe, chart tooltip, cashbook Bengali scale, vessels, login audit decoupled', async () => {
   const insight=dashboardInsight([100,200],[{title:'কাজ',detail:'১টি',href:'/loans'},{title:'কাজ',detail:'১টি',href:'/loans'}]);
   assert.equal((insight.match(/class="insight-task-card"/g)||[]).length,1);
-  assert.match(insight,/<title>৳২০০<\/title>/);
+  assert.match(insight,/data-label="আদায় ৳২০০"[\s\S]*<title>আদায় ৳২০০<\/title>/);
   const cash=cashbookPage('2026-12-15',{opening:'0.00',received:'1500.00',paid:'500.00',closing:'1000.00',accounts:[],recent:[],more:false,debit:'1500.00',credit:'1500.00'},'admin');
   assert.match(cash,/data-balanced="1"[\s\S]*মিলেছে ✓/);
   assert.match(cash,/৳১,৫০০\.০০/);
@@ -171,8 +171,27 @@ test('video gaps: task cards dedupe, chart tooltip, cashbook Bengali scale, vess
   const page=collectionPage({id:'1',full_name:'করিম',member_number:'১',assignment_id:'2',installment_due:'1000'},[]);
   assert.match(page,/aday-vessels[\s\S]*data-vessel="installment"[\s\S]*data-vessel="savings"/);
   const source=await import('node:fs').then(fs=>fs.readFileSync(new URL('../server.mjs',import.meta.url),'utf8'));
-  assert.match(source,/Audit is best-effort/);
+  assert.match(source,/History\/audit are best-effort/);
   assert.doesNotMatch(source,/audit AS \(INSERT INTO vidyanidhi\.audit_events[\s\S]{0,200}staff_signed_in/);
   assert.match(source,/accountRole==='admin' \? '\/office\/admin-dashboard'/);
   assert.match(source,/dynamic-island|liquid-pill|qr-countdown span|officer-carousel/);
+});
+
+test('verification gaps: login history decoupled, QR expiry, permissions, officer switch, unassigned aday', async () => {
+  const source=await import('node:fs').then(fs=>fs.readFileSync(new URL('../server.mjs',import.meta.url),'utf8'));
+  assert.doesNotMatch(source,/history AS \(INSERT INTO vidyanidhi\.staff_login_history/);
+  assert.match(source,/existing && !existing\.temporary[\s\S]*redirect\(response,next\|\|'\/office'\)/);
+  assert.match(source,/data-expires=.*transfer\.expires/); assert.match(source,/remaining:Math\.max\(0,transfer\.expires-Date\.now\(\)\)/);
+  assert.ok(source.includes('#qr-sync-status'));
+  assert.match(source,/qrAllowed=panel\.settings\.mobile_photo_sync&&device\.allow_photo_sync&&device\.allow_mobile_collection/);
+  assert.match(source,/মোবাইল লগইন QR তৈরি করা হয়নি/);
+  assert.match(dashboardInsight([0,0],[]),/সর্বোচ্চ ৳০/);
+  const panel=officerPanel({accounts:[{id:'9',email:'m@example.com',display_name:'ম্যানেজার এক',role:'manager',enabled:true,password_change_required:false,member_count:0,can_register_members:true,can_manage_assignments:false,can_collect_members:true,can_edit_members:true,can_delete_members:false,allow_desktop_collection:true,allow_mobile_collection:false,allow_photo_sync:true,supervising_manager_id:null}],settings:{mobile_photo_sync:true},edit:'9',accountId:'1',operator:{}});
+  for (const label of ['ডেস্কটপ এন্ট্রি','মোবাইল কালেকশন','ঋণ অনুমোদন','সদস্য সম্পাদনা','বরাদ্দকৃত সদস্যের আদায়','সদস্য নিবন্ধন','সদস্য বরাদ্দ','স্থায়ীভাবে মুছা']) assert.match(panel,new RegExp(label));
+  assert.match(panel,/নিজের জমা দেওয়া আবেদনে নয়[\s\S]*বরাদ্দ না থাকলে আদায় এন্ট্রি বন্ধ/);
+  const desk=collectionDeskPage('2026-12-15',{display_name:'অফিসার',has_photo:false,total:'0',rows:[],officers:[],unassigned:154},{role:'credit_officer',canCollect:true,sharedPc:false},'7',{today:'2026-12-15',officer:'',term:'',device:'mobile',notice:''});
+  assert.match(desk,/১৫৪ জন সদস্য বরাদ্দ হয়নি[\s\S]*আদায় এন্ট্রি খুলবে না[\s\S]*সদস্য বরাদ্দ করুন/);
+  assert.match(source,/member-profile-tabs[\s\S]*liquid|liquid-tabs,.directory-segments,.member-tabs,.member-profile-tabs/);
+  assert.match(source,/officer-switch[\s\S]*Alt\+O/);
+  assert.match(source,/touchend[\s\S]*clientY-touchY>64/);
 });

@@ -25,12 +25,14 @@ function pollPhotoTransfer() {
   if(!box)return;
   const countdown=box.querySelector('.qr-countdown span');
   const ring=box.querySelector('.qr-countdown');
-  let left=300;
+  const expires=Number(box.dataset.expires)||Date.now()+300000;
+  let left=Math.max(0,Math.ceil((expires-Date.now())/1000));
   const bn=new Intl.NumberFormat('bn-BD',{minimumIntegerDigits:2});
   const tickCountdown=()=>{
     if(countdown)countdown.textContent=bn.format(Math.floor(left/60))+':'+bn.format(left%60);
     if(ring){ring.style.setProperty('--qr-left',(left/300*100)+'%');ring.classList.toggle('qr-urgent',left<=30);}
-    if(left>0){left--;setTimeout(tickCountdown,1000);}
+    left=Math.max(0,Math.ceil((expires-Date.now())/1000));
+    if(left>0)setTimeout(tickCountdown,1000); else {box.querySelector('img').hidden=true; const st=document.getElementById('qr-sync-status'); if(st)st.textContent='QR-এর মেয়াদ শেষ। নতুন QR তৈরি করুন।';}
   };
   tickCountdown();
   const status=document.getElementById('qr-sync-status');
@@ -45,6 +47,7 @@ function pollPhotoTransfer() {
       }
       if(response.ok) {
         const data=await response.json();
+        if(status&&!data.ready)status.textContent=data.hasFront?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'QR সক্রিয় আছে। ফোনে স্ক্যান করে ছবি পাঠান। মেয়াদ বাকি '+Math.ceil((data.remaining||0)/1000)+' সেকেন্ড।';
         if(data.ready || (box.dataset.nid==='1'&&data.hasFront&&!box.dataset.frontShown)) {
           location.reload();
           return;
@@ -371,6 +374,11 @@ function enhanceMobileNavigation() {
   });
   document.addEventListener('click',event=>{ if(menu.open&&!bar.contains(event.target))close(); });
   window.addEventListener('pagehide',close);
+  const panel=menu.querySelector('.mobile-menu-panel'); let touchY=null,touchX=null;
+  panel.addEventListener('touchstart',e=>{touchY=e.touches[0].clientY;},{passive:true});
+  panel.addEventListener('touchend',e=>{if(touchY!==null&&e.changedTouches[0].clientY-touchY>64){close();summary.focus();}touchY=null;},{passive:true});
+  bar.addEventListener('touchstart',e=>{touchX=e.touches[0].clientX;},{passive:true});
+  bar.addEventListener('touchend',e=>{if(touchX===null||menu.open)return;const dx=e.changedTouches[0].clientX-touchX;touchX=null;if(Math.abs(dx)<64)return;const tabs=[...bar.querySelectorAll(':scope > a.mobile-tab')];const i=tabs.findIndex(t=>t.hasAttribute('aria-current'));const next=tabs[i+(dx<0?1:-1)];if(next)location.href=next.href;},{passive:true});
   matchMedia('(max-width:720px)').addEventListener('change',close);
 }
 
@@ -530,7 +538,7 @@ function protectOfficeForms() {
     }
   }
   // Liquid tab morph: sliding pill follows hover/focus, click keeps normal navigation (no fake reload-free data).
-  for (const nav of document.querySelectorAll('.liquid-tabs,.directory-segments,.member-tabs')) {
+  for (const nav of document.querySelectorAll('.liquid-tabs,.directory-segments,.member-tabs,.member-profile-tabs')) {
     nav.classList.add('liquid-tabs');
     const pill=document.createElement('span'); pill.className='liquid-pill'; pill.setAttribute('aria-hidden','true'); nav.prepend(pill);
     const move=el=>{ if(!el)return; pill.style.width=el.offsetWidth+'px'; pill.style.transform='translateX('+el.offsetLeft+'px)'; pill.style.opacity='1'; };
@@ -539,6 +547,14 @@ function protectOfficeForms() {
     nav.addEventListener('focusin',e=>move(e.target.closest('a')));
     nav.addEventListener('pointerleave',()=>move(nav.querySelector('[aria-current]')||nav.querySelector('a')));
   }
+  for (const dot of document.querySelectorAll('.insight-dot')) {
+    const tip=dot.closest('.insight-chart')?.querySelector('.insight-tooltip');
+    const show=()=>{if(tip)tip.textContent=dot.dataset.label;};
+    dot.addEventListener('pointerover',show); dot.addEventListener('focus',show); dot.addEventListener('click',show);
+  }
+  document.addEventListener('keydown',event=>{
+    if(event.altKey&&event.key.toLowerCase()==='o'){const el=document.getElementById('officer-switch');if(el){event.preventDefault();el.scrollIntoView({block:'center'});el.querySelector('a,button')?.focus();}}
+  });
   // Dynamic island success (mobile + desktop): mirrors collection success, dismissible.
   const success=document.querySelector('.collection-success');
   if (success) {
@@ -708,14 +724,14 @@ function setupSequence(setup={}, data={}) {
 }
 
 function dashboardInsight(points, tasks, chartTitle='মাসিক আদায়') {
-  const nums=points.map(v=>Number(v)||0); const peak=Math.max(1,...nums);
+  const nums=points.map(v=>Number(v)||0); const actualPeak=Math.max(0,...nums); const peak=Math.max(1,actualPeak);
   const coords=nums.map((v,i)=>Math.round(i*(nums.length>1?560/(nums.length-1):560))+','+Math.round(150-(v/peak)*130)).join(' ');
   const bn=new Intl.NumberFormat('bn-BD');
   const seen=new Set(); const unique=tasks.filter(t=>{const k=t.href+'|'+t.title; if(seen.has(k))return false; seen.add(k); return true;});
   return '<section class="dashboard-insight"><div class="insight-chart"><h2>'+escapeHtml(chartTitle)+'</h2>'+
     '<svg viewBox="0 0 560 170" role="img" aria-label="'+escapeHtml(chartTitle)+' চার্ট"><polyline class="insight-line" points="'+coords+'"/>'+
-    nums.map((v,i)=>'<circle class="insight-dot" tabindex="0" cx="'+Math.round(i*(nums.length>1?560/(nums.length-1):560))+'" cy="'+Math.round(150-(v/peak)*130)+'" r="6"><title>৳'+bn.format(v)+'</title></circle>').join('')+'</svg>'+
-    '<p class="insight-tooltip" role="status">বিন্দুতে ছোঁয়ালে অঙ্ক দেখুন · সর্বোচ্চ ৳'+bn.format(peak)+'</p></div>'+
+    nums.map((v,i)=>'<circle class="insight-dot" tabindex="0" data-label="আদায় ৳'+bn.format(v)+'" cx="'+Math.round(i*(nums.length>1?560/(nums.length-1):560))+'" cy="'+Math.round(150-(v/peak)*130)+'" r="6"><title>আদায় ৳'+bn.format(v)+'</title></circle>').join('')+'</svg>'+
+    '<p class="insight-tooltip" role="status">বিন্দুতে ছোঁয়ালে অঙ্ক দেখুন · সর্বোচ্চ ৳'+bn.format(actualPeak)+'</p></div>'+
     '<div class="insight-tasks"><h2>আজকের কাজ</h2>'+(unique.length?'<div class="insight-task-cards">'+unique.slice(0,5).map(t=>'<a class="insight-task-card" href="'+t.href+'"><span class="insight-task-check" aria-hidden="true">○</span><span><strong>'+escapeHtml(t.title)+'</strong><small>'+escapeHtml(t.detail||'')+'</small></span><span aria-hidden="true">→</span></a>').join('')+'</div>':'<p>আজকের জরুরি কাজ বাকি নেই।</p>')+'</div></section>';
 }
 function adminMasterPage(date, data, accountId) {
@@ -1013,14 +1029,13 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     '</h2>' + weeklyChart + '<a href="/reports/daily">আদায়ের হিসাব দেখুন <span aria-hidden="true">→</span></a></section>' +
     '<section class="desk-queue"><h2>অফিসারভিত্তিক আদায়</h2>'+(officers?'<ul class="desk-officers">'+officers+'</ul>':'<p>আজ কোনো আদায় নেই।</p>')+'</section></div>' +
     '<section class="desk-recent"><h2>সর্বশেষ ৫টি আদায়</h2>'+(recent?'<ul>'+recent+'</ul>':'<p>এখনও কোনো আদায় নেই।</p>')+'</section>' +
-    '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল QR সিঙ্ক</h2>'+qr+'</section>'+
-    '<section class="desk-desktop-mode"><h2>১টি পিসি মাল্টি-অফিসার মোড</h2>'+
-    (sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><p class="pin-hint">অন্য অফিসারে গেলে লগইন পর্দায় পাসওয়ার্ড/PIN যাচাই হবে।</p><p>একসঙ্গে কাজ করতে প্রত্যেকে আলাদা ব্রাউজার প্রোফাইলে সাইন ইন করুন।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন।</p>')+'</section></div></div></details>';
+    '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল QR সিঙ্ক</h2>'+qr+'</section></div></div></details>';
   return renderWorkspace('আজকের কাজ', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · '+(officer?'আমার দিন':'অফিসের দিন')+'</p>' +
     heroPanel +
     '<dl class="dashboard-kpis dashboard-three" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div>'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
-    dashboardInsight(summary.weekly.map(r=>r.amount),nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href})),'গত ৭ দিনের আদায়')+details,
+    dashboardInsight(summary.weekly.map(r=>r.amount),nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href})),'গত ৭ দিনের আদায়')+
+    '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><p class="pin-hint">কার্ডে চাপ দিন অথবা কীবোর্ডে Alt+O চাপুন। অন্য অফিসারে গেলে লগইন পর্দায় পাসওয়ার্ড/PIN যাচাই হবে।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>'+details,
     {dashboard: true, deskSession});
 }
 async function officeSearch(request,response,url){
@@ -1243,23 +1258,34 @@ async function login(request, response, targetRole = '', next = '') {
     if (accountWait) return limited(accountWait);
 
     // The email has been restricted to SQL-literal-safe alphabets above.
-    const [accountId, hash, changeRequired, accountRole] = (await query(
-      "SELECT id, password_hash, password_change_required, role FROM vidyanidhi.staff_accounts WHERE enabled AND society_id = " + singleSociety + " AND username = '" + email + "'" + (targetRole ? ' AND role='+sqlText(targetRole) : '') + ";"
-    )).split('|');
+    let accountRow;
+    try {
+      accountRow=await query("SELECT id, password_hash, password_change_required, role FROM vidyanidhi.staff_accounts WHERE enabled AND society_id = " + singleSociety + " AND username = '" + email + "'" + (targetRole ? ' AND role='+sqlText(targetRole) : '') + ";");
+    } catch {
+      return send(response,503,loginPage(databaseUnavailable,targetRole,next));
+    }
+    const [accountId, hash, changeRequired, accountRole] = accountRow.split('|');
     if (!(await verifyPassword(password, hash))) return send(response, 401, loginPage(loginError,targetRole,next));
 
     const token = randomBytes(32).toString('hex');
     const temporary = changeRequired === 't';
-    const signedIn=await query('WITH eligible AS (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
-      ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' AND password_change_required='+temporary+' FOR SHARE),'+
-      ' cleanup AS (DELETE FROM vidyanidhi.staff_sessions WHERE expires_at<=now()),'+
-      ' saved AS (INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary,return_path) SELECT '+
-      sqlText(hashOfficeToken(token))+',society_id,id,now()+make_interval(secs=>'+sessionAgeSeconds+'),'+temporary+','+sqlText(temporary?next:'')+' FROM eligible RETURNING society_id,staff_id)'+
-      ' history AS (INSERT INTO vidyanidhi.staff_login_history(society_id,staff_id,source) SELECT society_id,staff_id,'+
-      sqlText(collectionDevice(request))+' FROM saved RETURNING society_id,staff_id) SELECT staff_id FROM history;');
-    // Audit is best-effort: a missing/failed audit insert must never block a valid sign-in.
-    if (signedIn) try { await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+
-      sqlText('staff_signed_in')+','+sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE id='+accountId+' AND society_id='+singleSociety+';'); } catch {}
+    let signedIn='';
+    try {
+      signedIn=await query('WITH eligible AS (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
+        ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' AND password_change_required='+temporary+' FOR SHARE),'+
+        ' cleanup AS (DELETE FROM vidyanidhi.staff_sessions WHERE expires_at<=now()),'+
+        ' saved AS (INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary,return_path) SELECT '+
+        sqlText(hashOfficeToken(token))+',society_id,id,now()+make_interval(secs=>'+sessionAgeSeconds+'),'+temporary+','+sqlText(temporary?next:'')+' FROM eligible RETURNING staff_id) SELECT staff_id FROM saved;');
+    } catch {
+      return send(response,503,loginPage(databaseUnavailable,targetRole,next));
+    }
+    // History/audit are best-effort and must never delay or break a valid sign-in redirect.
+    if (signedIn) {
+      query('INSERT INTO vidyanidhi.staff_login_history(society_id,staff_id,source) SELECT society_id,id,'+
+        sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE id='+accountId+' AND society_id='+singleSociety+';').catch(()=>{});
+      query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+
+        sqlText('staff_signed_in')+','+sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE id='+accountId+' AND society_id='+singleSociety+';').catch(()=>{});
+    }
     if (!signedIn) return send(response,401,loginPage(loginError,targetRole,next));
     loginLimiter.clearAccount(source,email);
     response.setHeader('Set-Cookie', cookieName + '=' + token + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
@@ -1394,7 +1420,10 @@ function officerPanel({error='',created='',createdId='',password='',accounts=[],
     status('মোবাইল কালেকশন',collectionEnabled(account)&&account.allow_mobile_collection)+
     status('কিউআর ছবি / NID সিঙ্ক',settings.mobile_photo_sync&&account.allow_photo_sync&&(account.can_register_members||account.can_edit_members))+
     status('ঋণ অনুমোদন',account.role==='manager')+
-    (account.role==='manager'?status('সদস্য বরাদ্দ',account.can_manage_assignments):'');
+    status('সদস্য সম্পাদনা',account.can_edit_members)+
+    (account.role==='manager'?status('বরাদ্দকৃত সদস্যের আদায়',account.can_collect_members)+status('সদস্য নিবন্ধন ও NID সিঙ্ক',account.can_register_members)+
+      status('সদস্য বরাদ্দ',account.can_manage_assignments)+status('সদস্য স্থায়ীভাবে মুছা',account.can_delete_members):
+      status('তত্ত্বাবধায়ক ম্যানেজার',Boolean(account.supervising_manager_id)));
   const actions=account=>'<div class="officer-row-actions"><a class="permission-action" href="'+officerPermissionsPath+'?edit='+account.id+'#permission-editor">✎ এডিট পারমিশন</a>'+
     '<a class="permission-action" href="'+officerPermissionsPath+'?history='+account.id+'#permission-extra">◷ লগইন হিস্ট্রি</a>'+
     (account.enabled?'<a class="permission-action" href="'+officerPermissionsPath+'?device='+account.id+'#permission-extra">▯ মোবাইল লগইন QR</a>':'')+'</div>';
@@ -1417,7 +1446,7 @@ function officerPanel({error='',created='',createdId='',password='',accounts=[],
       '<label>তত্ত্বাবধায়ক ম্যানেজার<select name="scope_manager"><option value="">বরাদ্দ নেই</option>'+
       managerOptions.map(manager=>'<option value="'+manager.id+'"'+(manager.id===selected.supervising_manager_id?' selected':'')+'>'+escapeHtml(staffLabel(manager))+'</option>').join('')+
       '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>')+'</div>'+
-    '<p class="permission-note">ঋণ অনুমোদন ম্যানেজারের ভূমিকা অনুযায়ী হয়। আদায়ে বরাদ্দপ্রাপ্ত অফিসার ও যিনি এন্ট্রি করেছেন, দুজনের পরিচয় নথিভুক্ত হয়।</p></section>':'';
+    '<p class="permission-note">ঋণ অনুমোদন আলাদা সুইচ নয়: শুধু ম্যানেজার সিদ্ধান্ত দিতে পারেন, নিজের জমা দেওয়া আবেদনে নয়; বড় ঋণে অ্যাডমিনের দ্বিতীয় অনুমোদন লাগে। বরাদ্দের ধারাবাহিকতা: অ্যাডমিন/অনুমতিপ্রাপ্ত ম্যানেজার সদস্য বরাদ্দ করেন → বরাদ্দপ্রাপ্ত অফিসার আদায় নেন → রসিদে বরাদ্দপ্রাপ্ত অফিসার ও এন্ট্রিকারী দুজনের পরিচয় থাকে। বরাদ্দ না থাকলে আদায় এন্ট্রি বন্ধ থাকে।</p></section>':'';
   const configuration=Object.hasOwn(settings,'shared_pc_mode')?officeSettingsControls(settings,adminSettingsPath,'permissions-settings'):'';
   const emailFeedback=fieldError('office-email',draft.errors?.email);
   const nameFeedback=fieldError('officer-name',draft.errors?.name);
@@ -1727,7 +1756,7 @@ async function photoTransfer(request,response,url) {
     const isNid=transfer.kind==='nid';
     const hasFront=Boolean(transfer.photo);
     const hasBack=Boolean(transfer.back);
-    return send(response,200,JSON.stringify({hasFront,hasBack,ready:hasFront && (!isNid || hasBack)}),'application/json; charset=utf-8');
+    return send(response,200,JSON.stringify({hasFront,hasBack,ready:hasFront && (!isNid || hasBack),expires:transfer.expires,remaining:Math.max(0,transfer.expires-Date.now())})/**/,'application/json; charset=utf-8');
   }
   if (url.pathname==='/photo-transfer/image') {
     const back=transfer.kind==='nid' && url.searchParams.get('side')==='back';
@@ -1746,10 +1775,10 @@ async function photoTransfer(request,response,url) {
     (nid?'<img src="/photo-transfer/image?key='+key+'&amp;side=back" alt="NID-এর পেছনের ছবি" width="160">':'')+
     (nid?'<p role="status">NID-এর দুই পাশ পাওয়া গেছে।</p><form id="auto-nid" method="post" action="'+confirmRoute+'"><button>ছবি থেকে তথ্য পড়ুন</button></form><script>'+autoNidScript+'</script>':
       '<form method="post" action="'+confirmRoute+'"><button>এই ছবি সংরক্ষণ করুন</button></form>'):
-    '<div id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-nid="'+(nid?'1':'0')+'"'+(transfer.photo?' data-front-shown="1"':'')+'>'+
+    '<div id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+'" data-nid="'+(nid?'1':'0')+'"'+(transfer.photo?' data-front-shown="1"':'')+'>'+
     '<img class="qr-assemble" src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="256" height="256" style="display:block;max-width:100%;height:auto;background:white">'+
     '<p id="qr-sync-status" role="status">'+(nid?(transfer.photo?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ফোনে QR স্ক্যান করে NID-এর দুই পাশ পাঠান।'):'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+'</p>'+
-    '<div class="qr-countdown" role="img" aria-label="QR পাঁচ মিনিট কার্যকর"><span>০৫:০০</span></div><p>QR পাঁচ মিনিট কার্যকর। ফোন সংযুক্ত হলে ছবি নিজে থেকে আসবে।</p><p><a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a> · <a href="/photo-transfer?key='+key+'">সিঙ্কের অবস্থা দেখুন</a></p></div>'+
+    '<div class="qr-countdown" role="img" aria-label="QR পাঁচ মিনিট কার্যকর"><span>০৫:০০</span></div><p>QR সার্ভারে পাঁচ মিনিট কার্যকর; মেয়াদ শেষ হলে পুরোনো key বাতিল হয়। নতুন QR তৈরি করলে আগের key বদলে যায়। ফোন সংযুক্ত হলে ছবি নিজে থেকে আসবে।</p><p><a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a> · <a href="#qr-sync-status">সিঙ্কের অবস্থা দেখুন</a></p></div>'+
     photoQrButton(transfer.kind,transfer.id,'নতুন QR তৈরি করুন')+'<script>'+qrPollScript+'</script>';
   return send(response,200,render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">'+(nid?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p>'));
 }
@@ -1880,14 +1909,17 @@ async function adminOfficers(request, response, url) {
         (logs.length?'<ul>'+logs.map(log=>'<li>'+date.format(new Date(log.signed_in_at))+' · '+(log.source==='mobile'?'মোবাইল':'ডেস্কটপ')+'</li>').join('')+'</ul>':'<p>লগইন হিস্ট্রি চালুর পর এই কর্মকর্তার কোনো সাইন ইন নথিভুক্ত হয়নি।</p>')+'</section>';
     } else if(device?.enabled) {
       const loginPath='/login?role='+device.role;
+      const qrAllowed=panel.settings.mobile_photo_sync&&device.allow_photo_sync&&device.allow_mobile_collection;
+      if(url.searchParams.has('qr')&&!qrAllowed) return send(response,403,render('<p>মোবাইল লগইন QR তৈরি করা হয়নি: QR/মোবাইল অনুমতি বন্ধ আছে। অফিসারের পারমিশনে মোবাইল কালেকশন ও QR ছবি সিঙ্ক চালু করুন।</p>'));
       if(url.searchParams.has('qr')) {
         const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
         const png=await promisify(execFile)('/usr/bin/qrencode',['-s','5','-m','4','-o','-',new URL(loginPath,origin).href],{encoding:'buffer',timeout:2000});
         return send(response,200,png.stdout,'image/png');
       }
       aux='<section id="permission-extra" class="permissions-editor"><h2>'+escapeHtml(staffLabel(device))+' · মোবাইল লগইন</h2>'+
-        '<img class="officer-login-qr" width="192" height="192" src="'+officerPermissionsPath+'?device='+device.id+'&amp;qr=1" alt="মোবাইলে কর্মকর্তার লগইন খুলুন">'+
-        '<p>ফোনে QR স্ক্যান করে কর্মকর্তা নিজের ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করবেন।</p>'+
+        (qrAllowed?'<img class="officer-login-qr" width="192" height="192" src="'+officerPermissionsPath+'?device='+device.id+'&amp;qr=1" alt="মোবাইলে কর্মকর্তার লগইন খুলুন">'+
+        '<p>ফোনে QR স্ক্যান করে কর্মকর্তা নিজের ইমেইল ও পাসওয়ার্ড/PIN দিয়ে সাইন ইন করবেন। এই QR শুধু লগইন পেজ খোলে, নিজে থেকে লগইন করে না; তাই এর আলাদা মেয়াদ নেই। নিজের ডিভাইসেই ব্যবহার করুন, অন্যের ফোনে পাঠাবেন না।</p>':
+        '<p role="alert">মোবাইল লগইন QR তৈরি করা হয়নি: '+(panel.settings.mobile_photo_sync?'অফিসারের মোবাইল কালেকশন বা QR ছবি সিঙ্ক অনুমতি বন্ধ আছে।':'অফিসের মোবাইল QR সিঙ্ক বন্ধ আছে।')+' পারমিশন চালু করে আবার খুলুন।</p>')+
         '<a class="permission-action" href="'+loginPath+'">লগইন পেজ খুলুন</a></section>';
     }
     if(url.searchParams.has('device')&&!device?.enabled)return send(response,404,render('<p>সক্রিয় অফিসারের লগইন QR পাওয়া যায়নি।</p><p><a href="'+officerPermissionsPath+'">অফিসার তালিকায় ফিরুন</a></p>'));
@@ -3374,8 +3406,9 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       '<span class="collection-account-line">কিস্তি '+part('installment',row.installment_total)+'</span>'+
       '<span class="collection-account-line">সঞ্চয় '+part('savings',row.savings_total)+'</span>'+
       (entryDay && !row.receipt_id && row.due ? '<small>বাকি কিস্তি '+taka(row.due.amount)+'</small>' : '');
+    const entryState=submit||receipt?'':'<span class="entry-disabled" aria-disabled="true">'+(!row.eligible?'বরাদ্দ নেই · এন্ট্রি বন্ধ':!entryDay?'পুরোনো দিন · এন্ট্রি বন্ধ':!canCollect?'এন্ট্রির অনুমতি নেই':'অন্য অফিসারের বরাদ্দ · এন্ট্রি বন্ধ')+'</span>';
     return '<tr><td data-label="সদস্য">'+person(row)+'</td><td data-label="অবস্থা">'+escapeHtml(state)+'</td>'+
-      '<td data-label="আজকের হিসাব">'+account+'</td><td data-label="কাজ">'+submit+receipt+'</td></tr>';
+      '<td data-label="আজকের হিসাব">'+account+'</td><td data-label="কাজ">'+submit+receipt+entryState+'</td></tr>';
   }).join('');
   const hasEntry = entryDay && report.rows.some(row=>canEnterForRow(row) && row.eligible);
   const entryNotice = hasEntry ? '<p class="collection-one-path">একটাই পথ: সদস্য খুঁজুন → মোট টাকা লিখুন → জমা করুন। কিস্তি ও সঞ্চয়ের ভাগ অ্যাপ নিজে দেখাবে।</p>' :
@@ -3384,8 +3417,8 @@ function collectionDeskPage(date, report, access, accountId, filters) {
   const headers = ['সদস্য','অবস্থা','আজকের হিসাব','কাজ'];
   const table = '<div class="directory-table-wrap"><table class="directory-table collection-desk-table"><thead><tr>'+
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+
-    '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧','এই তালিকায় কোনো সদস্য বা আদায় পাওয়া যায়নি।',
-      term?'/collection':'',term?'সব সদস্য দেখুন':''))+'</div>';
+    '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧',Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি। বরাদ্দ না হলে আদায় এন্ট্রি খুলবে না। আগে সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।':'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য নেই। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই এখানে এন্ট্রি খুলবে।',
+      term?'/collection':'/members/quick-assignment',term?'সব সদস্য দেখুন':'সদস্য বরাদ্দ করুন'))+'</div>';
   return renderWorkspace('দৈনিক আদায়','collection',role,summary+
     notice+entryNotice+
     '<section class="directory-frame collection-desk-single"><div class="directory-filters collection-reference-filters">'+officerTabs+
@@ -5828,7 +5861,13 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       const requestedRole=url.searchParams.get('role');
       const targetRole=['manager','credit_officer'].includes(requestedRole)?requestedRole:'';
       const next=officeReturnPath(url.searchParams.get('next'));
-      if (request.method === 'GET') return send(response,200,loginPage('',targetRole,next));
+      if (request.method === 'GET') {
+        try { await loadOfficeSession(request,response,false); } catch {}
+        const existing=activeSession(request);
+        if (existing && !existing.temporary && !targetRole) return redirect(response,next||'/office');
+        if (existing?.temporary) return redirect(response,'/password/change');
+        return send(response,200,loginPage('',targetRole,next));
+      }
       if (request.method === 'POST') return await login(request,response,targetRole,next);
     }
     const navigation = request.method === 'GET' && request.headers['sec-fetch-mode'] === 'navigate' &&
@@ -5946,4 +5985,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(3100, '127.0.0.1');
 }
 
-export { adminMasterPage, cashbookPage, dashboardInsight, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, renderWorkspace, sectionNavigation, server, workspaceSecurityPolicy };
+export { adminMasterPage, officerPanel, cashbookPage, dashboardInsight, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, renderWorkspace, sectionNavigation, server, workspaceSecurityPolicy };

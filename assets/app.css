@@ -2009,3 +2009,7 @@ tbody tr.swiped-right{transform:translateX(14px);background:#fff6d8}
 @media(max-width:720px){.member-preview{left:0;min-width:11rem}.dynamic-island{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 84px)}}
 }
 @media screen and (prefers-reduced-motion:reduce){.liquid-pill,.member-preview,.dynamic-island,.qr-assemble,.balance-scale .scale-beam,.officer-card{animation:none!important;transition:none!important}}
+
+.officer-switch{margin:1rem 0;padding:1rem;border:1px solid #d9e6dd;border-radius:1.2rem;background:linear-gradient(145deg,#fff,#f4faf6)}
+.entry-disabled{display:inline-block;padding:.45rem .7rem;border-radius:999px;background:#f1f4f2;color:#64766b;font-weight:750}
+.member-profile-tabs{position:relative}
