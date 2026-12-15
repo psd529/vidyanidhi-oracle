@@ -190,7 +190,7 @@ background: transparent;
     .auth-river { width: 4.6rem; height: .32rem; margin-top: 1.1rem; border-radius: 999px;
       background: var(--gradient-aurora); box-shadow: 0 6px 18px #12a37c66; }
     h1 { margin: 0; max-width: 14ch; font-size: clamp(2.2rem, 4.6vw, 4.2rem); line-height: 1.22; font-weight:950; }
-    section { position:relative; isolation:isolate; padding: clamp(1.75rem, 4vw, 3rem); color:#fff; background:linear-gradient(160deg,#ffffff22,#ffffff0d); border:1px solid #ffffff38; border-radius:1.9rem; backdrop-filter:blur(16px); box-shadow:0 2.2rem 5rem #00000066, inset 0 1px 0 #ffffff44; }
+    section { position:relative; isolation:isolate; padding: clamp(1.75rem, 4vw, 3rem); color:#12352a; background:#f7f5ee; border:1px solid #ffffff38; border-radius:1.9rem; box-shadow:0 2.2rem 5rem #00000066; } section p{color:#5b6b62} section label{color:#12352a} section input{color:#12352a;background:#fff;border-color:#cfd8cf} .remember-row{display:flex;align-items:center;gap:.6rem;font-weight:650} .remember-row input{width:1.25rem;min-height:1.25rem;accent-color:#0a6b4f} .lock-note{text-align:center;font-size:.9rem} .auth-stats{display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1.4rem} .auth-stats span{border:1px solid #ffffff33;border-radius:1rem;padding:.7rem .9rem;color:#dff2e6} .auth-stats b{display:block;color:#fff;font-size:1.25rem}
     h2 { margin: 0; font-size: clamp(1.45rem, 2.2vw, 1.85rem); line-height: 1.35; }
     p { margin: .5rem 0 1.2rem; color: #cdeadd; }
     label { display: block; margin: 1.1rem 0 .4rem; font-weight: 750; color: #d8f0e4; }
@@ -252,7 +252,7 @@ background: transparent;
       <p class="invocation">${motto}</p>
       <h1>সমিতির প্রতিটি টাকার নির্ভুল হিসাব</h1>
       <div class="auth-river" aria-hidden="true"></div>
-      <p class="auth-points"><b>সঞ্চয় · ঋণ · আদায় · অডিট</b><br>আলোর রেখা দেখায় আপনি কোথায় আছেন</p>
+      <p class="auth-points"><b>সঞ্চয় · ঋণ · আদায় · অডিট</b><br>সদস্য, সঞ্চয়, ঋণ আর ক্যাশবুক — এক জায়গায়, বাংলায়, নিরাপদে।</p><div class="auth-stats"><span><b>সততা</b>প্রতিটি টাকা</span><span><b>সঞ্চয়</b>সদস্যের ভরসা</span><span><b>সমৃদ্ধি</b>সমিতির লক্ষ্য</span></div>
     </header>
     <section aria-labelledby="auth-heading">${content}</section>
   </main>
@@ -1060,7 +1060,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     heroPanel +
     '<dl class="dashboard-kpis dashboard-three" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div>'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
     dashboardInsight(summary.weekly.map(r=>r.amount),nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href})),'গত ৭ দিনের আদায়')+
-    '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><p class="pin-hint">কার্ডে চাপ দিন অথবা কীবোর্ডে Alt+O চাপুন। অন্য অফিসারে গেলে লগইন পর্দায় পাসওয়ার্ড/PIN যাচাই হবে।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>'+details,
+    '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><div class="pin-pad" aria-label="PIN যাচাই"><span class="pin-dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i></span><div class="pin-keys" aria-hidden="true"><span>১</span><span>২</span><span>৩</span><span>৪</span><span>৫</span><span>৬</span><span>৭</span><span>৮</span><span>৯</span><span></span><span>০</span><span>⌫</span></div></div><p class="pin-hint">কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে পাসওয়ার্ড/PIN যাচাই হবে। ২ মিনিট নিষ্ক্রিয় থাকলে স্বয়ংক্রিয় লক; প্রতিটি বদল অডিট লগে থাকে, অসম্পূর্ণ ফর্ম হারায় না।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>'+details,
     {dashboard: true, deskSession});
 }
 async function officeSearch(request,response,url){
@@ -1185,7 +1185,7 @@ function loginPage(error = '', targetRole = '', next = '') {
     '<label for="email">অফিসের ইমেইল</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>' +
     '<label for="password">পাসওয়ার্ড</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>' +
     '<button type="button" class="password-toggle" aria-controls="password" aria-pressed="false">দেখান</button></div>' +
-    '<button type="submit">প্রবেশ করুন</button></form>' +
+    '<label class="remember-row"><input type="checkbox" name="remember" checked> এই পিসিতে মনে রাখুন</label><button type="submit">লগইন করুন</button><p class="lock-note">🔒 এনক্রিপ্ট করা সংযোগ · বারবার ভুল হলে সাময়িক লক</p></form>' +
     '<details class="forgot-password"><summary>পাসওয়ার্ড ভুলে গেছেন?</summary><p>নিরাপত্তার জন্য পাসওয়ার্ড ইমেইলে পাঠানো হয় না। অ্যাডমিনকে বলুন — তিনি অফিসার প্যানেল থেকে নতুন অস্থায়ী পাসওয়ার্ড দেবেন, প্রথম লগইনে বদলে নিতে হবে।</p></details><script>'+authScript+'</script>');
 }
 
@@ -1837,7 +1837,7 @@ async function photoTransfer(request,response,url) {
     '<div id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+'" data-nid="'+(nid?'1':'0')+'"'+(transfer.photo?' data-front-shown="1"':'')+'>'+
     '<img class="qr-assemble" src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="256" height="256" style="display:block;max-width:100%;height:auto;background:white">'+
     '<p id="qr-sync-status" role="status">'+(nid?(transfer.photo?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ফোনে QR স্ক্যান করে NID-এর দুই পাশ পাঠান।'):'মোবাইলে QR স্ক্যান করে ছবি পাঠান।')+'</p>'+
-    '<div class="qr-countdown" role="img" aria-label="QR পাঁচ মিনিট কার্যকর"><span>০৫:০০</span></div><p>QR সার্ভারে পাঁচ মিনিট কার্যকর; মেয়াদ শেষ হলে পুরোনো key বাতিল হয়। নতুন QR তৈরি করলে আগের key বদলে যায়। ফোন সংযুক্ত হলে ছবি নিজে থেকে আসবে।</p><p><a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a> · <a href="#qr-sync-status">সিঙ্কের অবস্থা দেখুন</a></p></div>'+
+    '<ol class="qr-steps"><li><b>ফোনের ক্যামেরা খুলুন</b><span>কোনো অ্যাপ বা লগইন লাগবে না</span></li><li><b>QR কোডটি স্ক্যান করুন</b><span>লিংক শুধু এই কাজের জন্য, ৫ মিনিট</span></li><li><b>ছবি তুলে পাঠান</b><span>ছবি এলেই এখানে নিজে থেকে দেখাবে</span></li></ol><div class="qr-connected" role="status"><span class="qr-dot"></span> ফোন সংযুক্ত হলে এখানে অগ্রগতি দেখাবে<div class="qr-progress"><i></i></div></div><div class="qr-countdown" role="img" aria-label="QR পাঁচ মিনিট কার্যকর"><span>০৫:০০</span></div><p>QR সার্ভারে পাঁচ মিনিট কার্যকর; মেয়াদ শেষ হলে পুরোনো key বাতিল হয়। নতুন QR তৈরি করলে আগের key বদলে যায়। ফোন সংযুক্ত হলে ছবি নিজে থেকে আসবে।</p><p><a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a> · <a href="#qr-sync-status">সিঙ্কের অবস্থা দেখুন</a></p></div>'+
     photoQrButton(transfer.kind,transfer.id,'নতুন QR তৈরি করুন')+'<script>'+qrPollScript+'</script>';
   return send(response,200,render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">'+(nid?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p>'));
 }
@@ -2138,7 +2138,7 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   const draftValue=(name,fallback='')=>escapeHtml(draft.get(name)??fallback);
   const nidDocument=draft.get('nid_document');
   const feedback=Object.fromEntries(Object.entries({nid:'member-nid',name:'member-name',number:'member-number',mobile:'member-mobile',nominee_mobile:'nominee-mobile'}).map(([field,id])=>[field,fieldError(id,errors[field])]));
-  const createForm = canCreate ? '<details' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><form class="member-registration" action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
+  const createForm = canCreate ? '<details' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><ol class="member-steps"><li class="done">মৌলিক তথ্য</li><li class="current">পরিচয় ও ঠিকানা</li><li>নমিনি</li><li>ছবি ও স্বাক্ষর</li><li>অফিসার বরাদ্দ</li></ol><p class="draft-note">✓ খসড়া এই ফর্মে থাকে — ভুল ঘরে লাল রিং ও বাংলায় কারণ, সঠিক হলে সবুজ টিক।</p><form class="member-registration" action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required'+feedback.number.attributes+'>'+feedback.number.text +
     '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'"'+feedback.nid.attributes+'>'+feedback.nid.text+
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required'+feedback.name.attributes+'>'+feedback.name.text +
@@ -2802,7 +2802,7 @@ function renderMemberDirectory(rows, access, options) {
   const registrationAction = canRegister ? (qrLink?'<a class="directory-primary" href="'+qrLink+'">▦ নতুন সদস্য (QR স্ক্যান করুন)</a>':
     '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>') : '';
   const action=role==='admin'&&!filters.view?'<div class="directory-actions"><a href="'+escapeHtml(quickAssignmentLink({q:filters.q}))+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
-  const statusFilters = [['','সকল'],['regular','নিয়মিত'],['overdue','বকেয়া'],['no_loan','ঋণহীন']];
+  const statusFilters = [['','সবাই'],['regular','সক্রিয়/নিয়মিত'],['overdue','বকেয়া/খেলাপি'],['no_loan','ঋণহীন']];
   const tabs = statusFilters.map(([value,label]) => '<a href="'+href({loan:value})+'"'+((filters.loan||'')===value?' aria-current="true"':'')+'>'+label+'</a>').join('');
   const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">সকল কর্মকর্তা</option>'+
     officers.map(item => '<option value="'+escapeHtml(item.id)+'"'+(item.id===filters.officer?' selected':'')+'>'+
@@ -3457,7 +3457,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     const rowAllowed = canEnterForRow(row);
     const source = row.receipt_id ? ({desktop:'ডেস্কটপ এন্ট্রি',mobile:'মোবাইল এন্ট্রি'}[row.entry_source] || 'মাধ্যম নথিভুক্ত নেই') : '';
     const submit = entryDay && rowAllowed && row.eligible && !row.receipt_id ? '<form class="collection-entry-form" action="/collection/quick" method="post">'+postFields()+
-      '<input type="hidden" name="member_id" value="'+id+':'+escapeHtml(row.assignment_id)+'">'+inputs('collection-'+id,row.due?.amount)+'<button class="directory-primary">জমা করুন</button></form>' : '';
+      '<input type="hidden" name="member_id" value="'+id+':'+escapeHtml(row.assignment_id)+'">'+inputs('collection-'+id,row.due?.amount)+'<label class="allocation-confirm"><input type="checkbox" required> আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি</label><button class="directory-primary">জমা করুন</button></form>' : '';
     const receipt = row.receipt_id ? '<a class="collection-receipt" href="/print/receipt?id='+escapeHtml(row.receipt_id)+'">▤ রসিদ দেখুন</a><small>'+source+'</small>' : '';
     const state = entryDay ? dueLabel(row) : row.receipt_cycle ? loanOrdinal(row.receipt_cycle)+' ঋণ' : 'আদায় নেই';
     const vesselTotal=Math.max(1,Number(row.installment_total||0)+Number(row.savings_total||0));
@@ -4872,7 +4872,7 @@ function cashbookPage(date, report, role, notice = '') {
     '</td><td class="amount">' + money(row.paid) + '</td></tr>').join('');
   return renderWorkspace('ক্যাশবুক ও ট্রায়াল ব্যালেন্স', 'cashbook', role,
     (notice ? '<p role="alert">' + escapeHtml(notice) + '</p>' : '') +
-    '<form action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
+    '<nav class="cashbook-tabs" aria-label="সময় বাছুন"><a href="/reports/cashbook">আজ</a><a href="/reports/cashbook?day='+date+'" aria-current="true">নির্বাচিত দিন</a><span>তারিখ বাছুন</span></nav><p class="closing-warning">⚠ দিন শেষ করার আগে গণনা মিলিয়ে নিন — হাতে গোনা নগদ ক্যাশবুকের সঙ্গে মেলান।</p><form action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
     '<input id="cashbook-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
     '<button type="submit">হিসাব দেখুন</button></form>' +
     '<p>হিসাবের তারিখ: <time datetime="' + escapeHtml(date) + '">' + new Intl.DateTimeFormat('bn-BD',{dateStyle:'long',timeZone:'Asia/Dhaka'}).format(new Date(date+'T00:00:00Z')) + '</time></p>' + summary +
