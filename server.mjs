@@ -11,6 +11,11 @@ const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const sessionState = new Map(); // Only in-process form state, never the source of authorization.
 const photoTransfers = new Map();
+function databaseName() {
+  const name = process.env.VIDYANIDHI_DB_NAME;
+  if (!name) throw new Error('VIDYANIDHI_DB_NAME সেট করুন (কোন ডাটাবেজে চলবে তা স্পষ্ট থাকতে হবে)।');
+  return name;
+}
 function publicOrigin() {
   const origin = process.env.VIDYANIDHI_PUBLIC_ORIGIN;
   if (!origin) throw new Error('VIDYANIDHI_PUBLIC_ORIGIN সেট করুন (সাইটের পূর্ণ HTTPS ঠিকানা)।');
@@ -85,7 +90,7 @@ function query(sql, options = {}) {
     const child = execFile('/usr/bin/psql', [
       '-X', '-w', '-A', '-t', '-q', '-h', process.env.VIDYANIDHI_DB_HOST || '/var/run/postgresql',
       '-U', process.env.VIDYANIDHI_DB_USER || 'vidyanidhi',
-      '-d', process.env.VIDYANIDHI_DB_NAME || 'vidyanidhi', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
+      '-d', databaseName(), '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
     ], { timeout:5000, maxBuffer:10*1024*1024, ...options }, (error, stdout, stderr) => {
       if (error) {
         error.databaseCode = /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1];
@@ -1002,18 +1007,20 @@ async function saveOfficeSettings(session, fields) {
   const kind=fields.get('permission_kind');
   const switches={shared_pc:'shared_pc_mode',photo_sync:'mobile_photo_sync'};
   const allowed=fields.get('allowed');
-  let setting;
+  let setting, auditTarget;
   if (Object.hasOwn(switches,kind) && ['0','1'].includes(allowed)) {
     setting=switches[kind]+'='+(allowed==='1');
+    auditTarget='office:'+kind+':'+allowed;
   } else if (kind==='loan_limit' && fields.has('limit')) {
     const input=fields.get('limit').trim();
     const amount=input?normalizedAmount(input):'NULL';
-    if (amount) setting='loan_application_limit='+amount;
+    if (amount) { setting='loan_application_limit='+amount; auditTarget='office:loan_limit:'+(input?amount:'none'); }
   }
   if (!setting) return 400;
   const saved=await query('WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
-    " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE) '+
-    'UPDATE vidyanidhi.societies s SET '+setting+' FROM actor WHERE s.id=actor.society_id RETURNING s.id;');
+    " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE), '+
+    'updated AS (UPDATE vidyanidhi.societies s SET '+setting+' FROM actor WHERE s.id=actor.society_id RETURNING s.id), '+
+    "audit AS (INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT id,"+session.accountId+",'permission_changed',"+'sqlText(auditTarget) FROM updated RETURNING id) SELECT id FROM updated;');
   return saved?200:403;
 }
 
@@ -2326,11 +2333,13 @@ async function adminOfficers(request, response, url) {
       const update = settingPermission ? 'can_manage_assignments=' + (value === '1') : 'supervising_manager_id=' + (value || 'NULL');
       const managerCheck = !settingPermission && value ? " AND EXISTS (SELECT 1 FROM vidyanidhi.staff_accounts m WHERE m.id=" + value +
         " AND m.society_id=actor.society_id AND m.role='manager' AND m.enabled)" : '';
+      const auditTarget = target + (settingPermission ? ':assign:' + value : ':supervising_manager:' + (value || 'none'));
       const saved = await query(
         'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
-        " AND role='admin' AND enabled AND NOT password_change_required AND society_id=" + singleSociety + ' FOR SHARE) ' +
-        'UPDATE vidyanidhi.staff_accounts AS staff SET ' + update + ' FROM actor WHERE staff.society_id=actor.society_id AND staff.id=' +
-        target + ' AND staff.role=' + sqlText(settingPermission ? 'manager' : 'credit_officer') + managerCheck + ' RETURNING staff.id;'
+        " AND role='admin' AND enabled AND NOT password_change_required AND society_id=" + singleSociety + ' FOR SHARE), ' +
+        'updated AS (UPDATE vidyanidhi.staff_accounts AS staff SET ' + update + ' FROM actor WHERE staff.society_id=actor.society_id AND staff.id=' +
+        target + ' AND staff.role=' + sqlText(settingPermission ? 'manager' : 'credit_officer') + managerCheck + ' RETURNING staff.id,staff.society_id), ' +
+        "audit AS (INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id," + session.accountId + ",'permission_changed'," + 'sqlText(auditTarget) FROM updated RETURNING id) SELECT id FROM updated;'
       );
       if (!saved) return officerPanelError(session, response, 403, 'বরাদ্দের সেটিংস সংরক্ষণ করা যায়নি।', {edit:target});
       return redirect(response, officerPermissionsPath+'?edit='+target+'#permission-editor');
@@ -2339,10 +2348,12 @@ async function adminOfficers(request, response, url) {
       const id=fields.get('member_permission_staff'), kind=fields.get('member_permission'), allowed=fields.get('member_permission_allowed');
       if(!validRecordId(id)||!['edit','delete'].includes(kind)||!['0','1'].includes(allowed)) return officerPanelError(session,response,400,'সঠিক কর্মকর্তা ও অনুমতি বেছে নিন।',{edit:id});
       const saved=await query('WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+
-        " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE) UPDATE vidyanidhi.staff_accounts staff SET '+
+        " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+' FOR SHARE), '+
+        'updated AS (UPDATE vidyanidhi.staff_accounts staff SET '+
         (kind==='edit'?'can_edit_members':'can_delete_members')+'='+(allowed==='1')+
         " FROM actor WHERE staff.society_id=actor.society_id AND staff.id="+id+
-        (kind==='edit'?" AND staff.role IN ('manager','credit_officer')":" AND staff.role='manager'")+' RETURNING staff.id;');
+        (kind==='edit'?" AND staff.role IN ('manager','credit_officer')":" AND staff.role='manager'")+' RETURNING staff.id,staff.society_id), '+
+        "audit AS (INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,"+session.accountId+",'permission_changed',"+'sqlText(id+":"+kind+":"+allowed) FROM updated RETURNING id) SELECT id FROM updated;');
       return saved?redirect(response,'/admin/officers'):officerPanelError(session,response,403,'অনুমতি পরিবর্তন করা যায়নি।',{edit:id});
     }
     if (fields.has('registration_manager') || fields.has('collection_manager')) {
@@ -2352,9 +2363,10 @@ async function adminOfficers(request, response, url) {
       if (!validRecordId(manager) || !['0','1'].includes(allowed)) return officerPanelError(session, response, 400, 'সঠিক ম্যানেজার ও অনুমতি বেছে নিন।', {edit:manager});
       const saved = await query(
         'WITH actor AS MATERIALIZED (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
-        " AND role='admin' AND enabled AND NOT password_change_required AND society_id=" + singleSociety + ' FOR SHARE) ' +
-        'UPDATE vidyanidhi.staff_accounts AS manager SET ' + (collection?'can_collect_members':'can_register_members') + '=' + (allowed === '1') +
-        " FROM actor WHERE manager.society_id=actor.society_id AND manager.role='manager' AND manager.id=" + manager + ' RETURNING manager.id;'
+        " AND role='admin' AND enabled AND NOT password_change_required AND society_id=" + singleSociety + ' FOR SHARE), ' +
+        'updated AS (UPDATE vidyanidhi.staff_accounts AS manager SET ' + (collection?'can_collect_members':'can_register_members') + '=' + (allowed === '1') +
+        " FROM actor WHERE manager.society_id=actor.society_id AND manager.role='manager' AND manager.id=" + manager + ' RETURNING manager.id,manager.society_id), ' +
+        "audit AS (INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id," + session.accountId + ",'permission_changed'," + "sqlText(manager+':'+(collection?'collection':'register')+':'+allowed) FROM updated RETURNING id) SELECT id FROM updated;"
       );
       if (!saved) return officerPanelError(session, response, 403, 'অনুমতি পরিবর্তন করা যায়নি।', {edit:manager});
       return redirect(response, '/admin/officers');
@@ -2976,6 +2988,12 @@ function nidDraft(raw){
   }
   return values;
 }
+// The binary can exist while the Bengali language pack does not; tesseract
+// then fails on stderr and the form must say so instead of coming back empty.
+function tesseractUnavailable(error) {
+  return error?.code==='ENOENT' ||
+    /Failed loading language|Couldn.t load any languages|Error opening data file[^\n]*ben/i.test(error?.stderr || '');
+}
 async function memberNid(request,response,url) {
   const session=activeSession(request);
   if (!session) return redirect(response,'/login');
@@ -2997,7 +3015,7 @@ async function memberNid(request,response,url) {
     if (status) return page(status,'<p role="alert">৪ মেগাবাইটের মধ্যে JPG বা PNG ছবি দিন।</p>');
     const read=bytes=>new Promise((resolve,reject)=>{
       const child=execFile('/usr/bin/tesseract',['stdin','stdout','-l','ben+eng','--psm','11'],{timeout:10000,maxBuffer:65536,env:{...process.env,OMP_THREAD_LIMIT:'1'}},
-        (error,stdout)=>error?reject(error):resolve(stdout));
+        (error,stdout,stderr)=>{ if(error){ error.stderr=stderr; reject(error); } else resolve(stdout); });
       child.stdin.on('error',reject); child.stdin.end(bytes);
     });
     const draft=new URLSearchParams();
@@ -3009,14 +3027,14 @@ async function memberNid(request,response,url) {
     }
     let frontText;
     try { frontText=await read(photo); } catch (error) {
-      if (error.code==='ENOENT') return page(503,'<p role="alert">NID ছবি পড়ার সফটওয়্যার (tesseract, বাংলা+English) সার্ভারে নেই। হাতে তথ্য লিখুন বা অ্যাডমিনকে জানান।</p>');
+      if (tesseractUnavailable(error)) return page(503,'<p role="alert">NID ছবি পড়ার সফটওয়্যার (tesseract, বাংলা+English) সার্ভারে নেই। হাতে তথ্য লিখুন বা অ্যাডমিনকে জানান।</p>');
       frontText='';
     }
     const extracted=nidDraft(frontText);
     for(const [field,value] of extracted) draft.set(field,value);
     if(back){
       const backText=await read(back).catch(error=>{
-        if (error.code==='ENOENT') throw Object.assign(new Error('tesseract missing'),{code:'ENOENT'});
+        if (tesseractUnavailable(error)) throw Object.assign(new Error('tesseract missing'),{code:'ENOENT'});
         return '';
       });
       const address=backText.match(/(?:ঠিকানা|Address)\s*[:：]\s*([^\n]+)/iu)?.[1];
@@ -3026,7 +3044,7 @@ async function memberNid(request,response,url) {
     return send(response,200,memberPage([], '',true,'',1,false,access.role,false,false,draft,false,false,false,
       [...draft.keys()].some(key=>key!=='nid_document')?'ছবি থেকে পাওয়া তথ্য মিলিয়ে নিন এবং ফাঁকা ঘর পূরণ করুন।':'ছবির তথ্য পড়া যায়নি। ঘরগুলো হাতে পূরণ করুন।'));
   } catch (error) {
-    if (error.code==='ENOENT') return page(503,'<p role="alert">NID ছবি পড়ার সফটওয়্যার (tesseract, বাংলা+English) সার্ভারে নেই। হাতে তথ্য লিখুন বা অ্যাডমিনকে জানান।</p>');
+    if (tesseractUnavailable(error)) return page(503,'<p role="alert">NID ছবি পড়ার সফটওয়্যার (tesseract, বাংলা+English) সার্ভারে নেই। হাতে তথ্য লিখুন বা অ্যাডমিনকে জানান।</p>');
     return page(422,'<p role="alert">ছবিটি পড়া যায়নি। পরিষ্কার ছবি দিন বা হাতে লিখুন।</p>');
   } finally { nidReads--; }
 }
@@ -6040,7 +6058,7 @@ const auditLabels = {
   collection_recorded: 'আদায় নথিভুক্ত', savings_posted: 'সঞ্চয় পোস্ট',
   loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
   loan_second_approved: 'ঋণের দ্বিতীয় অনুমোদন', loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
-  staff_signed_in:'লগইন', staff_signed_out:'লগ আউট', officer_created:'অফিসার অ্যাকাউন্ট তৈরি', permission_changed:'পারমিশন পরিবর্তন', officer_password_reset:'অফিসারের পাসওয়ার্ড রিসেট', officer_disabled:'অফিসার নিষ্ক্রিয়', officer_enabled:'অফিসার সক্রিয়', pin_set:'PIN সেট', pin_reset:'PIN রিসেট', pin_login_failed:'ভুল PIN', officer_switched:'অফিসার বদল',
+  staff_signed_in:'লগইন', staff_signed_out:'লগ আউট', officer_created:'অফিসার অ্যাকাউন্ট তৈরি', permission_changed:'পারমিশন পরিবর্তন', officer_password_reset:'অফিসারের পাসওয়ার্ড রিসেট', officer_disabled:'অফিসার নিষ্ক্রিয়', officer_enabled:'অফিসার সক্রিয়', pin_set:'PIN সেট', pin_reset:'PIN রিসেট', pin_login_failed:'ভুল PIN',
 };
 
 async function auditLog(request, response, url) {
@@ -6091,7 +6109,7 @@ async function auditLog(request, response, url) {
   }
   const entries = rows.slice(0, 50);
   const list = entries.map(row => '<tr><td>' + escapeHtml(row.event_time) + '</td><th scope="row">' +
-    escapeHtml(auditLabels[row.event_type]) + '</th><td><bdi>' + escapeHtml(row.username) + '</bdi></td><td>' +
+    escapeHtml(auditLabels[row.event_type] || row.event_type) + '</th><td><bdi>' + escapeHtml(row.username) + '</bdi></td><td>' +
     escapeHtml(row.target) + '</td></tr>').join('');
   const table = list ? '<div class="table-scroll"><table><thead><tr><th scope="col">ঢাকা সময়</th><th scope="col">কার্যক্রম</th>' +
     '<th scope="col">কর্মকর্তা</th><th scope="col">রেকর্ড</th></tr></thead><tbody>' + list + '</tbody></table></div>'
@@ -6562,8 +6580,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
 });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  databaseName(); // Fail at startup, never silently serve a default database.
   publicOrigin(); // Fail at startup, not silently in QR codes.
   server.listen(3100, '127.0.0.1');
 }
 
-export { adminMasterPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
+export { adminMasterPage, databaseName, tesseractUnavailable, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };

@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
+import { adminMasterPage, databaseName, tesseractUnavailable, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -538,4 +538,46 @@ test('permission switch shows stored value, QR photo survives failed save, dead 
   assert.doesNotMatch(css,/\.liquid-pill\{[^}]*height:calc\(100% - 8px\)/);
   assert.match(css,/\.liquid-tabs a\[aria-current\][^{]*\{color:#fff/);
   assert.match(source,/pill\.style\.height=el\.offsetHeight\+'px'; pill\.style\.transform='translate\('\+el\.offsetLeft\+'px,'\+el\.offsetTop\+'px\)'/);
+});
+
+test('permission audit gaps, required DB name, tesseract language pack', () => {
+  const source=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  // Every permission-changing path writes a permission_changed audit row in
+  // the same statement: staff switches, office settings, assignment scope,
+  // supervising manager, and the legacy member/registration/collection forms.
+  assert.ok((source.match(/\\?'permission_changed\\?'/g)||[]).length>=5,
+    'office settings, scope and legacy branches must audit too');
+  assert.match(source,/auditTarget='office:'\+kind/);
+  assert.match(source,/':supervising_manager:' \+/);
+  assert.match(source,/sqlText\(id\+":"\+kind\+":"\+allowed\)/);
+  assert.match(source,/collection\?'collection':'register'/);
+  // officer_switched was never emitted; the dead label is gone and unknown
+  // historical event types fall back to their raw name instead of "undefined".
+  assert.doesNotMatch(source,/officer_switched/);
+  assert.match(source,/auditLabels\[row\.event_type\] \|\| row\.event_type/);
+
+  // No silent default database: missing env is a clear startup error.
+  const saved=process.env.VIDYANIDHI_DB_NAME;
+  delete process.env.VIDYANIDHI_DB_NAME;
+  try { assert.throws(()=>databaseName(),/VIDYANIDHI_DB_NAME/); }
+  finally { if (saved!==undefined) process.env.VIDYANIDHI_DB_NAME=saved; }
+  process.env.VIDYANIDHI_DB_NAME='vidyanidhi_test_x';
+  try { assert.equal(databaseName(),'vidyanidhi_test_x'); }
+  finally { if (saved===undefined) delete process.env.VIDYANIDHI_DB_NAME; else process.env.VIDYANIDHI_DB_NAME=saved; }
+  assert.doesNotMatch(source,/VIDYANIDHI_DB_NAME \|\| 'vidyanidhi'/);
+
+  // tesseract present but Bengali pack missing must surface as unavailable,
+  // not as an empty form.
+  assert.equal(tesseractUnavailable({code:'ENOENT'}),true);
+  assert.equal(tesseractUnavailable({code:1,stderr:"Failed loading language 'ben'"}),true);
+  assert.equal(tesseractUnavailable({code:1,stderr:"Tesseract couldn't load any languages!"}),true);
+  assert.equal(tesseractUnavailable({code:1,stderr:'some other failure'}),false);
+  assert.equal(tesseractUnavailable(null),false);
+
+  // create-officer: one atomic statement (society check + insert + audit),
+  // no separate society lookup to race against.
+  const cli=readFileSync(new URL('../scripts/create-officer.mjs',import.meta.url),'utf8');
+  assert.match(cli,/INSERT INTO vidyanidhi\.audit_events[\s\S]*'officer_created'[\s\S]*':cli'/);
+  assert.match(cli,/HAVING count\(\*\) = 1[\s\S]*ON CONFLICT \(society_id, username\) DO NOTHING/);
+  assert.doesNotMatch(cli,/SELECT min\(id\) FROM vidyanidhi\.societies HAVING count\(\*\) = 1;'/);
 });
