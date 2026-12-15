@@ -228,8 +228,8 @@ background: transparent;
     .password-field { position:relative; }
     .password-field input { padding-right:5.2rem; }
     .password-toggle { position:absolute; right:.45rem; top:50%; translate:0 -50%; width:auto; min-height:2.4rem; margin:0; padding:.35rem .8rem; font-size:.9rem; }
-    .forgot-password { margin-top:1rem; color:#cdeadd; }
-    .forgot-password summary { cursor:pointer; font-weight:750; color:#f0d48a; }
+    .forgot-password { margin-top:1.2rem; padding:.9rem 1rem; border:1px solid #d7e5dd; border-radius:.9rem; background:#fff; color:#12352a; } .forgot-password strong{color:#0a5c46} .password-hint{margin:.5rem 0 0;font-size:.9rem}
+    
     .forgot-password p { margin:.5rem 0 0; }
     @media print { .invocation { display: none; } }
     @media (max-width: 650px) {
@@ -586,13 +586,6 @@ function protectOfficeForms() {
   document.addEventListener('keydown',event=>{
     if(event.altKey&&event.key.toLowerCase()==='o'){const el=document.getElementById('officer-switch');if(el){event.preventDefault();el.scrollIntoView({block:'center'});el.querySelector('a,button')?.focus();}}
   });
-  // Shared-PC auto-lock: 2 minutes idle shows PIN lock overlay; session/drafts preserved.
-  let idleTimer; const lock=document.createElement('div'); lock.className='idle-lock'; lock.hidden=true;
-  lock.innerHTML='<div class="idle-lock-card"><h2>লক হয়েছে</h2><p>২ মিনিট নিষ্ক্রিয়। নিজের ইমেইল ও ৫-৬ অঙ্কের PIN দিয়ে আবার ঢুকুন। অসম্পূর্ণ ফর্ম হারাবে না।</p><form method="post" action="/office/switch"><label>ইমেইল<input name="email" type="email" required></label><label>PIN<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{5,6}" minlength="5" maxlength="6" required></label><button>আনলক করুন</button></form></div>';
-  document.body.append(lock);
-  const armIdle=()=>{clearTimeout(idleTimer); idleTimer=setTimeout(()=>{lock.hidden=false; lock.querySelector('input')?.focus();},120000);};
-  for(const ev of ['pointerdown','keydown','touchstart']) document.addEventListener(ev,()=>{if(lock.hidden)armIdle();},{passive:true});
-  armIdle();
   // Dynamic island success (mobile + desktop): mirrors collection success, dismissible.
   const success=document.querySelector('.collection-success');
   if (success) {
@@ -1054,8 +1047,8 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
   const modes = ['manager','credit_officer'].map(target => {
     const label = officeRoles[target]+' এন্ট্রি';
     const indicator = '<span class="desk-mode-indicator" aria-hidden="true"></span>';
-    if (role === target) return '<a class="mode-active officer-card" href="/collection" aria-label="'+label+' · বর্তমান"><span class="officer-avatar" aria-hidden="true">'+escapeHtml(officeRoles[target].slice(0,1))+'</span>'+label+'<span class="pin-dots" aria-hidden="true"><i class="filled"></i><i class="filled"></i><i></i><i></i></span>'+indicator+'</a>';
-    return '<form method="post" action="/logout?next_role='+target+'"><button class="officer-card" aria-label="'+label+' · অন্য অ্যাকাউন্টে প্রবেশ করুন"><span class="officer-avatar" aria-hidden="true">'+escapeHtml(officeRoles[target].slice(0,1))+'</span>'+label+'<span class="pin-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'+indicator+'</button></form>';
+    if (role === target) return '<a class="mode-active officer-card" href="/collection" aria-label="'+label+' · বর্তমান"><span class="officer-avatar" aria-hidden="true">'+escapeHtml(officeRoles[target].slice(0,1))+'</span>'+label+''+indicator+'</a>';
+    return '<form method="post" action="/logout?next_role='+target+'"><button class="officer-card" aria-label="'+label+' · অন্য অ্যাকাউন্টে প্রবেশ করুন"><span class="officer-avatar" aria-hidden="true">'+escapeHtml(officeRoles[target].slice(0,1))+'</span>'+label+''+indicator+'</button></form>';
   }).join('');
   const qr = qrKey ? '<div class="desk-qr-line"><a href="/photo-transfer?key='+qrKey+'"><img src="/photo-transfer/qr?key='+qrKey+'" alt="ফোন দিয়ে স্ক্যান করুন"></a><p>ফোনে স্ক্যান করে NID-এর দুই পাশ পাঠান। সদস্যের প্রোফাইল থেকে ছবিও যোগ করা যায়।</p><a href="/photo-transfer?key='+qrKey+'">QR খুলুন</a></div>' : '<p>মোবাইল থেকে NID পাঠাতে সদস্য নিবন্ধনের অনুমতি প্রয়োজন।</p>';
   const profile = '<a class="desk-identity" href="/admin/officer?id='+escapeHtml(accountId)+'">'+
@@ -1099,7 +1092,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     heroPanel +
     '<dl class="dashboard-kpis dashboard-three" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div>'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
     dashboardInsight(summary.weekly.map(r=>r.amount),nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href})),'গত ৭ দিনের আদায়')+
-    '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><form class="pin-switch-form" method="post" action="/office/switch"><label>অন্য অফিসারের ইমেইল<input name="email" type="email" autocomplete="username" required></label><label>৫-৬ অঙ্কের PIN<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{5,6}" minlength="5" maxlength="6" required></label><button type="submit">PIN দিয়ে অফিসার বদলুন</button></form><p class="pin-hint">কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে পাসওয়ার্ড/PIN যাচাই হবে। ২ মিনিট নিষ্ক্রিয় থাকলে স্বয়ংক্রিয় লক; প্রতিটি বদল অডিট লগে থাকে, অসম্পূর্ণ ফর্ম হারায় না।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>'+details,
+    '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><p>কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে হবে।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>'+details,
     {dashboard: true, deskSession});
 }
 async function officeSearch(request,response,url){
@@ -1205,7 +1198,6 @@ function loginPath(role = '', next = '') {
 function togglePasswordVisibility() {
   const input=document.getElementById('password');
   const btn=document.querySelector('.password-toggle');
-  document.querySelectorAll('[data-pin-digit]').forEach(b=>b.addEventListener('click',()=>{const pin=document.getElementById('pin');if(pin&&pin.value.length<6)pin.value+=b.dataset.pinDigit;}));
   if(!input||!btn)return;
   btn.addEventListener('click',()=>{
     const show=input.type==='password';
@@ -1225,9 +1217,8 @@ function loginPage(error = '', targetRole = '', next = '') {
     '<label for="email">অফিসের ইমেইল</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>' +
     '<label for="password">পাসওয়ার্ড</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>' +
     '<button type="button" class="password-toggle" aria-controls="password" aria-pressed="false">দেখান</button></div>' +
-    '<label class="remember-row"><input type="checkbox" name="remember" checked> এই পিসিতে মনে রাখুন</label><button type="submit">লগইন করুন</button><p class="lock-note">🔒 এনক্রিপ্ট করা সংযোগ · বারবার ভুল হলে সাময়িক লক</p></form>' +
-    '<details class="pin-login"><summary>PIN দিয়ে লগইন (৫-৬ অঙ্ক)</summary><form method="post" action="'+escapeHtml(loginPath(targetRole,next))+'"><input type="hidden" name="mode" value="pin"><label for="pin-email">অফিসের ইমেইল</label><input id="pin-email" name="email" type="email" autocomplete="username" required><label for="pin">PIN</label><input id="pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{5,6}" minlength="5" maxlength="6" autocomplete="current-password" required><div class="pin-keypad" aria-label="PIN keypad">'+'১২৩৪৫৬৭৮৯০'.split('').map((d,i)=>'<button type="button" data-pin-digit="'+((i+1)%10)+'">'+d+'</button>').join('')+'</div><button type="submit">PIN দিয়ে প্রবেশ করুন</button><p>৫ বার ভুল হলে ১৫ মিনিট লক হবে।</p></form></details>' +
-    '<details class="forgot-password"><summary>পাসওয়ার্ড ভুলে গেছেন?</summary><p>নিরাপত্তার জন্য পাসওয়ার্ড ইমেইলে পাঠানো হয় না। অ্যাডমিনকে বলুন — তিনি অফিসার প্যানেল থেকে নতুন অস্থায়ী পাসওয়ার্ড দেবেন, প্রথম লগইনে বদলে নিতে হবে।</p></details><script>'+authScript+'</script>');
+    '<p class="password-hint">৫-৬ অঙ্কের পাসওয়ার্ড হলেও চলবে।</p><label class="remember-row"><input type="checkbox" name="remember" checked> এই পিসিতে মনে রাখুন</label><button type="submit">লগইন করুন</button><p class="lock-note">🔒 এনক্রিপ্ট করা সংযোগ · বারবার ভুল হলে সাময়িক লক</p></form>' +
+    '<div class="forgot-password"><strong>পাসওয়ার্ড ভুলে গেছেন?</strong><p>নিরাপত্তার জন্য পাসওয়ার্ড ইমেইলে পাঠানো হয় না। অ্যাডমিনকে বলুন — তিনি অফিসার প্যানেল থেকে নতুন অস্থায়ী পাসওয়ার্ড দেবেন, প্রথম লগইনে বদলে নিতে হবে।</p></div><script>'+authScript+'</script>');
 }
 
 function workspaceSecurityPolicy() {
@@ -1336,41 +1327,6 @@ async function changeTemporaryPassword(request, response) {
 }
 
 
-async function setPin(request,response){
-  const session=activeSession(request); if(!session||session.temporary) return redirect(response,'/login');
-  if(request.method==='GET') return send(response,200,renderAuth('<h2>PIN সেট করুন</h2><p>৫-৬ অঙ্কের PIN দিন। পরে ইমেইল + PIN দিয়ে লগইন হবে।</p><form method="post" action="/pin/set"><label>নতুন PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{5,6}" minlength="5" maxlength="6" required><label>PIN আবার</label><input name="confirm" type="password" inputmode="numeric" pattern="[0-9]{5,6}" required><button> PIN সংরক্ষণ করুন</button></form>'));
-  if(!isFormPost(request)) return send(response,403,loginPage(databaseUnavailable));
-  const f=await readForm(request); const pin=f?.get('pin');
-  if(!/^[0-9]{5,6}$/.test(pin||'')||pin!==f.get('confirm')) return send(response,400,renderAuth('<h2>PIN সেট করুন</h2><p role="alert">৫-৬ অঙ্কের একই PIN দুইবার দিন।</p><p><a href="/pin/set">আবার চেষ্টা করুন</a></p>'));
-  const access=await officerAccess(session); const targetId=Number(f.get('staff_id'))||session.accountId;
-  const isAdmin=access?.role==='admin';
-  if(targetId!==session.accountId&&!isAdmin) return send(response,403,loginPage(loginError));
-  const hash=await hashPassword(pin);
-  await query('WITH u AS (UPDATE vidyanidhi.staff_accounts SET pin_hash='+sqlText(hash)+',pin_failed_attempts=0,pin_locked_until=NULL WHERE id='+targetId+' AND society_id='+singleSociety+' RETURNING id) INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT '+singleSociety+','+session.accountId+',\''+(targetId===session.accountId?'pin_set':'pin_reset')+'\',id::text FROM u;');
-  return redirect(response,'/office');
-}
-
-async function switchOfficer(request,response){
-  const session=activeSession(request); if(!session||session.temporary) return redirect(response,'/login');
-  const access=await officerAccess(session); if(!access?.sharedPc) return redirect(response,'/office');
-  if(!isFormPost(request)) return send(response,403,loginPage(databaseUnavailable));
-  const f=await readForm(request); const email=f?.get('email')?.trim().toLowerCase(); const pin=f?.get('pin');
-  if(!validEmail(email)||!/^[0-9]{5,6}$/.test(pin||'')) return send(response,400,renderAuth('<h2>অফিসার বদল</h2><p role="alert">অফিসারের ইমেইল ও ৫-৬ অঙ্কের PIN দিন। PIN না থাকলে আগে পাসওয়ার্ডে লগইন করে PIN সেট করুন।</p><p><a href="/office">ফিরে যান</a></p>'));
-  const row=await query("SELECT id,coalesce(pin_hash,''),role,coalesce(extract(epoch from pin_locked_until)::bigint,0) FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND society_id="+singleSociety+" AND username='"+email+"';");
-  const [targetId,hash,role,locked]=row.split('|');
-  if(!targetId||Number(locked)*1000>Date.now()||!(await verifyPassword(pin,hash))){
-    if(targetId) query('UPDATE vidyanidhi.staff_accounts SET pin_failed_attempts=pin_failed_attempts+1,pin_locked_until=CASE WHEN pin_failed_attempts+1>=5 THEN now()+interval \'15 minutes\' ELSE pin_locked_until END WHERE id='+targetId+';').catch(()=>{});
-    return send(response,401,renderAuth('<h2>অফিসার বদল</h2><p role="alert">PIN সঠিক নয় বা লক আছে।</p><p><a href="/office">ফিরে যান</a></p>'));
-  }
-  const token=randomBytes(32).toString('hex');
-  // Previous session stays in DB (preserved), cookie moves to new officer; drafts in browser storage remain.
-  await query('INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary,return_path) VALUES('+sqlText(hashOfficeToken(token))+','+singleSociety+','+targetId+',now()+make_interval(secs=>'+sessionAgeSeconds+'),false,\'\');');
-  query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) VALUES('+singleSociety+','+targetId+',\'officer_switched\','+sqlText(session.accountId)+');').catch(()=>{});
-  query('UPDATE vidyanidhi.staff_accounts SET pin_failed_attempts=0,pin_locked_until=NULL WHERE id='+targetId+';').catch(()=>{});
-  response.setHeader('Set-Cookie',cookieName+'='+token+cookieFlags+'; Max-Age='+sessionAgeSeconds);
-  return redirect(response,role==='admin'?'/office/admin-dashboard':'/office');
-}
-
 async function login(request, response, targetRole = '', next = '') {
   if (!isFormPost(request)) {
     return send(response, 403, loginPage(databaseUnavailable,targetRole,next));
@@ -1387,35 +1343,29 @@ async function login(request, response, targetRole = '', next = '') {
     const fields = await readForm(request);
     if (!fields) return send(response, 413, loginPage(loginError,targetRole,next));
     const email = fields.get('email')?.trim().toLowerCase();
-    const pinMode = fields.get('mode')==='pin';
-    const password = pinMode ? fields.get('pin') : fields.get('password');
-    if (!validEmail(email) || (pinMode ? !/^[0-9]{5,6}$/.test(password||'') :
-        !password || Buffer.byteLength(password) > maximumPasswordBytes)) return send(response, 400, loginPage(loginError,targetRole,next));
+    const password = fields.get('password');
+    if (!validEmail(email) || !password || Buffer.byteLength(password) > maximumPasswordBytes) return send(response, 400, loginPage(loginError,targetRole,next));
     const accountWait=loginLimiter.account(source,email);
     if (accountWait) return limited(accountWait);
 
     // The email has been restricted to SQL-literal-safe alphabets above.
     let accountRow;
     try {
-      accountRow=await query("SELECT id, "+(pinMode?'coalesce(pin_hash,\'\')':'password_hash')+", password_change_required, role, coalesce(extract(epoch from pin_locked_until)::bigint,0) FROM vidyanidhi.staff_accounts WHERE enabled AND society_id = " + singleSociety + " AND username = '" + email + "'" + (targetRole ? ' AND role='+sqlText(targetRole) : '') + ";");
+      accountRow=await query("SELECT id, password_hash, password_change_required, role FROM vidyanidhi.staff_accounts WHERE enabled AND society_id = " + singleSociety + " AND username = '" + email + "'" + (targetRole ? ' AND role='+sqlText(targetRole) : '') + ";");
     } catch {
       return send(response,503,loginPage(databaseUnavailable,targetRole,next));
     }
-    const [accountId, hash, changeRequired, accountRole, pinLockedUntil] = accountRow.split('|');
-    if (pinMode && Number(pinLockedUntil)*1000>Date.now()) return send(response,429,loginPage('PIN সাময়িক লক আছে। ১৫ মিনিট পরে চেষ্টা করুন।',targetRole,next));
+    const [accountId, hash, changeRequired, accountRole] = accountRow.split('|');
     if (!(await verifyPassword(password, hash))) {
-      if (pinMode && accountId) query('UPDATE vidyanidhi.staff_accounts SET pin_failed_attempts=pin_failed_attempts+1, pin_locked_until=CASE WHEN pin_failed_attempts+1>=5 THEN now()+interval \'15 minutes\' ELSE pin_locked_until END WHERE id='+accountId+' AND society_id='+singleSociety+';').catch(()=>{});
-      if (pinMode && accountId) query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) VALUES('+singleSociety+','+accountId+',\'pin_login_failed\',\'pin\');').catch(()=>{});
       return send(response, 401, loginPage(loginError,targetRole,next));
     }
-    if (pinMode && accountId) query('UPDATE vidyanidhi.staff_accounts SET pin_failed_attempts=0,pin_locked_until=NULL WHERE id='+accountId+' AND society_id='+singleSociety+';').catch(()=>{});
 
     const token = randomBytes(32).toString('hex');
     const temporary = changeRequired === 't';
     let signedIn='';
     try {
       signedIn=await query('WITH eligible AS (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
-        ' AND enabled AND id='+accountId+(pinMode?'':' AND password_hash='+sqlText(hash))+' AND password_change_required='+temporary+' FOR SHARE),'+
+        ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' AND password_change_required='+temporary+' FOR SHARE),'+
         ' cleanup AS (DELETE FROM vidyanidhi.staff_sessions WHERE expires_at<=now()),'+
         ' saved AS (INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary,return_path) SELECT '+
         sqlText(hashOfficeToken(token))+',society_id,id,now()+make_interval(secs=>'+sessionAgeSeconds+'),'+temporary+','+sqlText(temporary?next:'')+' FROM eligible RETURNING staff_id) SELECT staff_id FROM saved;');
@@ -2061,7 +2011,7 @@ async function adminOfficers(request, response, url) {
       }
       aux='<section id="permission-extra" class="permissions-editor"><h2>'+escapeHtml(staffLabel(device))+' · মোবাইল লগইন</h2>'+
         (qrAllowed?'<img class="officer-login-qr" width="192" height="192" src="'+officerPermissionsPath+'?device='+device.id+'&amp;qr=1" alt="মোবাইলে কর্মকর্তার লগইন খুলুন">'+
-        '<p>ফোনে QR স্ক্যান করে কর্মকর্তা নিজের ইমেইল ও পাসওয়ার্ড/PIN দিয়ে সাইন ইন করবেন। এই QR শুধু লগইন পেজ খোলে, নিজে থেকে লগইন করে না; তাই এর আলাদা মেয়াদ নেই। নিজের ডিভাইসেই ব্যবহার করুন, অন্যের ফোনে পাঠাবেন না।</p>':
+        '<p>ফোনে QR স্ক্যান করে কর্মকর্তা নিজের ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করবেন। এই QR শুধু লগইন পেজ খোলে, নিজে থেকে লগইন করে না; তাই এর আলাদা মেয়াদ নেই। নিজের ডিভাইসেই ব্যবহার করুন, অন্যের ফোনে পাঠাবেন না।</p>':
         '<p role="alert">মোবাইল লগইন QR তৈরি করা হয়নি: '+(panel.settings.mobile_photo_sync?'অফিসারের মোবাইল কালেকশন বা QR ছবি সিঙ্ক অনুমতি বন্ধ আছে।':'অফিসের মোবাইল QR সিঙ্ক বন্ধ আছে।')+' পারমিশন চালু করে আবার খুলুন।</p>')+
         '<a class="permission-action" href="'+loginPath+'">লগইন পেজ খুলুন</a></section>';
     }
@@ -4589,8 +4539,7 @@ function renderAllocationPreview() {
     const pad=document.createElement('div'); pad.className='bn-keypad'; pad.setAttribute('aria-label','বাংলা সংখ্যার কিপ্যাড');
     for (const key of ['১','২','৩','৪','৫','৬','৭','৮','৯','⌫','০','✓']) {
       const btn=document.createElement('button'); btn.type='button'; btn.textContent=key;
-      document.querySelectorAll('[data-pin-digit]').forEach(b=>b.addEventListener('click',()=>{const pin=document.getElementById('pin');if(pin&&pin.value.length<6)pin.value+=b.dataset.pinDigit;}));
-  if(!input||!btn)return;
+      if(!input||!btn)return;
   btn.addEventListener('click',()=>{
         if (key==='⌫') field.value=field.value.slice(0,-1);
         else if (key==='✓') field.form.requestSubmit();
@@ -6029,8 +5978,6 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       request.headers['sec-fetch-site'] !== 'cross-site';
     const renew = navigation || (request.method === 'POST' && sameOrigin(request));
     await loadOfficeSession(request,response,renew && !['/office/session','/password/change','/logout'].includes(url.pathname));
-    if (url.pathname === '/office/switch' && request.method==='POST') return await switchOfficer(request,response);
-    if (url.pathname === '/pin/set' && ['GET','POST'].includes(request.method)) return await setPin(request,response);
     if (request.url === '/password/change' && ['GET', 'POST'].includes(request.method)) {
       return await changeTemporaryPassword(request, response);
     }

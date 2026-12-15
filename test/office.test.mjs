@@ -227,14 +227,9 @@ test('screenshot sidebar is simple eight items', () => {
   }
 });
 
-test('5-6 digit PIN login with lockout and audit', () => {
+test('simple login options, no PIN, 5-6 digit password accepted', () => {
   const src = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(src, /PIN দিয়ে লগইন \(৫-৬ অঙ্ক\)/);
-  assert.match(src, /\^\[0-9\]\{5,6\}\$/);
-  assert.match(src, /pin_failed_attempts\+1>=5/);
-  assert.match(src, /pin_login_failed/);
-  assert.match(src, /\/pin\/set/);
-  assert.match(src, /\/office\/switch/);
-  assert.match(src, /officer_switched/);
-  assert.match(src, /120000/);
+  assert.doesNotMatch(src, /PIN দিয়ে লগইন|pin-login|\/pin\/set|\/office\/switch/);
+  assert.match(src, /অফিসের ইমেইল[\s\S]*password-toggle[\s\S]*এই পিসিতে মনে রাখুন[\s\S]*লগইন করুন[\s\S]*পাসওয়ার্ড ভুলে গেছেন/);
+  assert.match(src, /৫-৬ অঙ্কের পাসওয়ার্ড হলেও চলবে/);
 });
