@@ -1866,3 +1866,20 @@ thead, tfoot { background: #f0f3fa; }
   .scale-stamp{animation:vn-stamp .5s cubic-bezier(.2,1.4,.3,1) .4s both}
   .collection-success{animation:vn-portal .55s cubic-bezier(.2,1.2,.3,1) both}
 }
+
+/* Video-like dashboard: off-white canvas, gold-top KPI, big chart feel, tree hero */
+@media screen {
+  .dashboard-tree { min-height:560px; }
+  .tree-stage { height:470px; }
+  .dashboard-three { gap:1.1rem; }
+  .dashboard-three > div {
+    background:#fff; border:1px solid #e3ece6; border-top:3px solid #d8b45f;
+    border-radius:1.35rem; padding:1.35rem; min-height:9rem;
+    box-shadow:0 18px 38px #07392c14;
+  }
+  .dashboard-three dd { font-size:clamp(1.7rem,3vw,2.5rem); color:#07392c; font-weight:950; }
+  .dashboard-three dt { color:#5b6b62; font-weight:750; }
+  .dashboard-three small { color:#0a8a68; font-weight:750; }
+  .desk-chart, .dashboard-more { background:#fff; border-radius:1.5rem; box-shadow:0 18px 38px #07392c12; }
+}
+@media screen and (max-width:720px){ .dashboard-tree{min-height:0} .tree-stage{height:430px} }

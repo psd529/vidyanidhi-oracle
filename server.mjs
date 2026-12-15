@@ -150,15 +150,11 @@ function renderAuth(content) {
         linear-gradient(150deg, #07392c, var(--brand-950) 74%);
     }
     main {
-      width: min(100%, 61rem);
+      width: min(100%, 76rem);
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, .94fr);
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap:clamp(1.5rem,5vw,5rem); align-items:center;
       align-items: stretch;
-      border: 1px solid #ffffff38;
-      border-radius: 1.9rem;
-      overflow: hidden;
-      box-shadow: 0 2rem 6rem #00000073, 0 0 0 1px #c9a24a33;
-      background: #173b30;
+      border: 0; background: transparent; box-shadow: none; overflow: visible;
     }
     header {
       display: flex;
@@ -167,9 +163,7 @@ function renderAuth(content) {
       padding: clamp(2rem, 5vw, 4rem);
       color: #f4faf5;
       position: relative; isolation: isolate; overflow: hidden;
-      background: radial-gradient(ellipse at 3% 0%, #12a37c59, transparent 58%),
-                  radial-gradient(ellipse at 105% 112%, #c9a24a40, transparent 55%),
-                  linear-gradient(152deg, #0a4a38, var(--brand-950) 78%);
+background: transparent;
     }
     .mark {
       display: block; width: clamp(6rem, 15vw, 8rem); height: auto;
@@ -182,25 +176,25 @@ function renderAuth(content) {
     .auth-points b { color: #fff; }
     .auth-river { width: 4.6rem; height: .32rem; margin-top: 1.1rem; border-radius: 999px;
       background: var(--gradient-aurora); box-shadow: 0 6px 18px #12a37c66; }
-    h1 { margin: 0; max-width: 18ch; font-size: clamp(1.65rem, 3.05vw, 2.7rem); line-height: 1.3; }
-    section { padding: clamp(1.75rem, 4.7vw, 3.4rem); background: var(--paper); }
+    h1 { margin: 0; max-width: 14ch; font-size: clamp(2.2rem, 4.6vw, 4.2rem); line-height: 1.22; font-weight:950; }
+    section { padding: clamp(1.75rem, 4vw, 3rem); color:#fff; background:linear-gradient(160deg,#ffffff22,#ffffff0d); border:1px solid #ffffff38; border-radius:1.9rem; backdrop-filter:blur(16px); box-shadow:0 2.2rem 5rem #00000066, inset 0 1px 0 #ffffff44; }
     h2 { margin: 0; font-size: clamp(1.45rem, 2.2vw, 1.85rem); line-height: 1.35; }
-    p { margin: .5rem 0 1.2rem; color: var(--muted); }
-    label { display: block; margin: 1.1rem 0 .4rem; font-weight: 750; color: var(--brand-900); }
+    p { margin: .5rem 0 1.2rem; color: #cdeadd; }
+    label { display: block; margin: 1.1rem 0 .4rem; font-weight: 750; color: #d8f0e4; }
     input, select, button { width: 100%; min-height: 3.35rem; border-radius: .95rem; font: inherit; }
-    input, select { padding: .7rem .95rem; border: 1.5px solid var(--input-border); color: inherit; background: #fcfefd;
+    input, select { padding: .7rem .95rem; border: 1.5px solid #ffffff40; color: #fff; background: #04291f80;
       transition: border-color 160ms, box-shadow 160ms, background 160ms; }
-    input:focus, select:focus { outline: none; border-color: var(--brand-700); background: #fff;
-      box-shadow: 0 0 0 4px #12a37c2e, 0 0 0 1px var(--brand-700); }
+    input:focus, select:focus { outline: none; border-color: #f0d48a; background: #04291fb3;
+      box-shadow: 0 0 0 3px #f0d48a40, 0 0 28px #f0d48a66; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid var(--gold-500); outline-offset: 3px; }
     button { margin-top: 1.4rem; padding: .75rem 1rem; border: 0; border-radius: 999px;
-      background: var(--gradient-brand); color: white; font-weight: 850; cursor: pointer;
+      background: linear-gradient(100deg,#f0d48a,#c9a24a); color: #17301f; font-weight: 850; cursor: pointer;
       box-shadow: 0 14px 30px #0a5c4640, inset 0 1px 0 #ffffff40;
       transition: transform 160ms cubic-bezier(.22,1,.36,1), filter 160ms, box-shadow 160ms; }
     button:hover { filter: brightness(1.09); transform: translateY(-2px); box-shadow: 0 18px 38px #0a5c464d; }
     button:active { transform: scale(.98); }
     @media (prefers-reduced-motion: no-preference) {
-      main { animation: auth-rise 620ms cubic-bezier(.22,1,.36,1) both; }
+      main { animation: auth-rise 620ms cubic-bezier(.22,1,.36,1) both; } section { animation: auth-portal 760ms cubic-bezier(.22,1,.36,1) both; } @keyframes auth-portal { from { opacity:0; transform:translateY(1.4rem) scale(.95); filter:blur(10px); } to { opacity:1; transform:none; filter:none; } }
       .mark { animation: auth-seal 900ms cubic-bezier(.34,1.56,.64,1) both; }
       .auth-river { transform-origin: left; animation: auth-river 900ms 180ms cubic-bezier(.22,1,.36,1) both; }
       @keyframes auth-rise { from { opacity: 0; transform: translateY(1.1rem) scale(.99); } to { opacity: 1; transform: none; } }
@@ -231,9 +225,9 @@ function renderAuth(content) {
     <header>
       <img class="mark" src="${logoPath}" alt="" width="96" height="96">
       <p class="invocation">${motto}</p>
-      <h1>${societyName}</h1>
+      <h1>সমিতির প্রতিটি টাকার নির্ভুল হিসাব</h1>
       <div class="auth-river" aria-hidden="true"></div>
-      <p class="auth-points"><b>সঞ্চয় · ঋণ · আদায় · অডিট</b><br>সব হিসাব, এক জায়গায় — সহজে, নিরাপদে।</p>
+      <p class="auth-points"><b>সঞ্চয় · ঋণ · আদায় · অডিট</b><br>আলোর রেখা দেখায় আপনি কোথায় আছেন</p>
     </header>
     <section aria-labelledby="auth-heading">${content}</section>
   </main>
@@ -1019,7 +1013,7 @@ function loginPath(role = '', next = '') {
 }
 
 function loginPage(error = '', targetRole = '', next = '') {
-  return renderAuth('<h2 id="auth-heading">কর্মকর্তা লগইন</h2><p>শুধু সমিতির অনুমোদিত কর্মকর্তাদের জন্য।</p>' + (error ? '<p role="alert">' + error + '</p>' : '') +
+  return renderAuth('<h2 id="auth-heading">স্বাগতম</h2><p>আপনার অ্যাকাউন্টে প্রবেশ করুন</p>' + (error ? '<p role="alert">' + error + '</p>' : '') +
     (targetRole ? '<p>'+officeRoles[targetRole]+' হিসেবে সাইন ইন করুন।</p>' : '') +
     '<form method="post" action="'+escapeHtml(loginPath(targetRole,next))+'">' +
     '<label for="email">অফিসের ইমেইল</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>' +
