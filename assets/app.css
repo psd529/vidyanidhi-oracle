@@ -1921,3 +1921,10 @@ thead, tfoot { background: #f0f3fa; }
 .loan-member-picker a{display:block;background:#fff;border:1px solid #d7e5dc;border-left:4px solid #d8b45f;border-radius:14px;padding:13px 16px;font-weight:800;color:#07392c;text-decoration:none}
 .loan-member-picker a:hover{background:#eef7f1;transform:translateX(3px)}
 @media screen and (max-width:900px){.assignment-workspace{display:flex;flex-direction:column}.assignment-sidebar{order:-1}}
+
+/* Setup sequence: long Bengali guidance must wrap inside the card */
+.dashboard-next p,.dashboard-next li,.dashboard-next b { overflow-wrap:anywhere; }
+.dashboard-next li { min-width:0; }
+.dashboard-next .admin-list li { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .6rem; }
+.dashboard-next .admin-list b { flex:1 1 10rem; min-width:0; }
+.dashboard-next .admin-list b { white-space:normal; text-align:end; }

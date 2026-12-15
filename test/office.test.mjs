@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, server } from '../server.mjs';
+import { adminMasterPage, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -147,4 +147,15 @@ test('live audit regressions stay fixed', async () => {
   const mobile = mobileWorkspaceNavigation('admin', 'members');
   for (const href of ['/office','/reports/daily','/members/quick-assignment','/loans/second','/reports/loan-arrears']) assert.match(mobile, new RegExp(href.replaceAll('/', '\\/')));
   assert.doesNotMatch(source, /Admin Member Management|Date & Time|সক্রিয় \(Active\)/);
+});
+
+test('setup sequence is one senior order with progress', () => {
+  const seq=setupSequence({unnamed:3,unassigned:154,incomplete:154,opening_posted:false,dps_policy:false,fdr_policy:false,holidays:0},
+    {managers:2,credit_officers:1,active_members:154});
+  assert.deepEqual(seq.steps.map(step=>step.title),
+    ['অফিসারের নাম','সদস্য বরাদ্দ','সদস্যের প্রোফাইল','প্রারম্ভিক হিসাব','DPS/FDR নীতিমালা','বন্ধের দিন']);
+  assert.equal(seq.done,0); assert.equal(seq.total,6); assert.equal(seq.next.title,'অফিসারের নাম');
+  const later=setupSequence({unnamed:0,unassigned:0,incomplete:0,opening_posted:true,dps_policy:true,fdr_policy:false,holidays:0},
+    {managers:1,credit_officers:1,active_members:10});
+  assert.equal(later.done,4); assert.equal(later.next.href,'/reports/term-deposits/policy?kind=fdr');
 });
