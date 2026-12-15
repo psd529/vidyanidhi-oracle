@@ -2013,3 +2013,49 @@ tbody tr.swiped-right{transform:translateX(14px);background:#fff6d8}
 .officer-switch{margin:1rem 0;padding:1rem;border:1px solid #d9e6dd;border-radius:1.2rem;background:linear-gradient(145deg,#fff,#f4faf6)}
 .entry-disabled{display:inline-block;padding:.45rem .7rem;border-radius:999px;background:#f1f4f2;color:#64766b;font-weight:750}
 .member-profile-tabs{position:relative}
+
+/* Live bug pass: loans filter, sidebar, collection, daily, permission, assignment, calendar, alerts, config */
+@media screen{
+  .approval-tools .approval-officers{flex:1 1 100%;max-width:100%;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+  .approval-tools .approval-officers>*{flex:none;white-space:nowrap}
+  .approval-tools .directory-segments{max-width:100%}
+  @media(min-width:721px){
+    .aurora-shell .desktop-navigation{position:sticky;top:4.25rem;max-height:calc(100vh - 4.25rem);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#d8b45f66 transparent;padding-bottom:2.2rem}
+    .aurora-shell .desktop-navigation::after{content:"";position:sticky;bottom:-2.2rem;display:block;height:2.2rem;margin:0 -1rem -2.2rem;background:linear-gradient(transparent,#052e24e6);pointer-events:none}
+  }
+  .collection-reference-filters form input[type=date]{width:11rem;min-width:11rem;color:#07392c;background:#fff}
+  .collection-reference-filters .directory-segments{background:#eef6f1;border-color:#9fc9b6}
+  .collection-reference-filters .directory-segments a{color:#0b4538;font-weight:750;padding:.45rem .7rem}
+  .collection-reference-filters .directory-segments a[aria-current]{background:#0a5c46;color:#fff}
+  .collection-desk-table thead th{background:#07392c!important;color:#fff!important}
+  .directory-table thead th{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+  .admin-kpis dt,.admin-card dt{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+  .filter-link.is-active{font-weight:900;color:#0b4538}
+  .filter-badge{display:inline-block;padding:.08rem .45rem;border-radius:999px;background:#0a5c46;color:#fff;font-size:.78em;font-weight:900;vertical-align:middle}
+  .profile-member-qr{flex-wrap:wrap;gap:.7rem}
+  .profile-member-qr img{width:5rem;height:5rem;max-width:100%;background:#fff;padding:.3rem;border:1px solid #c3dfd1;border-radius:.6rem}
+  .permission-state{font-weight:850}
+  .permission-switch.is-on .permission-state{color:#8ce5a8}
+  .permission-switch:not(.is-on) .permission-state{color:#f7d899}
+  .permission-save-note{background:#144637;border:1px solid #286e58;color:#d9f5e8;border-radius:.6rem;padding:.6rem .8rem;font-weight:750}
+  #permission-editor,#permission-extra,#new-officer,#office-configuration,#documents,#assignment-panel{scroll-margin-top:6rem}
+  .assignment-row.is-disabled{opacity:.62;background:#f3f5f4}
+  .assignment-row.is-disabled button:disabled,.assignment-row button:disabled{opacity:.55;cursor:not-allowed;background:#e8ecea;color:#5b6b62;border:1px solid #c9d4cd}
+  .assignment-row input:disabled{cursor:not-allowed;accent-color:#8aa79a}
+  .calendar-nav{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+  .calendar-nav h2{margin:0}
+  .calendar-nav a{font-weight:850;color:#0b4538;text-decoration:none;padding:.5rem .8rem;border:1px solid #c3dfd1;border-radius:999px;background:#f2f8f4}
+  .calendar-empty{color:#5b6b62;font-weight:700}
+  .alert-count{display:inline-grid;place-items:center;min-width:1.55rem;height:1.55rem;padding:0 .35rem;margin-inline-start:auto;border-radius:999px;background:#c0392b;color:#fff;font-size:.8rem;font-weight:950}
+  .section-link[data-alert-key]{display:flex;align-items:center;gap:.5rem}
+  .section-link[hidden],.section-group[hidden]{display:none!important}
+  .settings-line>div{min-width:min(100%,16rem);flex:1 1 16rem;line-height:1.5}
+  .settings-line small{display:block;margin-top:.25rem;line-height:1.5;color:#5b6b62}
+  .permissions-settings .settings-line small{color:#afc9cf}
+  .admin-configuration .settings-line,.permissions-settings .settings-line{gap:.7rem 1.2rem;padding:.85rem 0}
+  .insight-chart svg{overflow:visible}
+  @media(max-width:720px){
+    .collection-reference-filters form input[type=date]{flex:1 1 11rem;width:auto;min-width:10.5rem}
+    .approval-tools .approval-officers{flex-basis:100%}
+  }
+}

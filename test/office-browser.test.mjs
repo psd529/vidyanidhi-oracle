@@ -82,7 +82,7 @@ test('collection form keeps its draft across expiry and requires allocation conf
     assert.equal(await page.locator('#amount').getAttribute('aria-describedby'),'amount-error');
     assert.equal(await page.locator('#amount').evaluate(node=>getComputedStyle(node).animationName),'field-shake');
     await page.goto(origin+'/dashboard');
-    const setup=page.getByRole('region',{name:'অফিস সেটআপ'});
+    const setup=page.locator('.insight-tasks');
     assert.equal(await setup.getByRole('link',{name:'সদস্য বরাদ্দ'}).getAttribute('href'),'/members/quick-assignment');
     assert.equal(await setup.getByRole('link',{name:'সদস্যের প্রোফাইল'}).getAttribute('href'),'/members?incomplete=1');
     assert.equal(await setup.getByText('৫ জন সদস্য বরাদ্দের অপেক্ষায়').isVisible(),true);

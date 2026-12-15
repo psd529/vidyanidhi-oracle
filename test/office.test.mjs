@@ -195,3 +195,24 @@ test('verification gaps: login history decoupled, QR expiry, permissions, office
   assert.match(source,/officer-switch[\s\S]*Alt\+O/);
   assert.match(source,/touchend[\s\S]*clientY-touchY>64/);
 });
+
+test('live bug pass: alerts counts, calendar nav, login show/forgot, permission state, dashboard dedupe', async () => {
+  const fs=await import('node:fs');
+  const source=fs.readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  const css=fs.readFileSync(new URL('../assets/app.css',import.meta.url),'utf8');
+  assert.match(source,/data-alert-key/); assert.match(source,/\/office\/alert-counts/);
+  assert.match(source,/vn-nav-open/);
+  assert.match(source,/আগের মাস[\s\S]*পরের মাস/); assert.match(source,/invalidMonth/);
+  assert.match(source,/password-toggle[\s\S]*পাসওয়ার্ড ভুলে গেছেন/);
+  assert.match(source,/permission-state/); assert.match(source,/সুইচ বদলালেই সঙ্গে সঙ্গে সংরক্ষিত/);
+  assert.match(source,/এই তালিকায় জমা বাকি/);
+  assert.match(source,/জন সক্রিয় অফিসার/);
+  assert.doesNotMatch(source,/মোবাইল থেকে আদায় \(CO\)/);
+  const panel=officerPanel({accounts:[{id:'9',email:'m@example.com',display_name:'ম্যানেজার',role:'manager',enabled:true,password_change_required:false,member_count:0,can_register_members:false,can_manage_assignments:false,can_collect_members:false,can_edit_members:false,can_delete_members:false,allow_desktop_collection:false,allow_mobile_collection:false,allow_photo_sync:false,supervising_manager_id:null}],settings:{mobile_photo_sync:false},edit:'9',accountId:'1',operator:{}});
+  assert.doesNotMatch(panel,/মোবাইল লগইন QR<\/a>/);
+  assert.match(css,/approval-officers\{flex:1 1 100%/);
+  assert.match(css,/desktop-navigation\{position:sticky;top:4\.25rem;max-height/);
+  assert.match(css,/profile-member-qr img\{width:5rem/);
+  assert.match(css,/assignment-row\.is-disabled/);
+  assert.match(css,/#permission-editor[^{]*\{scroll-margin-top/);
+});
