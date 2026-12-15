@@ -1883,3 +1883,16 @@ thead, tfoot { background: #f0f3fa; }
   .desk-chart, .dashboard-more { background:#fff; border-radius:1.5rem; box-shadow:0 18px 38px #07392c12; }
 }
 @media screen and (max-width:720px){ .dashboard-tree{min-height:0} .tree-stage{height:430px} }
+
+
+/* Audit fix: cursor light on branches, safe row hover, focus visibility */
+@media screen {
+  .tree-branch{overflow:hidden}
+  .tree-branch::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at var(--mx,50%) var(--my,50%),#f0d48a33,transparent 55%);opacity:0;transition:opacity .25s}
+  .tree-branch:hover::after{opacity:1}
+  tbody tr:hover{transform:none}
+  :focus-visible{outline:3px solid #d8b45f;outline-offset:2px}
+  .table-wrap,main table{display:block;max-width:100%;overflow-x:auto}
+  main table{display:table}
+  @media (max-width:720px){ main{overflow-x:hidden} .dashboard-three dd{font-size:1.55rem} }
+}

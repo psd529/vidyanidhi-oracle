@@ -499,7 +499,7 @@ function protectOfficeForms() {
   tick();
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     for (const el of document.querySelectorAll('.dashboard-kpis dd,.admin-card strong,.tree-core strong,.member-metric strong')) {
-      const raw = el.textContent.replace(/[^0-9.]/g, ''); const target = Number(raw);
+      const raw = el.textContent.replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^0-9.]/g, ''); const target = Number(raw);
       if (!target || target < 10) continue;
       const bn = /[\u09E6-\u09EF]/.test(el.textContent); const prefix = el.textContent.trim().startsWith('৳') ? '৳' : '';
       const fmt = new Intl.NumberFormat(bn ? 'bn-BD' : 'en-US'); const t0 = performance.now();
