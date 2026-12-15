@@ -16,7 +16,7 @@
 ## সেটআপ ও ডেপ্লয়
 
 Node.js 22 বা তার পরের সংস্করণ এবং PostgreSQL-এর `psql`, `pg_dump`, `pg_restore` দরকার।
-QR সিঙ্ক ব্যবহার করলে সার্ভারে `qrencode` রাখুন। লোকাল কনফিগারেশন হিসেবে `.env.example` দেখুন।
+QR সিঙ্ক ব্যবহার করলে সার্ভারে `qrencode` রাখুন। NID ছবি থেকে তথ্য পড়তে `/usr/bin/tesseract` লাগবে, বাংলা ও English ভাষা প্যাকসহ (Debian/Ubuntu: `sudo apt install tesseract-ocr tesseract-ocr-ben`)। tesseract না থাকলে অ্যাপ খালি ফর্ম না দেখিয়ে স্পষ্ট error দেখাবে, তখন হাতে তথ্য লিখতে হবে। লোকাল কনফিগারেশন হিসেবে `.env.example` দেখুন।
 PostgreSQL-এর peer authentication বা মালিক ছাড়া অন্য কেউ পড়তে পারে না এমন `PGPASSFILE` ব্যবহার করুন।
 
 1. নতুন রিলিজের সোর্স, `src/` এবং `assets/` একই ডিরেক্টরিতে রাখুন।
@@ -28,6 +28,7 @@ PostgreSQL-এর peer authentication বা মালিক ছাড়া অন
 export VIDYANIDHI_DB_NAME=vidyanidhi
 export VIDYANIDHI_DB_USER=vidyanidhi
 export VIDYANIDHI_DB_HOST=/var/run/postgresql
+export VIDYANIDHI_PUBLIC_ORIGIN=https://your-domain.example
 bash scripts/backup.sh /var/backups/vidyanidhi
 npm run migrate
 npm start
@@ -47,7 +48,7 @@ location / {
 ```
 
 প্রক্সি নিজে `X-Real-IP` লিখলে অ্যাপের পরিবেশে `VIDYANIDHI_TRUST_LOCAL_PROXY=1` দিন। এতে আলাদা ক্লায়েন্টের
-লগইন সীমা আলাদা থাকে। `VIDYANIDHI_PUBLIC_ORIGIN`-এ সাইটের পূর্ণ HTTPS ঠিকানা দিন।
+লগইন সীমা আলাদা থাকে। `VIDYANIDHI_PUBLIC_ORIGIN`-এ সাইটের পূর্ণ HTTPS ঠিকানা দিন। এটি বাধ্যতামূলক: না দিলে বা HTTPS না হলে অ্যাপ চালুর সময়ই error দিয়ে থামবে, QR কোড ভুল ঠিকানায় যাবে না।
 
 একই ডাটাবেজ ব্যবহারকারী ও পরিবেশ দিয়ে দৈনিক টাইমার বা cron-এ `bash /opt/vidyanidhi/scripts/backup.sh /var/backups/vidyanidhi` চালান।
 স্ক্রিপ্ট ব্যাকআপের সূচি পড়তে পারলে তবেই চূড়ান্ত ফাইল রাখে। আলাদা সুরক্ষিত গন্তব্যে কপি ও পুনরুদ্ধারের পরীক্ষা আপনার ব্যাকআপ পরিচালনার অংশ।
@@ -58,7 +59,7 @@ location / {
 npm run check
 npm test
 npm ci
-npx playwright install chromium
+npx playwright install --with-deps chromium
 VIDYANIDHI_BROWSER_TEST=1 npm test
 ```
 

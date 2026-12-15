@@ -12,7 +12,7 @@ if (!database) {
     for(const file of files) {
       execFileSync('psql',['-X','-w','-q','-v','ON_ERROR_STOP=1','-h',process.env.VIDYANIDHI_DB_HOST||'/var/run/postgresql',
         '-U',process.env.VIDYANIDHI_DB_USER||'vidyanidhi','-d',database,'-f',file],
-      {cwd:directory,stdio:['ignore','inherit','inherit']});
+      {cwd:directory,stdio:['ignore','ignore','inherit']});
       console.log(file);
     }
   } catch {

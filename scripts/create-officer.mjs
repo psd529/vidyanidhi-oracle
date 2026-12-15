@@ -3,9 +3,12 @@ import { randomBytes, scryptSync } from 'node:crypto';
 import { maximumPasswordBytes, minimumPasswordLength, validNewPassword } from '../src/auth/password-policy.mjs';
 
 function query(sql) {
+  const database = process.env.VIDYANIDHI_DB_NAME;
+  if (!database) throw new Error('স্পষ্টভাবে VIDYANIDHI_DB_NAME সেট করুন।');
   return execFileSync('/usr/bin/psql', [
     '-X', '-w', '-A', '-t', '-q', '-v', 'ON_ERROR_STOP=1',
-    '-h', '/var/run/postgresql', '-U', 'vidyanidhi', '-d', 'vidyanidhi',
+    '-h', process.env.VIDYANIDHI_DB_HOST || '/var/run/postgresql',
+    '-U', process.env.VIDYANIDHI_DB_USER || 'vidyanidhi', '-d', database,
   ], { input: sql, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 }
 

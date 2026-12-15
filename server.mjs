@@ -11,6 +11,13 @@ const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const sessionState = new Map(); // Only in-process form state, never the source of authorization.
 const photoTransfers = new Map();
+function publicOrigin() {
+  const origin = process.env.VIDYANIDHI_PUBLIC_ORIGIN;
+  if (!origin) throw new Error('VIDYANIDHI_PUBLIC_ORIGIN সেট করুন (সাইটের পূর্ণ HTTPS ঠিকানা)।');
+  const url = new URL(origin);
+  if (url.protocol !== 'https:') throw new Error('VIDYANIDHI_PUBLIC_ORIGIN অবশ্যই HTTPS ঠিকানা হতে হবে।');
+  return url.origin;
+}
 function inlineFunctionScript(fn) {
   // HTML normalizes line endings before evaluating inline scripts and checking CSP hashes.
   return '('+fn.toString().replace(/\r\n?/g,'\n')+')();';
@@ -1857,7 +1864,7 @@ async function photoTransfer(request,response,url) {
     return photo?send(response,200,photo,back?transfer.backType:transfer.type):send(response,404,'');
   }
   if (url.pathname==='/photo-transfer/qr') {
-    const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN||'https://130.210.88.84';
+    const origin=publicOrigin();
     const png=await promisify(execFile)('/usr/bin/qrencode',['-s','6','-m','3','-o','-',origin+phone],{encoding:'buffer',timeout:2000});
     return send(response,200,png.stdout,'image/png');
   }
@@ -2005,7 +2012,7 @@ async function adminOfficers(request, response, url) {
       const qrAllowed=panel.settings.mobile_photo_sync&&device.allow_photo_sync&&device.allow_mobile_collection;
       if(url.searchParams.has('qr')&&!qrAllowed) return send(response,403,render('<p>মোবাইল লগইন QR তৈরি করা হয়নি: QR/মোবাইল অনুমতি বন্ধ আছে। অফিসারের পারমিশনে মোবাইল কালেকশন ও QR ছবি সিঙ্ক চালু করুন।</p>'));
       if(url.searchParams.has('qr')) {
-        const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
+        const origin=publicOrigin();
         const png=await promisify(execFile)('/usr/bin/qrencode',['-s','5','-m','4','-o','-',new URL(loginPath,origin).href],{encoding:'buffer',timeout:2000});
         return send(response,200,png.stdout,'image/png');
       }
@@ -2479,7 +2486,7 @@ async function memberProfile(request,response,url) {
   const canEdit=access.role==='admin' || ((access.canEdit || access.canRegister) && member.can_manage_member);
   const qrPath=path+'&amp;view=qr';
   if (url.searchParams.get('view')==='qr') {
-    const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
+    const origin=publicOrigin();
     const result=await promisify(execFile)('/usr/bin/qrencode',['-s','5','-m','4','-o','-',new URL(path,origin).href],{encoding:'buffer',timeout:2000});
     return send(response,200,result.stdout,'image/png');
   }
@@ -2736,16 +2743,25 @@ async function memberNid(request,response,url) {
       setTimeout(()=>{if(session.nidDocument?.key===key) delete session.nidDocument;},10*60*1000).unref();
       draft.set('nid_document',key);
     }
-    const extracted=nidDraft(await read(photo).catch(()=>''));
+    let frontText;
+    try { frontText=await read(photo); } catch (error) {
+      if (error.code==='ENOENT') return page(503,'<p role="alert">NID ছবি পড়ার সফটওয়্যার (tesseract, বাংলা+English) সার্ভারে নেই। হাতে তথ্য লিখুন বা অ্যাডমিনকে জানান।</p>');
+      frontText='';
+    }
+    const extracted=nidDraft(frontText);
     for(const [field,value] of extracted) draft.set(field,value);
     if(back){
-      const backText=await read(back).catch(()=>'');
+      const backText=await read(back).catch(error=>{
+        if (error.code==='ENOENT') throw Object.assign(new Error('tesseract missing'),{code:'ENOENT'});
+        return '';
+      });
       const address=backText.match(/(?:ঠিকানা|Address)\s*[:：]\s*([^\n]+)/iu)?.[1];
       if(address && memberContactText(address,180)) draft.set('permanent_address',address.trim());
     }
     return send(response,200,memberPage([], '',true,'',1,false,access.role,false,false,draft,false,false,false,
       [...draft.keys()].some(key=>key!=='nid_document')?'ছবি থেকে পাওয়া তথ্য মিলিয়ে নিন এবং ফাঁকা ঘর পূরণ করুন।':'ছবির তথ্য পড়া যায়নি। ঘরগুলো হাতে পূরণ করুন।'));
-  } catch {
+  } catch (error) {
+    if (error.code==='ENOENT') return page(503,'<p role="alert">NID ছবি পড়ার সফটওয়্যার (tesseract, বাংলা+English) সার্ভারে নেই। হাতে তথ্য লিখুন বা অ্যাডমিনকে জানান।</p>');
     return page(422,'<p role="alert">ছবিটি পড়া যায়নি। পরিষ্কার ছবি দিন বা হাতে লিখুন।</p>');
   } finally { nidReads--; }
 }
@@ -6087,6 +6103,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
 });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  publicOrigin(); // Fail at startup, not silently in QR codes.
   server.listen(3100, '127.0.0.1');
 }
 
