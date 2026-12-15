@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, server } from '../server.mjs';
+import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -215,4 +215,13 @@ test('live bug pass: alerts counts, calendar nav, login show/forgot, permission 
   assert.match(css,/profile-member-qr img\{width:5rem/);
   assert.match(css,/assignment-row\.is-disabled/);
   assert.match(css,/#permission-editor[^{]*\{scroll-margin-top/);
+});
+
+test('screenshot sidebar is simple eight items', () => {
+  for (const role of ['admin','manager','credit_officer']) {
+    const html = simpleNavigation(role,'members');
+    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, 8);
+    assert.match(html, /ড্যাশবোর্ড[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*ঋণ/);
+    assert.match(html, /data-simple="members"[^>]*aria-current="page"/);
+  }
 });

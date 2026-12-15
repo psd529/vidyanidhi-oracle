@@ -348,6 +348,31 @@ function sectionNavigation(role, active, {moreOnly = false, expandAll = false} =
   }).join('');
 }
 
+// Screenshot structure: simple 8-item sidebar (not nested sections).
+// All other routes stay reachable via mobile More / in-page links.
+function simpleNavigation(role, active) {
+  const current = navigationAliases[active] || active;
+  const dash = role==='admin' ? '/office/admin-dashboard' : '/office';
+  const items = [
+    ['today', dash, 'ড্যাশবোর্ড', '⌂', ['today-admin','today-office','office','admin-dashboard']],
+    ['members', '/members', 'সদস্য', '♧', ['members','assignment','savings']],
+    ['collection', '/collection', 'আদায়', '◎', ['collection','collection-report']],
+    ['loans', '/loans', 'ঋণ', '▤', ['loans','loan-approval','arrears']],
+    role==='credit_officer'
+      ? ['savings','/members?view=savings','সঞ্চয়','◍',['savings']]
+      : ['cashbook','/reports/cashbook','ক্যাশবুক','▦',['cashbook','opening','closing','payables','deposits']],
+    ['reports', role==='credit_officer'?'/reports/daily':'/reports/annual', 'রিপোর্ট', '▥', ['annual','audit','collection-report']],
+    ['qr', '/members', 'ছবি পাঠানো (QR)', '▣', ['qr']],
+    role==='admin'
+      ? ['settings', adminSettingsPath, 'সেটিংস', '⚙', ['settings','officers','calendar']]
+      : ['alerts','/loans?pending=1','সতর্কতা','✦',['alert-pending','alert-loans','alert-arrears']],
+  ];
+  return items.map(([key,href,label,icon,aliases]) =>
+    '<a class="simple-nav-item" data-simple="'+key+'" href="'+href+'"'+
+    (aliases.includes(current)?' aria-current="page"':'')+
+    '><span class="simple-nav-icon" aria-hidden="true">'+icon+'</span><span>'+label+'</span></a>').join('');
+}
+
 function mobileWorkspaceNavigation(role, active) {
   const current = navigationAliases[active] || active;
   const currentSection = activeWorkspaceSection(role, active);
@@ -629,10 +654,10 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   const motion = !printable;
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const currentNav = navActive || adminSection || active;
-  const links = sectionNavigation(role, currentNav);
+  const links = simpleNavigation(role, currentNav);
   const pageClasses = [
     dashboard?'office-dashboard':'', directory?'directory-page':'', directory?.admin?'admin-master':'',
-    directory?.permissions?'permissions-page':'', 'aurora-shell', motion?'motion-workspace':'',
+    directory?.permissions?'permissions-page':'', 'aurora-shell', 'screenshot-shell', motion?'motion-workspace':'',
   ].filter(Boolean).join(' ');
   return `<!doctype html>
 <html lang="bn">
@@ -647,16 +672,23 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
 </head>
 <body${pageClasses?' class="'+pageClasses+'"':''}>
   <a class="skip" href="#main-content">মূল অংশে যান</a>
-  <header class="topbar">
-    <a class="brand" href="${role==='admin'?'/office/admin-dashboard':'/office'}"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44">${directory ? '<span><span class="directory-brand-line">বিদ্যানিধি সঞ্চয় ও ঋণদান</span><span class="directory-brand-line">সমবায় সমিতি লিমিটেড</span></span>' : '<span><small class="screen-motto">'+motto+'</small>'+societyName+'</span>'}</a>
-    ${directory?.permissions ? '<div class="admin-header-date"><strong>অ্যাডমিন প্যানেল</strong><small>▣ '+headerDate+'</small></div>' : directory?.admin ? '<time class="admin-header-date">▣ '+headerDate+'</time>' : directory ? '<form class="directory-top-search" method="get" action="/office/search"><input name="q" type="search" maxlength="100" aria-label="সদস্য ও রসিদ অনুসন্ধান" placeholder="সদস্য ও রসিদ অনুসন্ধান"></form>' : ''}
-    <div class="session">${directory?.admin ? '' : '<time class="workspace-date">'+headerDate+'</time>'}${deskSession || '<span>'+officeRoles[role]+'</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
-  </header>
   ${printable ? printWatermark : ''}
-  <div class="workspace">
-    <nav class="nav desktop-navigation section-nav" aria-label="বিদ্যানিধির বিভাগ">${links}</nav>
+  <div class="workspace screenshot-workspace">
+    <aside class="screenshot-sidebar">
+      <a class="brand screenshot-brand" href="${role==='admin'?'/office/admin-dashboard':'/office'}"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span><strong>বিদ্যানিধি</strong><small>সঞ্চয় ও ঋণদান সমবায় সমিতি</small></span></a>
+      <nav class="nav desktop-navigation simple-navigation" aria-label="প্রধান মেনু">${links}</nav>
+      <div class="officer-card"><span class="officer-card-avatar" aria-hidden="true">${officeRoles[role].slice(0,1)}</span><span><strong>${officeRoles[role]}</strong><small>অফিসার বদল: Alt+O</small></span><a class="officer-card-switch" href="${role==='admin'?officerPermissionsPath:'/office'}" aria-label="অফিসার বদলুন">⇄</a></div>
+    </aside>
     ${mobileWorkspaceNavigation(role,currentNav)}
-    <main id="main-content">${directory ? (directory.breadcrumb || '')+'<div class="directory-heading"><h1>'+title+'</h1>'+directory.action+'</div>' : '<h1>'+title+'</h1>'}${reportActions}<div class="${dashboard || directory ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
+    <div class="screenshot-main">
+      <header class="topbar screenshot-topbar">
+        <div class="topbar-title"><h1>${title}</h1><time>${headerDate}</time></div>
+        <form class="topbar-search" method="get" action="/office/search"><span aria-hidden="true">⌕</span><input name="q" type="search" maxlength="100" aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
+        <a class="topbar-bell" href="/loans?pending=1" aria-label="সতর্কতা দেখুন">🔔<i aria-hidden="true"></i></a>
+        <div class="session">${deskSession || '<span>'+officeRoles[role]+'</span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
+      </header>
+      <main id="main-content">${directory ? (directory.breadcrumb || '')+(directory.action?'<div class="directory-heading directory-action-row">'+directory.action+'</div>':'') : ''}${reportActions}<div class="${dashboard || directory ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
+    </div>
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
   <script>${officeSessionScript}</script>
@@ -3478,14 +3510,17 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+
     '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧',Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি। বরাদ্দ না হলে আদায় এন্ট্রি খুলবে না। আগে সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।':'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য নেই। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই এখানে এন্ট্রি খুলবে।',
       term?'/collection':'/members/quick-assignment',term?'সব সদস্য দেখুন':'সদস্য বরাদ্দ করুন'))+'</div>';
-  return renderWorkspace('দৈনিক আদায়','collection',role,summary+
-    notice+entryNotice+
-    '<section class="directory-frame collection-desk-single"><div class="directory-filters collection-reference-filters">'+officerTabs+
+  const todayAside = '<aside class="collection-col collection-today-card"><h2>আজকের তালিকা</h2><p class="collection-today-count">'+bn.format(collectedCount)+'/'+bn.format(report.rows.length)+'</p><p>জমা হয়েছে '+bn.format(collectedCount)+' জন · বাকি '+bn.format(remainingCount)+' জন</p><a href="/reports/daily?day='+date+'">আজকের রসিদ দেখুন</a></aside>';
+  const hisabAside = '<aside class="collection-col collection-hisab-card"><h2>আমার আজকের হিসাব</h2><p class="collection-hisab-total">'+taka(report.total)+'</p><p>বাকি '+bn.format(remainingCount)+' জন</p>'+(notice||'')+'</aside>';
+  return renderWorkspace('আদায় নিন','collection',role,summary+
+    entryNotice+
+    '<div class="collection-3col">'+todayAside+
+    '<section class="directory-frame collection-desk-single collection-col-main"><div class="directory-filters collection-reference-filters">'+officerTabs+
     '<form method="get" action="/collection">'+(officer?'<input type="hidden" name="officer" value="'+escapeHtml(officer)+'">':'')+
     '<input id="collection-member-search" type="search" name="q" aria-label="সদস্যের নাম বা নম্বর" placeholder="নাম বা সদস্য নম্বর" maxlength="100" value="'+escapeHtml(term)+'"'+(filters.focusSearch?' autofocus':'')+'>'+
     '<label for="collection-day">তারিখ</label><input id="collection-day" type="date" name="day" value="'+date+'" max="'+today+'" required><button>দেখুন</button></form></div>'+
     table+(report.rows.length>100?'<p class="approval-empty">প্রথম ১০০ জন দেখানো হয়েছে। নির্দিষ্ট সদস্যের নাম বা নম্বর দিয়ে খুঁজুন।</p>':'')+
-    '<div class="directory-pagination"><a href="/reports/daily?day='+date+'">দিনের সব রসিদ দেখুন</a></div></section><script>'+allocationPreviewScript+'</script>',
+    '<div class="directory-pagination"><a href="/reports/daily?day='+date+'">দিনের সব রসিদ দেখুন</a></div></section>'+hisabAside+'</div><script>'+allocationPreviewScript+'</script>',
     {directory:{action:''},deskSession:operator});
 }
 async function collectionDesk(request,response,url) {
@@ -6052,4 +6087,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(3100, '127.0.0.1');
 }
 
-export { adminMasterPage, officerPanel, cashbookPage, dashboardInsight, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, renderWorkspace, sectionNavigation, server, workspaceSecurityPolicy };
+export { adminMasterPage, officerPanel, cashbookPage, dashboardInsight, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
