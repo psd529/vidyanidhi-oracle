@@ -563,12 +563,27 @@ function protectOfficeForms() {
   });
   tick();
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    for (const el of document.querySelectorAll('.dashboard-kpis dd,.admin-card strong,.tree-core strong,.member-metric strong')) {
-      const raw = el.textContent.replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^0-9.]/g, ''); const target = Number(raw);
-      if (!target || target < 10) continue;
-      const bn = /[\u09E6-\u09EF]/.test(el.textContent); const prefix = el.textContent.trim().startsWith('৳') ? '৳' : '';
-      const fmt = new Intl.NumberFormat(bn ? 'bn-BD' : 'en-US'); const t0 = performance.now();
-      const step = now => { const k = Math.min(1, (now - t0) / 900); el.textContent = prefix + fmt.format(Math.round(target * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(step); };
+    // Animate only the value element (never a dd that also holds the note),
+    // and only when its whole text is one number: prefix/suffix/paisa are
+    // preserved, and the final frame restores the server text exactly.
+    for (const el of document.querySelectorAll('.dashboard-kpis dd > span,.admin-kpis dd,.tree-core strong')) {
+      const original = el.textContent.trim();
+      const match = /^(৳?)(-?)([০-৯0-9][০-৯0-9,]*)(?:\.([০-৯0-9]{1,2}))?(টি| জন|%)?$/.exec(original);
+      if (!match) continue;
+      const latin = text => text.replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+      const target = Number((match[2] + latin(match[3]).replaceAll(',', '') + (match[4] ? '.' + latin(match[4]) : '')));
+      if (!target || Math.abs(target) < 10) continue;
+      const bn = /[\u09E6-\u09EF]/.test(original);
+      const fractionDigits = match[4] ? match[4].length : 0;
+      const fmt = new Intl.NumberFormat(bn ? 'bn-BD' : 'en-US', {minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits});
+      const t0 = performance.now();
+      const step = now => {
+        const k = Math.min(1, (now - t0) / 900);
+        el.textContent = k < 1
+          ? match[1] + fmt.format(target * (1 - Math.pow(1 - k, 3))) + (match[5] || '')
+          : original;
+        if (k < 1) requestAnimationFrame(step);
+      };
       requestAnimationFrame(step);
     }
     for (const card of document.querySelectorAll('.admin-card,.dashboard-kpis > div,.dashboard-three > div,.member-metric,.tree-branch,.dashboard-tree,.insight-chart,.insight-task-card')) {
@@ -1319,10 +1334,46 @@ function isFormPost(request) {
   return sameOrigin(request) && request.headers['content-type']?.split(';')[0] === 'application/x-www-form-urlencoded';
 }
 
-async function readForm(request, limit = 4096) {
+// Auth forms are tiny; a body that takes longer than this is a slow-drip
+// client, not a person typing. Callers that hold a checksInProgress slot
+// pass this deadline and read the body BEFORE taking the slot, so two
+// slow POSTs can no longer lock every login out.
+const formReadDeadlineMs = 5000;
+const formSlowMessage = 'সংযোগ ধীর হওয়ায় তথ্য পৌঁছায়নি। আবার চেষ্টা করুন।';
+
+async function readForm(request, limit = 4096, deadlineMs = 0) {
   let body = '';
   let tooLarge = false;
-  for await (const chunk of request.setEncoding('utf8')) {
+  const iterator = request.setEncoding('utf8')[Symbol.asyncIterator]();
+  const deadline = deadlineMs ? Date.now() + deadlineMs : 0;
+  for (;;) {
+    const next = iterator.next();
+    next.catch(() => {});
+    let result;
+    try {
+      if (deadline) {
+        let timer;
+        result = await Promise.race([
+          next,
+          new Promise(resolve => { timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); }),
+        ]);
+        clearTimeout(timer);
+        if (result === null) {
+          // Stop reading; the caller answers 408 and Node closes the socket
+          // after the response because the body was never fully consumed.
+          request.formTimedOut = true;
+          return null;
+        }
+      } else {
+        result = await next;
+      }
+    } catch {
+      // Client went away mid-body; there is nobody to answer, and this must
+      // not surface as a server error. Callers treat null as unreadable.
+      return null;
+    }
+    if (result.done) break;
+    const chunk = result.value;
     if (!tooLarge && body.length + chunk.length <= limit) body += chunk;
     else tooLarge = true;
   }
@@ -1342,14 +1393,22 @@ async function changeTemporaryPassword(request, response) {
   }
   if (request.method === 'GET') return send(response, 200, passwordPage());
   if (!isFormPost(request)) return send(response, 403, passwordPage(databaseUnavailable));
+  if ((session.changeAttempts ?? 0) >= 5) {
+    return send(response, 429, passwordPage('অনেকবার চেষ্টা করা হয়েছে। প্রয়োজন হলে আবার লগইন করুন।'));
+  }
+  // Body first, slot second (see login): slow bodies hold no global slot.
+  const fields = await readForm(request, 4096, formReadDeadlineMs);
+  if (!fields) {
+    return request.formTimedOut
+      ? send(response, 408, passwordPage(formSlowMessage))
+      : send(response, 413, passwordPage('পাসওয়ার্ডটি অনেক বড়।'));
+  }
   if (checksInProgress >= 2 || (session.changeAttempts ?? 0) >= 5) {
     return send(response, 429, passwordPage('অনেকবার চেষ্টা করা হয়েছে। প্রয়োজন হলে আবার লগইন করুন।'));
   }
   session.changeAttempts = (session.changeAttempts ?? 0) + 1;
   checksInProgress++;
   try {
-    const fields = await readForm(request);
-    if (!fields) return send(response, 413, passwordPage('পাসওয়ার্ডটি অনেক বড়।'));
     const current = fields.get('current');
     const next = fields.get('new');
     if (!current || Buffer.byteLength(current) > maximumPasswordBytes || !validNewPassword(next) ||
@@ -1387,14 +1446,21 @@ async function login(request, response, targetRole = '', next = '') {
     return send(response, 429, loginPage('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।',targetRole,next));
   };
   const sourceWait=loginLimiter.source(source);
-  if (sourceWait || checksInProgress >= 2) return limited(sourceWait || 2);
+  if (sourceWait) return limited(sourceWait);
+  // Read the body before taking a global check slot: a slow-drip POST must
+  // not hold one of the two slots while its body trickles in.
+  const fields = await readForm(request, 4096, formReadDeadlineMs);
+  if (!fields) {
+    return request.formTimedOut
+      ? send(response, 408, loginPage(formSlowMessage,targetRole,next))
+      : send(response, 413, loginPage('লগইনের তথ্য অনেক বড়। আবার চেষ্টা করুন।',targetRole,next));
+  }
+  const email = fields.get('email')?.trim().toLowerCase();
+  const password = fields.get('password');
+  if (!validEmail(email) || !password || Buffer.byteLength(password) > maximumPasswordBytes) return send(response, 400, loginPage(loginError,targetRole,next));
+  if (checksInProgress >= 2) return limited(2);
   checksInProgress++;
   try {
-    const fields = await readForm(request);
-    if (!fields) return send(response, 413, loginPage(loginError,targetRole,next));
-    const email = fields.get('email')?.trim().toLowerCase();
-    const password = fields.get('password');
-    if (!validEmail(email) || !password || Buffer.byteLength(password) > maximumPasswordBytes) return send(response, 400, loginPage(loginError,targetRole,next));
     const accountWait=loginLimiter.account(source,email);
     if (accountWait) return limited(accountWait);
 
@@ -2069,11 +2135,16 @@ async function adminOfficers(request, response, url) {
     return send(response,200,officerPanel({...panel,accountId:session.accountId,edit:url.searchParams.get('edit'),add:url.searchParams.has('add'),aux}));
   }
   if (!isFormPost(request)) return send(response, 403, officerPanel({ error: 'অনুমোদন যাচাই করা যায়নি।' }));
+  // Body first, slot second (see login): slow bodies hold no global slot.
+  const fields = await readForm(request, 4096, formReadDeadlineMs);
+  if (!fields) {
+    return request.formTimedOut
+      ? send(response, 408, officerPanel({ error: formSlowMessage }))
+      : send(response, 413, officerPanel({ error: 'ফর্মের তথ্য অনেক বড়।' }));
+  }
   if (checksInProgress >= 2) return send(response, 429, officerPanel({ error: 'একটু পরে আবার চেষ্টা করুন।' }));
   checksInProgress++;
   try {
-    const fields = await readForm(request);
-    if (!fields) return send(response, 413, officerPanel({ error: 'ফর্মের তথ্য অনেক বড়।' }));
     if(fields.has('permission_scope')) {
       const scope=fields.get('permission_scope'), kind=fields.get('permission_kind'), target=fields.get('target');
       if (scope==='office') {
@@ -4775,8 +4846,7 @@ function renderAllocationPreview() {
     const pad=document.createElement('div'); pad.className='bn-keypad'; pad.setAttribute('aria-label','বাংলা সংখ্যার কিপ্যাড');
     for (const key of ['১','২','৩','৪','৫','৬','৭','৮','৯','⌫','০','✓']) {
       const btn=document.createElement('button'); btn.type='button'; btn.textContent=key;
-      if(!input||!btn)return;
-  btn.addEventListener('click',()=>{
+      btn.addEventListener('click',()=>{
         if (key==='⌫') field.value=field.value.slice(0,-1);
         else if (key==='✓') field.form.requestSubmit();
         else field.value+=key;
@@ -6330,4 +6400,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(3100, '127.0.0.1');
 }
 
-export { adminMasterPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
+export { adminMasterPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, sectionNavigation, simpleNavigation, server } from '../server.mjs';
+import { adminMasterPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -34,6 +35,67 @@ test('office session status requires an authenticated same-origin request', asyn
     const signIn = await fetch(origin+'/login?next=%2F%2Fexample.invalid');
     assert.match(await signIn.text(),/action="\/login"/);
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('form body read has a deadline and reports timeout distinctly from too-large', async () => {
+  const slow = { setEncoding: () => (async function* () {
+    yield 'email=a';
+    await new Promise(resolve => { const timer = setTimeout(resolve, 1000); timer.unref(); });
+    yield 'b';
+  })() };
+  const started = Date.now();
+  assert.equal(await readForm(slow, 4096, 50), null);
+  assert.equal(slow.formTimedOut, true);
+  assert.ok(Date.now() - started < 500, 'deadline must cut the read, not wait for the body');
+
+  const normal = { setEncoding: () => (async function* () { yield 'email=a%40b.test&password=123456'; })() };
+  assert.equal((await readForm(normal, 4096, 1000)).get('password'), '123456');
+  assert.equal(normal.formTimedOut, undefined);
+
+  const big = { setEncoding: () => (async function* () { yield 'x'.repeat(5000); })() };
+  assert.equal(await readForm(big, 4096, 1000), null);
+  assert.equal(big.formTimedOut, undefined);
+});
+
+test('two slow-drip login bodies do not lock out a normal login', async () => {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const drips = [];
+  try {
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const drip = () => {
+      const req = httpRequest(origin + '/login', { method: 'POST', headers: {
+        origin, 'content-type': 'application/x-www-form-urlencoded', 'content-length': '200',
+      } });
+      req.on('error', () => {});
+      const response = new Promise(resolve => req.on('response', res => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => { body += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode, body }));
+      }));
+      req.write('email=slow%40example.test&password=');
+      drips.push(req);
+      return response;
+    };
+    const dripResponses = [drip(), drip()];
+    // Let both handlers enter the body read; before the fix they held both
+    // global check slots and the normal login below got 429.
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const normal = await fetch(origin + '/login', { method: 'POST', headers: {
+      origin, 'content-type': 'application/x-www-form-urlencoded',
+    }, body: 'email=normal@example.test&password=123456' });
+    assert.notEqual(normal.status, 429, 'normal login must not be locked out by slow bodies');
+    await normal.text();
+    // The drip itself is cut by the body deadline with the real reason.
+    const cut = await dripResponses[0];
+    assert.equal(cut.status, 408);
+    assert.match(cut.body, /সংযোগ ধীর হওয়ায় তথ্য পৌঁছায়নি/);
+  } finally {
+    for (const req of drips) req.destroy();
+    server.closeAllConnections?.();
+    await new Promise(resolve => server.close(resolve));
+  }
 });
 
 test('one nine-section shell is filtered by role without hiding daily work', () => {

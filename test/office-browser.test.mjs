@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { adminMasterPage, collectionPage, logoBytes, workspaceSecurityPolicy } from '../server.mjs';
+import { adminMasterPage, collectionDeskPage, collectionPage, logoBytes, officeDashboard, workspaceSecurityPolicy } from '../server.mjs';
 
 test('collection form keeps its draft across expiry and requires allocation confirmation', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
   const { chromium } = await import('playwright');
@@ -132,6 +132,85 @@ test('collection form keeps its draft across expiry and requires allocation conf
     await page.emulateMedia({media:'print',reducedMotion:'no-preference'});
     assert.equal(await page.locator('.admin-kpis > div').first().evaluate(node=>getComputedStyle(node).animationName),'none');
     assert.deepEqual(consoleErrors,[]);
+    await page.close();
+  } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
+});
+
+test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and work', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
+  const { chromium } = await import('playwright');
+  const session = html => html.replace('name="office-session" content=""','name="office-session" content="9:1800000"');
+  // Manager KPI: ১২টি with note অবশিষ্ট ৳৫,০০০ must not merge into ১,২৫,০০০,
+  // and ৳১,২৫০.৫৫ must keep its paisa after the count-up finishes.
+  const manager = session(officeDashboard('manager','2026-12-15',{
+    display_name:'পরীক্ষা ম্যানেজার',has_photo:false,active_members:154,collected_members:10,
+    total:'1250.55',savings_total:'42000',active_loans:12,outstanding:'5000',
+    cash:null,bank:null,pending:0,new_members:0,loans:0,arrears_count:0,
+    unassigned:0,opening_posted:true,incomplete:0,officers:[],recent:[],
+    weekly:[{day:'2026-12-14',amount:1000},{day:'2026-12-15',amount:1250.55}],
+  },'9','',true));
+  const desk = session(collectionDeskPage('2026-12-15', {
+    display_name:'পরীক্ষা অফিসার', has_photo:false, mobile:0, total:'0', members:1,
+    officers:[{id:'7',role:'credit_officer',display_name:'পরীক্ষা অফিসার',members:1}],
+    rows:[{id:'11',assignment_id:'21',officer_id:'7',officer_role:'credit_officer',officer_name:'পরীক্ষা অফিসার',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',joined_on:null,has_photo:false,loan_cycles:1,due:{number:1,count:12,amount:'500'},receipt_id:null,entry_source:null,installment_total:'0',savings_total:'0',eligible:true,receipt_cycle:null}],
+  }, {role:'credit_officer',canCollect:true,sharedPc:false}, '7', {
+    today:'2026-12-15', officer:'', term:'', device:'mobile', notice:'',
+  }));
+  const assets = new Map([
+    ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
+    ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
+    ['/assets/vidyanidhi-seal.png',['image/png',logoBytes]],
+  ]);
+  let submissions = 0;
+  const host = createServer((request,response) => {
+    const path = new URL(request.url,'http://localhost').pathname;
+    if (path === '/office/session') {
+      return response.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({remaining:1800000}));
+    }
+    const asset = assets.get(path);
+    if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
+    if (request.method === 'POST') {
+      submissions++;
+      return response.end('Saved');
+    }
+    response.writeHead(200,{
+      'content-type':'text/html; charset=utf-8',
+      'content-security-policy':workspaceSecurityPolicy(),
+    }).end(path==='/desk'?desk:manager);
+  });
+  const browser = await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME||undefined});
+  host.listen(0,'127.0.0.1');
+  await once(host,'listening');
+  try {
+    const page = await browser.newPage({viewport:{width:1366,height:820}});
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(String(error)));
+    const origin='http://127.0.0.1:'+host.address().port;
+
+    await page.goto(origin+'/manager');
+    await page.waitForTimeout(1200); // count-up runs 900ms
+    assert.deepEqual(
+      await page.locator('.dashboard-kpis dd > span').allTextContents(),
+      ['৳১,২৫০.৫৫','৳৪২,০০০','১২টি']);
+    assert.equal(await page.locator('.dashboard-kpis dd > small').nth(2).textContent(),'অবশিষ্ট ৳৫,০০০');
+    assert.equal(await page.locator('.tree-core strong').textContent(),'৳১,২৫০.৫৫');
+
+    await page.setViewportSize({width:360,height:800}); // keypad/hold are mobile-only by CSS
+    await page.goto(origin+'/desk');
+    assert.equal(await page.locator('.bn-keypad').count(),1,'Bengali keypad must render on the desk');
+    assert.equal(await page.locator('.hold-confirm').count(),1,'hold-to-confirm must render on the desk');
+    const field = page.locator('[data-collection-total]');
+    for (const key of ['৫','০','০']) {
+      await page.locator('.bn-keypad button',{hasText:key}).first().click();
+    }
+    assert.equal(await field.inputValue(),'৫০০');
+    // Allocation preview still splits: due ৫০০, so installment ৫০০, savings ০.
+    assert.equal(await page.locator('[data-collection-part="installment"]').textContent(),'৳৫০০');
+    assert.equal(await page.locator('[data-collection-part="savings"]').textContent(),'৳০');
+    await page.getByRole('checkbox',{name:'আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি'}).check();
+    await page.locator('.hold-confirm').dispatchEvent('pointerdown');
+    await page.getByText('Saved').waitFor();
+    assert.equal(submissions,1,'holding the button must submit the collection form');
+    assert.deepEqual(pageErrors,[]);
     await page.close();
   } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
 });
