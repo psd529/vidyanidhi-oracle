@@ -363,6 +363,60 @@ test('brief fixes: emergency column, allocation tick, denial reasons, tab counts
   assert.doesNotMatch(source, /PIN দিয়ে লগইন|pin-login/);
 });
 
+test('report correctness: pending and unknown source reconcile, fund split, locked cashbook day', () => {
+  // Officer total 1000 = mobile 400 + desktop 400 + unknown 200
+  //                      = savings 300 + installment 200 + fund 100 + pending 400.
+  const officer={email:'রহিম',role:'credit_officer',member_count:4,total:'1000',mobile_total:'400',
+    desktop_total:'400',unknown_total:'200',savings_total:'300',installment_total:'200',
+    emergency_total:'100',pending_total:'400',pending_count:'1'};
+  assert.equal(400+400+200,Number(officer.total));
+  assert.equal(300+200+100+400,Number(officer.total));
+  const daily=dailyReportPage('2026-12-15',{
+    total:'1000',count:'4',mobile_total:'400',desktop_total:'400',unknown_total:'200',
+    members_count:'4',pending_count:'1',pending_total:'400',closed:false,
+    officers:[officer],
+    receipts:[{receipt:'9',full_name:'করিম',member_number:'১',amount:'400',time:'10:00',entered_by:'ম্যানেজার'}],
+  },'admin');
+  assert.match(daily,/মাধ্যম জানা নেই \(৳\)[\s\S]*পোস্ট বাকি \(৳\)/);
+  assert.match(daily,/data-label="মাধ্যম জানা নেই \(৳\)">৳২০০/);
+  assert.match(daily,/data-label="পোস্ট বাকি \(৳\)">৳৪০০/);
+  assert.match(daily,/মোবাইল \+ ডেস্কটপ \+ মাধ্যম জানা নেই = মোট আদায়/);
+  assert.match(daily,/সঞ্চয় \+ কিস্তি \+ আপৎকালীন তহবিল \+ পোস্ট বাকি = মোট আদায়/);
+  assert.match(daily,/বরাদ্দপ্রাপ্ত অফিসারের নামে ধরা হয়েছে[\s\S]*এন্ট্রি:/);
+  assert.match(daily,/১টি রসিদ বাকি · ৳৪০০/);
+
+  // Fund-only receipt: the desk split must show the fund, not 0/0.
+  const desk=collectionDeskPage('2026-12-15',{
+    display_name:'অফিসার',has_photo:false,total:'500',unassigned:0,
+    officers:[{id:'7',role:'credit_officer',display_name:'অফিসার',members:1}],
+    rows:[{id:'11',assignment_id:'21',officer_id:'7',officer_role:'credit_officer',officer_name:'অফিসার',
+      full_name:'করিম',member_number:'১',has_photo:false,loan_cycles:1,due:null,
+      receipt_id:'99',entry_source:'desktop',installment_total:'0',savings_total:'0',fund_total:'500',
+      eligible:true,receipt_cycle:1,arrears_count:0,loan_remaining:'0',savings_balance:'0'}],
+  },{role:'credit_officer',canCollect:true,sharedPc:false},'7',
+  {today:'2026-12-15',officer:'',term:'',device:'desktop',notice:''});
+  assert.match(desk,/কিস্তি <output data-collection-part="installment"[^>]*>৳০<\/output>/);
+  assert.match(desk,/সঞ্চয় <output data-collection-part="savings"[^>]*>৳০<\/output>/);
+  assert.match(desk,/আপৎকালীন তহবিল <output data-collection-part="fund"[^>]*>৳৫০০<\/output>/);
+
+  // A day locked by a later closing says closed (like the daily report),
+  // but the counted-cash seal stays exclusive to that day's own closing.
+  const locked=cashbookPage('2026-12-14',{opening:'200.00',received:'1500.00',paid:'700.00',
+    closing:'1000.00',counted:null,latest_closed:'2026-12-15',accounts:[],recent:[],more:false,
+    debit:'1500.00',credit:'1500.00'},'admin');
+  assert.match(locked,/হিসাব বন্ধ ✓/);
+  assert.match(locked,/পরের দিনের সমাপনীতে এই দিনও বন্ধ হয়ে গেছে/);
+  assert.doesNotMatch(locked,/দিন বন্ধ হয়নি/);
+  assert.doesNotMatch(locked,/মিলেছে ✓/);
+
+  const source=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  assert.match(source,/AS unknown_total/);
+  assert.match(source,/sum\(sc\.amount_bdt-sc\.savings_bdt-sc\.installment_bdt-sc\.fund_bdt\) FILTER \(WHERE sc\.is_pending\),0\)::text AS pending_total/);
+  assert.match(source,/'pending_total', coalesce\(sum\(amount_bdt-savings_bdt-installment_bdt-fund_bdt\) FILTER \(WHERE is_pending\)/);
+  assert.match(source,/purpose=\\'fund\\' THEN p\.amount_bdt END,0\) AS fund/);
+  assert.match(source,/sum\(fund\) AS fund_total/);
+});
+
 test('officer account actions, temporary notice, sidebar card and closing anchor', () => {
   const account={id:'9',email:'m@example.com',display_name:'ম্যানেজার',role:'manager',enabled:true,
     password_change_required:false,member_count:0,can_register_members:false,can_manage_assignments:false,

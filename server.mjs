@@ -3752,13 +3752,16 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
 
   const cashbookUrl = '/reports/cashbook?day=' + escapeHtml(date) + '#daily-cash-closing';
   const pendingCount=Number(report.pending_count||0);
+  const pendingTotal=Number(report.pending_total||0);
+  const unknownTotal=Number(report.unknown_total||0);
   const closingLabel=report.closed?'হিসাব বন্ধ':pendingCount?'পোস্ট অপেক্ষমাণ':Number(report.count)?'রসিদ খাতায় পোস্ট হয়েছে':'আদায় নেই';
   const kpiCards = [
     ['↗','green',role==='credit_officer'?'নির্বাচিত দিনের আমার আদায়':'নির্বাচিত দিনের মোট আদায়',taka(report.total),bn.format(Number(report.count||0))+'টি রসিদ'],
     ['●','','মোবাইল থেকে আদায়',taka(report.mobile_total),'মোবাইল সিঙ্ক'],
     ['●','','ডেস্কটপ থেকে আদায় (পিসি)',taka(report.desktop_total),'পিসি এন্ট্রি'],
+    ['●',unknownTotal?'gold':'','মাধ্যম জানা নেই',taka(unknownTotal),'পুরোনো রসিদে মাধ্যম নথিভুক্ত নেই'],
     ['✓','','মোট আদায়কৃত সদস্য',bn.format(Number(report.members_count||0))+' জন','সক্রিয় সংগ্রহ'],
-    ['✓',pendingCount?'gold':'green','খাতার অবস্থা',closingLabel,pendingCount?bn.format(pendingCount)+'টি রসিদ বাকি':''],
+    ['✓',pendingCount?'gold':'green','খাতার অবস্থা',closingLabel,pendingCount?bn.format(pendingCount)+'টি রসিদ বাকি · '+taka(pendingTotal):''],
   ];
   const kpis = '<dl class="admin-kpis">' + kpiCards.map(([g,s,lbl,val,note]) =>
     '<div class="admin-card">' + icon(g,s) + '<dt>' + lbl + '</dt><dd>' + val + '</dd><small>' + note + '</small></div>'
@@ -3777,10 +3780,12 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
       '<td data-label="সদস্য সংখ্যা">' + bn.format(Number(row.member_count || 0)) + ' জন সদস্য</td>' +
       '<td data-label="মোবাইল এন্ট্রি (৳)">' + taka(row.mobile_total) + '</td>' +
       '<td data-label="ডেস্কটপ এন্ট্রি (৳)">' + taka(row.desktop_total) + '</td>' +
+      '<td data-label="মাধ্যম জানা নেই (৳)">' + taka(row.unknown_total) + '</td>' +
       '<td data-label="মোট আদায় (৳)"><strong>' + taka(row.total) + '</strong></td>' +
       '<td data-label="সঞ্চয় জমা (৳)">' + taka(row.savings_total) + '</td>' +
       '<td data-label="কিস্তি আদায় (৳)">' + taka(row.installment_total) + '</td>' +
       '<td data-label="আপৎকালীন তহবিল (৳)">' + taka(row.emergency_total) + '</td>' +
+      '<td data-label="পোস্ট বাকি (৳)">' + taka(row.pending_total) + '</td>' +
       '<td data-label="অডিট স্ট্যাটাস">' + statusHtml + '</td>' +
       '</tr>';
   }).join('');
@@ -3793,10 +3798,13 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
     ((role === 'admin' || role === 'manager') ? '<div class="directory-actions"><a class="directory-primary" href="' + cashbookUrl + '">▣ '+(report.closed?'সমাপনী দেখুন':'নির্বাচিত দিনের সমাপনী')+'</a></div>' : '') +
     '</div>' +
     '<div class="directory-table-wrap"><table class="directory-table"><thead><tr>' +
-    ['অফিসার নাম ও পদবি','সদস্য সংখ্যা','মোবাইল এন্ট্রি (৳)','ডেস্কটপ এন্ট্রি (৳)','মোট আদায় (৳)','সঞ্চয় জমা (৳)','কিস্তি আদায় (৳)','আপৎকালীন তহবিল (৳)','অডিট স্ট্যাটাস']
+    ['অফিসার নাম ও পদবি','সদস্য সংখ্যা','মোবাইল এন্ট্রি (৳)','ডেস্কটপ এন্ট্রি (৳)','মাধ্যম জানা নেই (৳)','মোট আদায় (৳)','সঞ্চয় জমা (৳)','কিস্তি আদায় (৳)','আপৎকালীন তহবিল (৳)','পোস্ট বাকি (৳)','অডিট স্ট্যাটাস']
       .map(h => '<th scope="col">' + h + '</th>').join('') +
     '</tr></thead><tbody>' + officerRows + '</tbody></table>' +
     (officerRows ? '' : '<p class="approval-empty">এই দিনে কোনো অফিসার আদায় তথ্য পাওয়া যায়নি।</p>') +
+    '<p class="member-meta">হিসাব মেলানো: মোবাইল + ডেস্কটপ + মাধ্যম জানা নেই = মোট আদায়; সঞ্চয় + কিস্তি + আপৎকালীন তহবিল + পোস্ট বাকি = মোট আদায়। ' +
+    'পোস্ট বাকি রসিদের টাকা মোটে আছে, কিন্তু খাতায় পোস্ট না হওয়া পর্যন্ত সঞ্চয়/কিস্তি/তহবিলে ভাগ হয়নি। ' +
+    'অফিসার অনুযায়ী মোট বরাদ্দপ্রাপ্ত অফিসারের নামে ধরা হয়েছে; অন্য কেউ এন্ট্রি দিলে নিচের রসিদ লগে “এন্ট্রি:” বলে তাঁর নাম দেখাবে।</p>' +
     '</div></section>';
 
   const activityLog = '<section class="admin-card"><h2>সিস্টেম অ্যাক্টিভিটি ও সিঙ্ক লগ <small>(সর্বশেষ রসিদ)</small></h2>' +
@@ -3854,9 +3862,11 @@ async function dailyReport(request, response, url) {
     '    coalesce(sum(sc.amount_bdt),0)::text AS total,',
     "    coalesce(sum(sc.amount_bdt) FILTER (WHERE sc.entry_source='mobile'),0)::text AS mobile_total,",
     "    coalesce(sum(sc.amount_bdt) FILTER (WHERE sc.entry_source='desktop'),0)::text AS desktop_total,",
+    "    coalesce(sum(sc.amount_bdt) FILTER (WHERE sc.entry_source IS NULL OR sc.entry_source NOT IN ('mobile','desktop')),0)::text AS unknown_total,",
     '    coalesce(sum(sc.savings_bdt),0)::text AS savings_total,',
     '    coalesce(sum(sc.installment_bdt),0)::text AS installment_total,',
     '    coalesce(sum(sc.fund_bdt),0)::text AS emergency_total,',
+    '    coalesce(sum(sc.amount_bdt-sc.savings_bdt-sc.installment_bdt-sc.fund_bdt) FILTER (WHERE sc.is_pending),0)::text AS pending_total,',
     '    count(sc.id)::text AS count,',
     '    count(sc.id) FILTER (WHERE sc.is_pending)::text AS pending_count',
     '  FROM staff_list st LEFT JOIN scope sc ON sc.officer_id = st.id',
@@ -3872,8 +3882,10 @@ async function dailyReport(request, response, url) {
     "SELECT json_build_object('total', coalesce(sum(amount_bdt)::text, '0.00'), 'count', count(*)::text,",
     "  'mobile_total', coalesce(sum(amount_bdt) FILTER (WHERE entry_source='mobile'), 0)::text,",
     "  'desktop_total', coalesce(sum(amount_bdt) FILTER (WHERE entry_source='desktop'), 0)::text,",
+    "  'unknown_total', coalesce(sum(amount_bdt) FILTER (WHERE entry_source IS NULL OR entry_source NOT IN ('mobile','desktop')), 0)::text,",
     "  'members_count', count(DISTINCT member_id)::text,",
     "  'pending_count', count(*) FILTER (WHERE is_pending)::text,",
+    "  'pending_total', coalesce(sum(amount_bdt-savings_bdt-installment_bdt-fund_bdt) FILTER (WHERE is_pending), 0)::text,",
     "  'closed', EXISTS(SELECT 1 FROM vidyanidhi.cash_closings cc JOIN actor ON actor.society_id=cc.society_id WHERE cc.business_day>="+daySql+"),",
     "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY by_officer.total::numeric DESC, by_officer.email), '[]'::json) FROM by_officer),",
     "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC,id DESC), '[]'::json) FROM recent)) FROM scope;",
@@ -3938,10 +3950,11 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       '<label class="allocation-confirm"><input type="checkbox" name="allocation_confirmed" value="1" required> আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি</label><button class="directory-primary">জমা করুন</button></form>' : '';
     const receipt = row.receipt_id ? '<a class="collection-receipt" href="/print/receipt?id='+escapeHtml(row.receipt_id)+'">▤ রসিদ দেখুন</a><small>'+source+'</small>' : '';
     const state = entryDay ? dueLabel(row) : row.receipt_cycle ? loanOrdinal(row.receipt_cycle)+' ঋণ' : 'আদায় নেই';
-    const vesselTotal=Math.max(1,Number(row.installment_total||0)+Number(row.savings_total||0));
+    const vesselTotal=Math.max(1,Number(row.installment_total||0)+Number(row.savings_total||0)+Number(row.fund_total||0));
     const account = '<span class="aday-vessels" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:'+Math.round(Number(row.installment_total||0)/vesselTotal*100)+'%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:'+Math.round(Number(row.savings_total||0)/vesselTotal*100)+'%"></i></span></span>'+
       '<span class="collection-account-line">কিস্তি '+part('installment',row.installment_total)+'</span>'+
       '<span class="collection-account-line">সঞ্চয় '+part('savings',row.savings_total)+'</span>'+
+      (Number(row.fund_total||0)>0?'<span class="collection-account-line">আপৎকালীন তহবিল '+part('fund',row.fund_total)+'</span>':'')+
       (entryDay && !row.receipt_id && row.due ? '<small>বাকি কিস্তি '+taka(row.due.amount)+'</small>' : '')+
       '<span class="collection-member-info-line">বকেয়া '+(Number(row.arrears_count)>0?bn.format(Number(row.arrears_count))+' কিস্তি':'নেই')+
       ' · ঋণ বাকি '+(row.loan_remaining==null?'নেই':taka(row.loan_remaining))+
@@ -3998,17 +4011,17 @@ async function collectionDesk(request,response,url) {
     "WHERE (actor.role IN ('admin','manager') OR o.id=actor.id) AND ((o.enabled AND o.role IN ('manager','credit_officer')) OR EXISTS(SELECT 1 FROM day_receipts c WHERE c.officer_id=o.id))),",
     'selected_receipts AS (SELECT c.* FROM day_receipts c',
     officer?'WHERE c.officer_id='+officer:'',
-    '), receipt_parts AS (SELECT c.*,p.application_id,coalesce(CASE WHEN p.purpose=\'repayment\' THEN p.amount_bdt END,0) AS installment,',
+    '), receipt_parts AS (SELECT c.*,p.application_id,coalesce(CASE WHEN p.purpose=\'repayment\' THEN p.amount_bdt END,0) AS installment,coalesce(CASE WHEN p.purpose=\'fund\' THEN p.amount_bdt END,0) AS fund,',
     'coalesce((SELECT sum(l.amount_bdt) FROM vidyanidhi.journal_entries j JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id)',
     "WHERE (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL AND l.side='credit' AND l.account_code='member_savings_payable'),0) AS savings",
     'FROM selected_receipts c LEFT JOIN vidyanidhi.loan_receipt_postings p ON (p.society_id,p.collection_id)=(c.society_id,c.id)),',
-    'receipt_totals AS (SELECT society_id,member_id,officer_id,sum(installment) AS installment_total,sum(savings) AS savings_total FROM receipt_parts GROUP BY 1,2,3),',
+    'receipt_totals AS (SELECT society_id,member_id,officer_id,sum(installment) AS installment_total,sum(savings) AS savings_total,sum(fund) AS fund_total FROM receipt_parts GROUP BY 1,2,3),',
     'latest AS (SELECT DISTINCT ON (society_id,member_id,officer_id) society_id,member_id,officer_id,id,entry_source,application_id FROM receipt_parts ORDER BY society_id,member_id,officer_id,recorded_at DESC,id DESC),',
     'participants AS (SELECT society_id,member_id,officer_id FROM receipt_totals'+
       (date===today?' UNION SELECT society_id,member_id,officer_id FROM roster'+(officer?' WHERE officer_id='+officer:''):'')+'),',
     'visible AS (SELECT m.id::text,m.id AS sort_id,m.full_name,m.member_number,m.joined_on::text,m.photo_bytes IS NOT NULL AS has_photo,',
     'p.officer_id::text,r.assignment_id::text,o.role AS officer_role,coalesce(o.display_name,o.username) AS officer_name,r.member_id IS NOT NULL AS eligible,',
-    'last.id::text AS receipt_id,last.entry_source,t.installment_total,t.savings_total,',
+    'last.id::text AS receipt_id,last.entry_source,t.installment_total,t.savings_total,t.fund_total,',
     '(SELECT count(*) FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(p.society_id,p.member_id)) AS loan_cycles,',
     '(SELECT count(*) FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(p.society_id,p.member_id) AND d.application_id<=last.application_id AND last.application_id IS NOT NULL) AS receipt_cycle,',
     "(SELECT json_build_object('number',q.installment_no,'count',q.installment_count,'amount',greatest(least(q.cumulative-q.paid,q.amount),0)) FROM (SELECT i.installment_no,i.principal_bdt+i.profit_bdt AS amount,count(*) OVER() AS installment_count,sum(i.principal_bdt+i.profit_bdt) OVER(ORDER BY i.installment_no) AS cumulative,(SELECT coalesce(sum(lp.amount_bdt),0) FROM vidyanidhi.loan_receipt_postings lp WHERE (lp.society_id,lp.application_id)=(d.society_id,d.application_id) AND lp.purpose='repayment') AS paid FROM vidyanidhi.disbursed_loans d JOIN vidyanidhi.loan_installments i ON (i.society_id,i.application_id)=(d.society_id,d.application_id) WHERE (d.society_id,d.member_id)=(p.society_id,p.member_id) AND d.settled_at IS NULL) q WHERE q.cumulative>q.paid ORDER BY q.installment_no LIMIT 1) AS due, "+
@@ -4910,7 +4923,7 @@ function renderAllocationPreview() {
     const fund = field.form.querySelector('[name=purpose]')?.value==='fund';
     const installment = !fund && due>0 && total>=due ? due : 0;
     const savings = fund ? 0 : total-installment;
-    for (const part of parts) part.textContent=taka(part.dataset.collectionPart==='installment'?installment:savings);
+    for (const part of parts) part.textContent=part.dataset.collectionPart==='fund'?(part.dataset.original||taka(0)):taka(part.dataset.collectionPart==='installment'?installment:savings);
     for (const fill of container.querySelectorAll('[data-vessel]')) {
       const val=fill.dataset.vessel==='installment'?installment:savings;
       fill.style.height=(total?Math.round(val/total*100):0)+'%';
@@ -5375,7 +5388,9 @@ function cashbookPage(date, report, role, notice = '') {
     '<p class="scale-formula">আগের বইয়ের নগদ + দিনের প্রাপ্তি = দিনের প্রদান + দিনশেষের বইয়ের নগদ</p>' +
     '<div class="scale-beam"><span class="scale-pan scale-in">আগের নগদ + প্রাপ্তি<br><strong>' + money((Number(report.opening)||0)+(Number(report.received)||0)) + '</strong><small>' + money(report.opening) + ' + ' + money(report.received) + '</small></span><span class="scale-post" aria-hidden="true">⚖</span><span class="scale-pan scale-out">প্রদান + দিনশেষের নগদ<br><strong>' + money((Number(report.paid)||0)+(Number(report.closing)||0)) + '</strong><small>' + money(report.paid) + ' + ' + money(report.closing) + '</small></span></div>' +
     (report.counted != null ? '<p class="scale-stamp">মিলেছে ✓</p><p class="member-meta">এই দিনের হিসাব বন্ধ হয়েছে · হাতে গোনা নগদ ' + money(report.counted) + '</p>'
-      : '<p class="scale-stamp scale-off">দিন বন্ধ হয়নি</p><p class="member-meta">হাতে গোনা নগদ বইয়ের নগদের সঙ্গে মিলিয়ে দিন বন্ধ করলেই সিল আসবে।</p>') + '</section>' + renderCashClosing(date, report, role) +
+      : report.latest_closed && date <= report.latest_closed
+        ? '<p class="scale-stamp">হিসাব বন্ধ ✓</p><p class="member-meta">পরের দিনের সমাপনীতে এই দিনও বন্ধ হয়ে গেছে · সর্বশেষ বন্ধ দিন ' + escapeHtml(report.latest_closed) + '। এই তারিখে আলাদা করে হাতে গোনা নগদ নথিভুক্ত নেই।</p>'
+        : '<p class="scale-stamp scale-off">দিন বন্ধ হয়নি</p><p class="member-meta">হাতে গোনা নগদ বইয়ের নগদের সঙ্গে মিলিয়ে দিন বন্ধ করলেই সিল আসবে।</p>') + '</section>' + renderCashClosing(date, report, role) +
     '<h2>দিনের পোস্ট করা নগদ লেনদেন</h2>' +
     (recent ? '<div class="table-scroll"><table><thead><tr><th scope="col">জার্নাল</th><th scope="col">বিবরণ</th>' +
       '<th scope="col">প্রাপ্তি</th><th scope="col">প্রদান</th></tr></thead><tbody>' + recent + '</tbody></table></div>'
