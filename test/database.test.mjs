@@ -87,5 +87,11 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
     const expired=await fetch(running.origin+'/office/session?continue=1',{method:'POST',headers});
     assert.equal(expired.status,401);
+    const burst=await Promise.all(Array.from({length:4},()=>fetch(running.origin+'/login',{
+      method:'POST',redirect:'manual',headers:{origin:running.origin,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({email:'session@example.test',password}),
+    })));
+    assert.deepEqual(burst.map(reply=>reply.status),[303,303,303,303]);
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'4');
   } finally { if (running.app.exitCode===null && running.app.signalCode===null) await stop(running.app); }
 });

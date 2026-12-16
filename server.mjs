@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { createLoginLimiter, loginClient } from './src/auth/login-limit.mjs';
+import { createCheckSlots } from './src/auth/check-slots.mjs';
 import { maximumPasswordBytes, minimumPasswordLength, validNewPassword } from './src/auth/password-policy.mjs';
 
 const deriveKey = promisify(scrypt);
@@ -56,7 +57,7 @@ const loginError = 'ইমেইল বা পাসওয়ার্ড সঠি
 const databaseUnavailable = 'এখন লগইন করা যাচ্ছে না। পরে আবার চেষ্টা করুন।';
 const singleSociety = '(SELECT min(id) FROM vidyanidhi.societies HAVING count(*) = 1)';
 const loginLimiter = createLoginLimiter();
-let checksInProgress = 0;
+const passwordChecks = createCheckSlots();
 
 const reportQueryOptions = {timeout:10000};
 
@@ -882,6 +883,15 @@ function loginPage(error = '', targetRole = '', next = '') {
     '<button type="submit">প্রবেশ করুন</button></form>');
 }
 
+// Address printed inside QR codes. Prefer the configured HTTPS origin; otherwise use the
+// host the office PC is already using, so a phone on the same network reaches the same server.
+function publicOrigin(request) {
+  const configured = process.env.VIDYANIDHI_PUBLIC_ORIGIN;
+  if (configured) return configured.replace(/\/+$/, '');
+  const host = String(request?.headers?.host || '');
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[[0-9a-f:.]+\](:\d{1,5})?$/i.test(host) ? 'https://' + host : 'https://localhost';
+}
+
 function workspaceSecurityPolicy() {
   return "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "'";
 }
@@ -953,11 +963,15 @@ async function changeTemporaryPassword(request, response) {
   }
   if (request.method === 'GET') return send(response, 200, passwordPage());
   if (!isFormPost(request)) return send(response, 403, passwordPage(databaseUnavailable));
-  if (checksInProgress >= 2 || (session.changeAttempts ?? 0) >= 5) {
+  if ((session.changeAttempts ?? 0) >= 5) {
     return send(response, 429, passwordPage('অনেকবার চেষ্টা করা হয়েছে। প্রয়োজন হলে আবার লগইন করুন।'));
   }
+  const releaseCheck = await passwordChecks.acquire();
+  if (!releaseCheck) {
+    response.setHeader('Retry-After', '2');
+    return send(response, 429, passwordPage('এখন অনেকে একসাথে চেষ্টা করছেন। কয়েক সেকেন্ড পরে আবার চেষ্টা করুন।'));
+  }
   session.changeAttempts = (session.changeAttempts ?? 0) + 1;
-  checksInProgress++;
   try {
     const fields = await readForm(request);
     if (!fields) return send(response, 413, passwordPage('পাসওয়ার্ডটি অনেক বড়।'));
@@ -983,7 +997,7 @@ async function changeTemporaryPassword(request, response) {
     response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
     return redirect(response, loginPath('',session.returnPath));
   } finally {
-    checksInProgress--;
+    releaseCheck();
   }
 }
 
@@ -997,8 +1011,9 @@ async function login(request, response, targetRole = '', next = '') {
     return send(response, 429, loginPage('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।',targetRole,next));
   };
   const sourceWait=loginLimiter.source(source);
-  if (sourceWait || checksInProgress >= 2) return limited(sourceWait || 2);
-  checksInProgress++;
+  if (sourceWait) return limited(sourceWait);
+  const releaseCheck = await passwordChecks.acquire();
+  if (!releaseCheck) return limited(2);
   try {
     const fields = await readForm(request);
     if (!fields) return send(response, 413, loginPage(loginError,targetRole,next));
@@ -1029,7 +1044,7 @@ async function login(request, response, targetRole = '', next = '') {
     response.setHeader('Set-Cookie', cookieName + '=' + token + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
     return redirect(response, temporary ? '/password/change' : next || '/office');
   } finally {
-    checksInProgress--;
+    releaseCheck();
   }
 }
 
@@ -1499,7 +1514,7 @@ async function photoTransfer(request,response,url) {
     return photo?send(response,200,photo,back?transfer.backType:transfer.type):send(response,404,'');
   }
   if (url.pathname==='/photo-transfer/qr') {
-    const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN||'https://130.210.88.84';
+    const origin=publicOrigin(request);
     const png=await promisify(execFile)('/usr/bin/qrencode',['-s','6','-m','3','-o','-',origin+phone],{encoding:'buffer',timeout:2000});
     return send(response,200,png.stdout,'image/png');
   }
@@ -1645,7 +1660,7 @@ async function adminOfficers(request, response, url) {
     } else if(device?.enabled) {
       const loginPath='/login?role='+device.role;
       if(url.searchParams.has('qr')) {
-        const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
+        const origin=publicOrigin(request);
         const png=await promisify(execFile)('/usr/bin/qrencode',['-s','5','-m','4','-o','-',new URL(loginPath,origin).href],{encoding:'buffer',timeout:2000});
         return send(response,200,png.stdout,'image/png');
       }
@@ -1658,8 +1673,8 @@ async function adminOfficers(request, response, url) {
     return send(response,200,officerPanel({...panel,accountId:session.accountId,edit:url.searchParams.get('edit'),add:url.searchParams.has('add'),aux}));
   }
   if (!isFormPost(request)) return send(response, 403, officerPanel({ error: 'অনুমোদন যাচাই করা যায়নি।' }));
-  if (checksInProgress >= 2) return send(response, 429, officerPanel({ error: 'একটু পরে আবার চেষ্টা করুন।' }));
-  checksInProgress++;
+  const releaseCheck = await passwordChecks.acquire();
+  if (!releaseCheck) return send(response, 429, officerPanel({ error: 'একটু পরে আবার চেষ্টা করুন।' }));
   try {
     const fields = await readForm(request);
     if (!fields) return send(response, 413, officerPanel({ error: 'ফর্মের তথ্য অনেক বড়।' }));
@@ -1760,7 +1775,7 @@ async function adminOfficers(request, response, url) {
     if(!validRecordId(outcome))throw Error('Officer creation did not return an ID');
     return send(response, 201, officerPanel({created:email,createdId:outcome,password:temporary,accountId}));
   } finally {
-    checksInProgress--;
+    releaseCheck();
   }
 }
 
@@ -2116,7 +2131,7 @@ async function memberProfile(request,response,url) {
   const canEdit=access.role==='admin' || ((access.canEdit || access.canRegister) && member.can_manage_member);
   const qrPath=path+'&amp;view=qr';
   if (url.searchParams.get('view')==='qr') {
-    const origin=process.env.VIDYANIDHI_PUBLIC_ORIGIN || 'https://130.210.88.84';
+    const origin=publicOrigin(request);
     const result=await promisify(execFile)('/usr/bin/qrencode',['-s','5','-m','4','-o','-',new URL(path,origin).href],{encoding:'buffer',timeout:2000});
     return send(response,200,result.stdout,'image/png');
   }
@@ -5677,6 +5692,10 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   server.listen(3100, '127.0.0.1');
+  query('SHOW server_encoding;').then(encoding => {
+    if (encoding.trim().toUpperCase() !== 'UTF8') console.error('VIDYANIDHI WARNING: database encoding is '+encoding.trim()+', not UTF8. Bangla search and names may be stored incorrectly.');
+  }, () => {});
+  if (!process.env.VIDYANIDHI_PUBLIC_ORIGIN) console.error('VIDYANIDHI WARNING: VIDYANIDHI_PUBLIC_ORIGIN is not set; QR codes use the request host.');
 }
 
 export { adminMasterPage, collectionPage, logoBytes, normalizedAmount, officeSessionHash, server, workspaceSecurityPolicy };
