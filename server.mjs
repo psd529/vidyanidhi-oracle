@@ -3718,18 +3718,53 @@ function allocationConfirmed(fields) {
   return fields.getAll('allocation_confirmed').some(value => value === '1' || value === 'on');
 }
 
-// True when the D1 split needs explicit confirmation: amount >= 2 x next due.
-async function allocationConfirmationNeeded(memberId, amount) {
-  const due = await query(
-    'SELECT (SELECT greatest(least(r.total-r.paid,r.amount),0)::text FROM (' +
-    'SELECT i.installment_no,i.principal_bdt+i.profit_bdt AS amount,' +
-    'sum(i.principal_bdt+i.profit_bdt) OVER (ORDER BY i.installment_no) AS total,' +
+// D1 (decided 2026-12-16, video rule): one receipt cuts every full
+// installment due on or before the receipt day, oldest first; the remainder
+// goes to savings. Future installments are not prepaid; when nothing is due
+// yet, only the next installment may be paid in advance. D2 is unchanged:
+// less than the next installment is all savings, never a partial cut.
+// duesPaisa is the eligible installment remainders, oldest first.
+function allocationSplit(totalPaisa, duesPaisa) {
+  let installment = 0;
+  let count = 0;
+  for (const due of duesPaisa) {
+    if (due <= 0 || totalPaisa - installment < due) break;
+    installment += due;
+    count++;
+  }
+  return {installment, savings: totalPaisa - installment, count};
+}
+
+// Explicit confirmation when the split is easy to misunderstand: two or
+// more installments are cut at once, or at least a whole installment's
+// worth spills into savings (the old >=2x-next-due case is included).
+function allocationConfirmationNeededFor(totalPaisa, duesPaisa) {
+  if (!duesPaisa.length || duesPaisa[0] <= 0) return false;
+  const split = allocationSplit(totalPaisa, duesPaisa);
+  return split.count >= 2 || split.savings >= duesPaisa[0];
+}
+
+// Eligible installment remainders for the D1 split, oldest first, as a
+// comma list ('700,700'). Mirrors migration 065: installments due on or
+// before today; if none is due, only the next unpaid installment.
+function memberAllocationDuesSql(society, member) {
+  return "(SELECT coalesce(string_agg(round(q.remaining,2)::text,',' ORDER BY q.installment_no),'') FROM (" +
+    'WITH sched AS (SELECT i.installment_no,i.due_on,i.principal_bdt+i.profit_bdt AS amount,' +
+    'sum(i.principal_bdt+i.profit_bdt) OVER (ORDER BY i.installment_no) AS cumulative,' +
     "(SELECT coalesce(sum(p.amount_bdt),0) FROM vidyanidhi.loan_receipt_postings p WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='repayment') AS paid " +
     'FROM vidyanidhi.disbursed_loans d JOIN vidyanidhi.loan_installments i ON (i.society_id,i.application_id)=(d.society_id,d.application_id) ' +
-    'WHERE (d.society_id,d.member_id)=(' + singleSociety + ',' + memberId + ') AND d.settled_at IS NULL) r ' +
-    'WHERE r.total>r.paid ORDER BY r.installment_no LIMIT 1);');
-  const duePaisa = Math.round(Number(due || 0) * 100);
-  return duePaisa > 0 && Math.round(Number(amount) * 100) >= duePaisa * 2;
+    'WHERE (d.society_id,d.member_id)=(' + society + ',' + member + ') AND d.settled_at IS NULL), ' +
+    'unpaid AS (SELECT *,least(amount,cumulative-paid) AS remaining FROM sched WHERE cumulative>paid) ' +
+    "SELECT * FROM unpaid WHERE due_on<=(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date " +
+    "OR (NOT EXISTS (SELECT 1 FROM unpaid u WHERE u.due_on<=(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date) " +
+    'AND installment_no=(SELECT min(installment_no) FROM unpaid))) q)';
+}
+
+async function allocationConfirmationNeeded(memberId, amount) {
+  const dues = await query('SELECT ' + memberAllocationDuesSql(singleSociety, memberId) + ';');
+  const duesPaisa = String(dues || '').split(',').filter(Boolean)
+    .map(value => Math.round(Number(value) * 100));
+  return allocationConfirmationNeededFor(Math.round(Number(amount) * 100), duesPaisa);
 }
 
 // Member figures shown before taking money: arrears count, loan remaining, savings.
@@ -3788,9 +3823,9 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
       '<option value="regular">কিস্তি / সঞ্চয়</option><option value="fund"'+(purpose==='fund'?' selected':'')+'>আপৎকালীন তহবিল</option></select>':'')+
     '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="20" value="'+escapeHtml(draftAmount)+'" required'+amountFeedback.attributes+'>'+amountFeedback.text+
     '<span class="aday-vessels" data-motion="money-flow" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:0%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:0%"></i></span></span>'+
-    '<output class="collection-allocation" id="allocation-preview" aria-live="polite" data-due="'+escapeHtml(member.installment_due??'0')+'"></output>'+
-    '<p class="member-meta">টাকার ভাগ: এক রসিদে সর্বোচ্চ একটি পূর্ণ কিস্তি কাটবে — একাধিক কিস্তি বকেয়া থাকলেও বাকি টাকা সঞ্চয়ে যাবে। ' +
-    'কিস্তির চেয়ে কম জমা দিলে পুরো টাকাই সঞ্চয়ে যাবে। জমা কিস্তির দ্বিগুণ বা বেশি হলে নিচের ঘরে টিক দিয়ে এই ভাগ নিশ্চিত করুন।</p>' +
+    '<output class="collection-allocation" id="allocation-preview" aria-live="polite" data-due="'+escapeHtml(member.installment_due??'0')+'" data-dues="'+escapeHtml(member.allocation_dues??'')+'"></output>'+
+    '<p class="member-meta">টাকার ভাগ: বকেয়া ও আজকের যতগুলো পূর্ণ কিস্তি কাটা যায়, সব কাটবে — বাকি টাকা সঞ্চয়ে যাবে। ' +
+    'আংশিক কিস্তি কাটবে না: কিস্তির চেয়ে কম জমা দিলে পুরো টাকাই সঞ্চয়ে যাবে। একসঙ্গে একাধিক কিস্তি কাটলে বা বড় অঙ্ক সঞ্চয়ে গেলে নিচের ঘরে টিক দিয়ে এই ভাগ নিশ্চিত করুন।</p>'+
     '<label class="allocation-confirm"><input type="checkbox" name="allocation_confirmed" value="1"> আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি</label>'+
     '<button type="submit" data-motion="drag-confirm">আদায় সংরক্ষণ করুন</button></form><script>'+allocationPreviewScript+'</script>' + history +
     '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
@@ -3853,7 +3888,7 @@ async function memberCollection(request, response, url) {
     } else if (purpose === 'regular' && !allocationConfirmed(fields) &&
         await allocationConfirmationNeeded(memberId, amount)) {
       status = 400;
-      message = 'জমার পরিমাণ কিস্তির দ্বিগুণ বা বেশি। একটি কিস্তি কেটে বাকি টাকা সঞ্চয়ে যাবে — সদস্যকে এই ভাগ জানিয়ে নিশ্চিতকরণের ঘরে টিক দিন, তারপর আবার জমা দিন।';
+      message = 'এই জমায় একসঙ্গে একাধিক কিস্তি কাটবে বা বড় অঙ্ক সঞ্চয়ে যাবে। উপরের সম্ভাব্য ভাগটি সদস্যকে জানিয়ে নিশ্চিতকরণের ঘরে টিক দিন, তারপর আবার জমা দিন।';
     } else {
       let receipt;
       try {
@@ -3878,6 +3913,7 @@ async function memberCollection(request, response, url) {
     "(SELECT coalesce(sum(p.amount_bdt),0) FROM vidyanidhi.loan_receipt_postings p WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='repayment') AS paid "+
     'FROM vidyanidhi.disbursed_loans d JOIN vidyanidhi.loan_installments i ON (i.society_id,i.application_id)=(d.society_id,d.application_id) '+
     'WHERE (d.society_id,d.member_id)=(m.society_id,m.id) AND d.settled_at IS NULL) r WHERE r.total>r.paid ORDER BY r.installment_no LIMIT 1) AS installment_due, '+
+    memberAllocationDuesSql('m.society_id','m.id')+' AS allocation_dues, '+
     memberArrearsCountSql('m.society_id','m.id')+' AS arrears_count, '+
     memberLoanRemainingSql('m.society_id','m.id')+' AS loan_remaining, '+
     memberSavingsBalanceSql('m.society_id','m.id')+' AS savings_balance, EXISTS ('+
@@ -4135,16 +4171,16 @@ function collectionDeskPage(date, report, access, accountId, filters) {
   };
   const postFields = () => '<input type="hidden" name="request_id" value="'+randomUUID()+'"><input type="hidden" name="purpose" value="regular">';
   const part = (key,value) => '<output data-collection-part="'+key+'" data-original="'+taka(value)+'">'+taka(value)+'</output>';
-  const inputs = (id,due) => '<label class="collection-total-label" for="'+id+'">মোট টাকা (৳)</label><input id="'+id+'" name="amount" data-collection-total data-due="'+
-    escapeHtml(due || '0')+'" inputmode="decimal" autocomplete="off" maxlength="20" placeholder="টাকার পরিমাণ" required>';
+  const inputs = (id,due,dues) => '<label class="collection-total-label" for="'+id+'">মোট টাকা (৳)</label><input id="'+id+'" name="amount" data-collection-total data-due="'+
+    escapeHtml(due || '0')+'" data-dues="'+escapeHtml(dues || '')+'" inputmode="decimal" autocomplete="off" maxlength="20" placeholder="টাকার পরিমাণ" required>';
   const canEnterForRow = row => canCollect && (row.officer_id===accountId || (access.sharedPc && (role==='manager' || role==='admin')));
   const lines = report.rows.slice(0,100).map(row => {
     const id=escapeHtml(row.id);
     const rowAllowed = canEnterForRow(row);
     const source = row.receipt_id ? ({desktop:'ডেস্কটপ এন্ট্রি',mobile:'মোবাইল এন্ট্রি'}[row.entry_source] || 'মাধ্যম নথিভুক্ত নেই') : '';
     const submit = entryDay && rowAllowed && row.eligible && !row.receipt_id ? '<form class="collection-entry-form" action="/collection/quick" method="post">'+postFields()+
-      '<input type="hidden" name="member_id" value="'+id+':'+escapeHtml(row.assignment_id)+'">'+inputs('collection-'+id,row.due?.amount)+
-      '<p class="member-meta">এক রসিদে একটি পূর্ণ কিস্তি কাটবে, বাকি টাকা সঞ্চয়ে যাবে; কিস্তির কম জমা পুরোটাই সঞ্চয়ে যাবে।</p>'+
+      '<input type="hidden" name="member_id" value="'+id+':'+escapeHtml(row.assignment_id)+'">'+inputs('collection-'+id,row.due?.amount,row.due?.dues)+
+      '<p class="member-meta">বকেয়া ও আজকের যতগুলো পূর্ণ কিস্তি কাটা যায় সব কাটবে, বাকি টাকা সঞ্চয়ে যাবে; আংশিক কিস্তি কাটবে না — কিস্তির কম জমা পুরোটাই সঞ্চয়ে যাবে।</p>'+
       '<label class="allocation-confirm"><input type="checkbox" name="allocation_confirmed" value="1" required> আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি</label><button class="directory-primary">জমা করুন</button></form>' : '';
     const receipt = row.receipt_id ? '<a class="collection-receipt" href="/print/receipt?id='+escapeHtml(row.receipt_id)+'">▤ রসিদ দেখুন</a><small>'+source+'</small>' : '';
     const state = entryDay ? dueLabel(row) : row.receipt_cycle ? loanOrdinal(row.receipt_cycle)+' ঋণ' : 'আদায় নেই';
@@ -4222,7 +4258,7 @@ async function collectionDesk(request,response,url) {
     'last.id::text AS receipt_id,last.entry_source,t.installment_total,t.savings_total,t.fund_total,',
     '(SELECT count(*) FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(p.society_id,p.member_id)) AS loan_cycles,',
     '(SELECT count(*) FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(p.society_id,p.member_id) AND d.application_id<=last.application_id AND last.application_id IS NOT NULL) AS receipt_cycle,',
-    "(SELECT json_build_object('number',q.installment_no,'count',q.installment_count,'amount',greatest(least(q.cumulative-q.paid,q.amount),0)) FROM (SELECT i.installment_no,i.principal_bdt+i.profit_bdt AS amount,count(*) OVER() AS installment_count,sum(i.principal_bdt+i.profit_bdt) OVER(ORDER BY i.installment_no) AS cumulative,(SELECT coalesce(sum(lp.amount_bdt),0) FROM vidyanidhi.loan_receipt_postings lp WHERE (lp.society_id,lp.application_id)=(d.society_id,d.application_id) AND lp.purpose='repayment') AS paid FROM vidyanidhi.disbursed_loans d JOIN vidyanidhi.loan_installments i ON (i.society_id,i.application_id)=(d.society_id,d.application_id) WHERE (d.society_id,d.member_id)=(p.society_id,p.member_id) AND d.settled_at IS NULL) q WHERE q.cumulative>q.paid ORDER BY q.installment_no LIMIT 1) AS due, "+
+    "(SELECT json_build_object('number',q.installment_no,'count',q.installment_count,'amount',greatest(least(q.cumulative-q.paid,q.amount),0),'dues',"+memberAllocationDuesSql('p.society_id','p.member_id')+") FROM (SELECT i.installment_no,i.principal_bdt+i.profit_bdt AS amount,count(*) OVER() AS installment_count,sum(i.principal_bdt+i.profit_bdt) OVER(ORDER BY i.installment_no) AS cumulative,(SELECT coalesce(sum(lp.amount_bdt),0) FROM vidyanidhi.loan_receipt_postings lp WHERE (lp.society_id,lp.application_id)=(d.society_id,d.application_id) AND lp.purpose='repayment') AS paid FROM vidyanidhi.disbursed_loans d JOIN vidyanidhi.loan_installments i ON (i.society_id,i.application_id)=(d.society_id,d.application_id) WHERE (d.society_id,d.member_id)=(p.society_id,p.member_id) AND d.settled_at IS NULL) q WHERE q.cumulative>q.paid ORDER BY q.installment_no LIMIT 1) AS due, "+
     memberArrearsCountSql('p.society_id','p.member_id')+" AS arrears_count, "+
     memberLoanRemainingSql('p.society_id','p.member_id')+" AS loan_remaining, "+
     memberSavingsBalanceSql('p.society_id','p.member_id')+" AS savings_balance",
@@ -4264,7 +4300,7 @@ async function quickCollection(request,response) {
   const amount=normalizedAmount(fields.get('amount'));
   if(!validRecordId(memberId)||!amount||fields.get('purpose')!=='regular'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId??''))return send(response,400,render('<p>সদস্য ও আদায়ের অঙ্ক যাচাই করুন।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
   if(extra!==undefined||!validRecordId(assignmentId))return send(response,409,render('<p>আদায়ের ফর্মটি আবার খুলে সদস্যের বর্তমান অফিসার যাচাই করুন।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
-  if(!allocationConfirmed(fields))return send(response,400,render('<p>কিস্তি/সঞ্চয়ের ভাগ নিশ্চিত করা হয়নি। এক রসিদে একটি পূর্ণ কিস্তি কেটে বাকি টাকা সঞ্চয়ে যাবে, আর কিস্তির কম জমা পুরোটাই সঞ্চয়ে যাবে — সদস্যকে জানিয়ে নিশ্চিতকরণের ঘরে টিক দিন।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
+  if(!allocationConfirmed(fields))return send(response,400,render('<p>কিস্তি/সঞ্চয়ের ভাগ নিশ্চিত করা হয়নি। বকেয়া ও আজকের যতগুলো পূর্ণ কিস্তি কাটা যায় সব কাটবে, বাকি টাকা সঞ্চয়ে যাবে; আংশিক কিস্তি কাটবে না — কিস্তির কম জমা পুরোটাই সঞ্চয়ে যাবে। সদস্যকে জানিয়ে নিশ্চিতকরণের ঘরে টিক দিন।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
   try {
     const receipt=await recordOfficeCollection(session,memberId,assignmentId,requestId,amount,'regular',collectionDevice(request));
     if(!validRecordId(receipt))return send(response,409,render('<p>'+await collectionDenial(session,request,memberId,assignmentId)+'</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
@@ -5232,9 +5268,22 @@ function renderAllocationPreview() {
       return;
     }
     const total = Math.round(Number(text)*100);
-    const due = Math.round(Number(field.dataset.due || output?.dataset.due || '0')*100);
+    const duesText = field.dataset.dues || output?.dataset.dues || '';
+    const dues = duesText ? duesText.split(',').map(value=>Math.round(Number(value)*100)).filter(value=>value>0)
+      : [Math.round(Number(field.dataset.due || output?.dataset.due || '0')*100)].filter(value=>value>0);
     const fund = field.form.querySelector('[name=purpose]')?.value==='fund';
-    const installment = !fund && due>0 && total>=due ? due : 0;
+    // D1: cut every full due installment, oldest first; remainder savings.
+    // A partial installment is never cut (D2): below one installment, or a
+    // remainder below the next one, the money goes to savings.
+    let installment = 0;
+    let cutCount = 0;
+    if (!fund) {
+      for (const due of dues) {
+        if (total-installment < due) break;
+        installment += due;
+        cutCount++;
+      }
+    }
     const savings = fund ? 0 : total-installment;
     for (const part of parts) part.textContent=part.dataset.collectionPart==='fund'?(part.dataset.original||taka(0)):taka(part.dataset.collectionPart==='installment'?installment:savings);
     for (const fill of container.querySelectorAll('[data-vessel]')) {
@@ -5243,8 +5292,8 @@ function renderAllocationPreview() {
     }
     if (output) output.textContent=fund?'সম্ভাব্য ভাগ · আপৎকালীন তহবিল '+taka(total):
       'সম্ভাব্য ভাগ · কিস্তি '+taka(installment)+' · সঞ্চয় '+taka(savings);
-    if (installment && total >= due * 2) {
-      summary.textContent='একটি কিস্তিতে '+taka(installment)+' যাবে। বাকি '+taka(savings)+' সঞ্চয়ে জমা হবে।';
+    if (dues.length && (cutCount >= 2 || savings >= dues[0])) {
+      summary.textContent=(cutCount>1?format.format(cutCount)+'টি কিস্তিতে ':'কিস্তিতে ')+taka(installment)+' যাবে। বাকি '+taka(savings)+' সঞ্চয়ে জমা হবে।';
       warning.hidden = false;
       checkbox.disabled = false;
       checkbox.required = true;
@@ -5255,6 +5304,7 @@ function renderAllocationPreview() {
     const member = quickMember.selectedOptions[0]?.dataset;
     if (!member) return;
     quickAmount.dataset.due=member.due;
+    quickAmount.dataset.dues=member.dues||'';
     const card=document.getElementById('quick-member-card');
     const row=document.createElement('div');
     row.className='directory-person';
@@ -5287,7 +5337,7 @@ function renderAllocationPreview() {
     const label = document.createElement('label');
     // Profile form already renders a named confirmation checkbox server-side;
     // reuse it so there is exactly one tick. Desk rows keep their own always-on
-    // tick plus this >=2x-due warning tick, both submitted as allocation_confirmed.
+    // tick plus this multi-installment/large-savings warning tick, both submitted as allocation_confirmed.
     const existing = field.id === 'amount' ? field.form.querySelector('input[name="allocation_confirmed"]') : null;
     const checkbox = existing || document.createElement('input');
     checkbox.type = 'checkbox';
@@ -6882,4 +6932,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(3100, '127.0.0.1');
 }
 
-export { adminMasterPage, loginPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
+export { adminMasterPage, loginPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, allocationSplit, allocationConfirmationNeededFor, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };

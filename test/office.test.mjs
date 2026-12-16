@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
+import { adminMasterPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, cashbookPage, collectionPage, allocationSplit, allocationConfirmationNeededFor, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -315,11 +315,12 @@ test('brief fixes: emergency column, allocation tick, denial reasons, tab counts
   assert.match(daily, /সঞ্চয় জমা \(৳\)[\s\S]*কিস্তি আদায় \(৳\)[\s\S]*আপৎকালীন তহবিল \(৳\)/);
   assert.match(daily, /৳২,৪০০[\s\S]*৳৭০০[\s\S]*৳৮৭\.৫/);
 
-  const page = collectionPage({id:'1',full_name:'করিম',member_number:'১',assignment_id:'2',installment_due:'500',
+  const page = collectionPage({id:'1',full_name:'করিম',member_number:'১',assignment_id:'2',installment_due:'500',allocation_dues:'500,500',
     arrears_count:2,loan_remaining:'4900',savings_balance:'1400'}, []);
   assert.match(page, /বকেয়া কিস্তি[\s\S]*২ কিস্তি[\s\S]*ঋণ বাকি[\s\S]*৳৪,৯০০[\s\S]*সঞ্চয়[\s\S]*৳১,৪০০/);
   assert.match(page, /name="allocation_confirmed" value="1"/);
-  assert.match(page, /এক রসিদে সর্বোচ্চ একটি পূর্ণ কিস্তি কাটবে[\s\S]*কিস্তির চেয়ে কম জমা দিলে পুরো টাকাই সঞ্চয়ে/);
+  assert.match(page, /data-dues="500,500"/);
+  assert.doesNotMatch(page, /সর্বোচ্চ একটি/);
 
   const desk = collectionDeskPage('2026-12-15', {
     display_name:'অফিসার',has_photo:false,total:'0',unassigned:0,
@@ -634,4 +635,39 @@ test('settlement profit cap, proposal page and maker-checker UI', () => {
   assert.match(source,/approve_term_deposit_settlement\(/);
   assert.match(source,/reject_term_deposit_settlement\(/);
   assert.match(source,/settlement_pending/);
+});
+
+test('D1 arrears allocation: all full due installments, remainder savings, never partial', () => {
+  const paisa = taka => taka * 100;
+  // Two installments overdue, 700 each.
+  assert.deepEqual(allocationSplit(paisa(2100), [paisa(700), paisa(700)]),
+    {installment: paisa(1400), savings: paisa(700), count: 2});
+  assert.deepEqual(allocationSplit(paisa(1000), [paisa(700), paisa(700)]),
+    {installment: paisa(700), savings: paisa(300), count: 1});
+  // D2: below one installment everything is savings.
+  assert.deepEqual(allocationSplit(paisa(300), [paisa(700), paisa(700)]),
+    {installment: 0, savings: paisa(300), count: 0});
+  // Pankaj's example, installment 1000: 700/990 all savings, 1010 cuts
+  // the full installment and leaves 10 to savings. Never a partial cut.
+  assert.deepEqual(allocationSplit(paisa(700), [paisa(1000)]),
+    {installment: 0, savings: paisa(700), count: 0});
+  assert.deepEqual(allocationSplit(paisa(990), [paisa(1000)]),
+    {installment: 0, savings: paisa(990), count: 0});
+  assert.deepEqual(allocationSplit(paisa(1010), [paisa(1000)]),
+    {installment: paisa(1000), savings: paisa(10), count: 1});
+  // Exact arrears total clears both, nothing to savings.
+  assert.deepEqual(allocationSplit(paisa(1400), [paisa(700), paisa(700)]),
+    {installment: paisa(1400), savings: 0, count: 2});
+  // Confirmation tick: multi-cut or a whole installment spilling to savings.
+  assert.equal(allocationConfirmationNeededFor(paisa(2100), [paisa(700), paisa(700)]), true);
+  assert.equal(allocationConfirmationNeededFor(paisa(1400), [paisa(700), paisa(700)]), true);
+  assert.equal(allocationConfirmationNeededFor(paisa(1000), [paisa(700), paisa(700)]), false);
+  assert.equal(allocationConfirmationNeededFor(paisa(1400), [paisa(700)]), true);
+  assert.equal(allocationConfirmationNeededFor(paisa(1010), [paisa(1000)]), false);
+  assert.equal(allocationConfirmationNeededFor(paisa(300), [paisa(700)]), false);
+  // Migration 065 carries the same rule in the database function.
+  const migration = readFileSync(new URL('../db/migrations/065_d1_arrears_allocation.sql', import.meta.url), 'utf8');
+  assert.match(migration, /version=65/);
+  assert.match(migration, /has_due_installment AND schedule_row\.due_on>receipt_day/);
+  assert.match(migration, /receipt_amount-loan_amount < installment_amount/);
 });

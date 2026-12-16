@@ -170,6 +170,42 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(sql("SELECT status FROM vidyanidhi.term_deposit_settlement_proposals WHERE id="+proposal2+";"),'rejected');
     const settlementAudit=sql("SELECT string_agg(event_type,',' ORDER BY id) FROM vidyanidhi.audit_events WHERE event_type LIKE 'settlement_%';");
     assert.equal(settlementAudit,'settlement_proposed,settlement_approved,settlement_proposed,settlement_rejected');
+    // D1 arrears allocation (migration 065): every full due installment is
+    // cut, remainder to savings, a partial installment is never cut.
+    const d1Officer=sql("INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) VALUES ("+societyId+",'d1-officer@example.test','fixture','credit_officer',true,false) RETURNING id;");
+    sql("INSERT INTO vidyanidhi.ledger_accounts(society_id,code,label,account_kind) VALUES ("+societyId+",'loan_principal_receivable','principal','asset') ON CONFLICT (society_id,code) DO NOTHING;");
+    const makeArrearsLoan=(label,installments)=>{
+      const member=sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name) VALUES ("+societyId+",'"+label+"','D1 member') RETURNING id;");
+      sql("INSERT INTO vidyanidhi.member_assignments(society_id,member_id,officer_id) VALUES ("+societyId+","+member+","+d1Officer+");");
+      const principal=installments.reduce((sum,row)=>sum+row[0],0);
+      const profit=installments.reduce((sum,row)=>sum+row[1],0);
+      const application=sql("INSERT INTO vidyanidhi.loan_applications(society_id,member_id,submitted_by,request_id,requested_bdt,purpose,decision,decided_by,decided_at,submitted_at) VALUES ("+societyId+","+member+","+d1Officer+",gen_random_uuid(),"+principal+",'D1 loan','approved',"+managerId+",now(),now()-interval '30 days') RETURNING id;");
+      const journal=sql("INSERT INTO vidyanidhi.journal_entries(society_id,entry_day,memo,created_by) VALUES ("+societyId+",(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-30,'D1 loan opening',"+managerId+") RETURNING id;");
+      sql("INSERT INTO vidyanidhi.disbursed_loans(society_id,application_id,member_id,journal_id,disbursed_on,principal_bdt,profit_bdt,emergency_fund_bdt) VALUES ("+societyId+","+application+","+member+","+journal+",(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-30,"+principal+","+profit+",0);");
+      installments.forEach((row,index)=>{
+        sql("INSERT INTO vidyanidhi.loan_installments(society_id,application_id,installment_no,due_on,principal_bdt,profit_bdt) VALUES ("+societyId+","+application+","+(index+1)+",(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date+"+row[2]+","+row[0]+","+row[1]+");");
+      });
+      return member;
+    };
+    const collectAndSplit=(member,amount)=>{
+      const receipt=sql("SELECT vidyanidhi.record_member_collection("+societyId+","+d1Officer+","+member+",gen_random_uuid(),"+amount+",'regular','desktop',"+d1Officer+");");
+      const loan=sql("SELECT coalesce(sum(amount_bdt),0)::text FROM vidyanidhi.loan_receipt_postings WHERE collection_id="+receipt+";");
+      const savings=sql("SELECT coalesce(sum(l.amount_bdt),0)::text FROM vidyanidhi.journal_lines l JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(l.society_id,l.journal_id) WHERE j.collection_id="+receipt+" AND l.account_code='member_savings_payable' AND l.side='credit';");
+      return [Number(loan),Number(savings)];
+    };
+    // Two installments of 700 overdue, two still in the future.
+    const arrearsSchedule=[[625,75,-14],[625,75,-7],[625,75,7],[625,75,14]];
+    assert.deepEqual(collectAndSplit(makeArrearsLoan('D1-2100',arrearsSchedule),2100),[1400,700],
+      '2100 clears both overdue installments, remainder to savings, future not prepaid');
+    assert.deepEqual(collectAndSplit(makeArrearsLoan('D1-1000',arrearsSchedule),1000),[700,300],
+      '1000 clears one overdue installment, remainder below the next is savings');
+    assert.deepEqual(collectAndSplit(makeArrearsLoan('D1-300',arrearsSchedule),300),[0,300],
+      'D2: below one installment everything is savings');
+    // Pankaj's example: installment 1000; 990 is all savings, then 1010
+    // cuts the full installment and leaves 10 to savings.
+    const thousandMember=makeArrearsLoan('D1-1010',[[900,100,-7],[900,100,0]]);
+    assert.deepEqual(collectAndSplit(thousandMember,990),[0,990]);
+    assert.deepEqual(collectAndSplit(thousandMember,1010),[1000,10]);
     const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers});
     assert.equal(loggedOut.status,303);
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');

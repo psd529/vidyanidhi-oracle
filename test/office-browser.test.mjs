@@ -8,7 +8,7 @@ import { adminMasterPage, collectionDeskPage, collectionPage, loginPage, logoByt
 
 test('collection form keeps its draft across expiry and requires allocation confirmation', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
   const { chromium } = await import('playwright');
-  const member={id:'1',assignment_id:'2',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',installment_due:'500',fund_due:true};
+  const member={id:'1',assignment_id:'2',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',installment_due:'500',allocation_dues:'500,500',fund_due:true};
   const html = collectionPage(member)
     .replace('name="office-session" content=""','name="office-session" content="1:1800000"');
   const success=collectionPage(member,[],undefined,'রসিদ নম্বর ১।',false,'credit_officer','regular',{id:'1',amount:1250});
@@ -54,6 +54,8 @@ test('collection form keeps its draft across expiry and requires allocation conf
     await page.goto(origin);
     const amount = page.locator('#amount');
     await amount.fill('১২৫০');
+    // D1 preview: two due installments of 500 both cut, 250 to savings.
+    assert.match(await page.locator('#allocation-preview').textContent(), /১,০০০[\s\S]*২৫০/);
     const confirm = page.getByRole('checkbox',{name:'আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি'});
     await confirm.waitFor();
     if (output) {
@@ -151,7 +153,7 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
   const desk = session(collectionDeskPage('2026-12-15', {
     display_name:'পরীক্ষা অফিসার', has_photo:false, mobile:0, total:'0', members:1,
     officers:[{id:'7',role:'credit_officer',display_name:'পরীক্ষা অফিসার',members:1}],
-    rows:[{id:'11',assignment_id:'21',officer_id:'7',officer_role:'credit_officer',officer_name:'পরীক্ষা অফিসার',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',joined_on:null,has_photo:false,loan_cycles:1,due:{number:1,count:12,amount:'500'},receipt_id:null,entry_source:null,installment_total:'0',savings_total:'0',eligible:true,receipt_cycle:null}],
+    rows:[{id:'11',assignment_id:'21',officer_id:'7',officer_role:'credit_officer',officer_name:'পরীক্ষা অফিসার',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',joined_on:null,has_photo:false,loan_cycles:1,due:{number:1,count:12,amount:'500',dues:'500,500'},receipt_id:null,entry_source:null,installment_total:'0',savings_total:'0',eligible:true,receipt_cycle:null}],
   }, {role:'credit_officer',canCollect:true,sharedPc:false}, '7', {
     today:'2026-12-15', officer:'', term:'', device:'mobile', notice:'',
   }));
