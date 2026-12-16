@@ -259,7 +259,7 @@ test('verification gaps: login history decoupled, QR expiry, permissions, office
   assert.doesNotMatch(source,/history AS \(INSERT INTO vidyanidhi\.staff_login_history/);
   assert.match(source,/existing && !existing\.temporary[\s\S]*redirect\(response,next\|\|'\/office'\)/);
   assert.match(source,/data-expires=.*transfer\.expires/); assert.match(source,/remaining:Math\.max\(0,transfer\.expires-Date\.now\(\)\)/);
-  assert.ok(source.includes('#qr-sync-status'));
+  assert.match(source, /id="qr-sync-status" role="status"/);
   assert.match(source,/qrAllowed=panel\.settings\.mobile_photo_sync&&device\.allow_photo_sync&&device\.allow_mobile_collection/);
   assert.match(source,/মোবাইল লগইন QR তৈরি করা হয়নি/);
   assert.match(dashboardInsight([0,0],[]),/সর্বোচ্চ ৳০/);
