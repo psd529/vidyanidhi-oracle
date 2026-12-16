@@ -180,11 +180,13 @@ function enhanceCashbookScale() {
   const beam=scale.querySelector('.scale-beam');
   const countedOut=scale.querySelector('[data-counted-out]');
   const diffOut=scale.querySelector('[data-scale-diff]');
+  const closeBtn=document.getElementById('close-day-submit');
   const money=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const digits=text=>text.replace(/[০-৯]/g,d=>String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
   const update=()=>{
     const raw=digits(input.value.trim()).replaceAll(',','');
     if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(raw)){
+      if(closeBtn){closeBtn.disabled=true;closeBtn.setAttribute('aria-disabled','true');}
       if(countedOut)countedOut.textContent='—';
       if(diffOut)diffOut.textContent='হাতে গোনা নগদ লিখলেই পার্থক্য দেখাবে';
       if(beam)beam.style.transform='rotate(0deg)';
@@ -192,6 +194,7 @@ function enhanceCashbookScale() {
     }
     const counted=Math.round(Number(raw)*100);
     const diff=counted-closing;
+    if(closeBtn){closeBtn.disabled=diff!==0;closeBtn.setAttribute('aria-disabled',String(diff!==0));}
     if(countedOut)countedOut.textContent='৳'+money.format(counted/100);
     if(diffOut)diffOut.textContent=diff===0?'মিলেছে · পার্থক্য ৳০'
       :'পার্থক্য ৳'+money.format(Math.abs(diff)/100)+' · গোনা নগদ '+(diff<0?'কম':'বেশি');
@@ -291,7 +294,7 @@ const workspaceAssets = new Map([
   [workspaceStylePath, { body:workspaceStyle, type:'text/css; charset=utf-8' }],
   [fontPath, { body:readFileSync(new URL('./assets/fonts/noto-sans-bengali-v33.woff2', import.meta.url)), type:'font/woff2' }],
 ]);
-const brandStyle = '<style>@font-face{font-family:"Noto Sans Bengali";font-style:normal;font-weight:100 900;font-display:swap;src:url('+fontPath+') format("woff2");unicode-range:U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1,U+11DF0-11DF1}:root{  --brand-950:#03130e;--brand-900:#06231b;--brand-800:#083a2c;--brand-700:#0a5c46;--brand-500:#12a37c;--brand-300:#6fd3b2;--brand-100:#e2f4ec;  --gold-300:#ecd28f;--gold-500:#c9a24a;--gold-700:#96712a;--ink:#10201b;--muted:#47645b;--line:#d7e5dd;--paper:#fff;--canvas:#edf3ef;  --danger:#a82134;--warning:#805402;--success:#0f7a52;--input-border:#7fa393;  --radius-sm:.7rem;--radius:1.1rem;--radius-lg:1.6rem;  --shadow-1:0 1px 2px #06231b0d,0 10px 30px #06231b0f;  --shadow-2:0 6px 18px #06231b1a,0 24px 55px #06231b1f;  --shadow-gold:0 10px 30px #c9a24a33;  --gradient-brand:linear-gradient(120deg,var(--brand-800),var(--brand-700) 52%,#0d8a68);  --gradient-aurora:linear-gradient(100deg,var(--brand-500),#2bb3a3 42%,var(--gold-500));  --ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);  --t-fast:120ms;--t-base:260ms;--t-slow:460ms;  --brand-ink:var(--brand-900);--brand-action:var(--brand-700);--brand-accent:var(--gold-500);--brand-focus:var(--brand-500);--brand-font:"Noto Sans Bengali","Nirmala UI",system-ui,sans-serif}</style>';
+const brandStyle = '<style>@font-face{font-family:"Noto Sans Bengali";font-style:normal;font-weight:100 900;font-display:swap;src:url('+fontPath+') format("woff2");unicode-range:U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1,U+11DF0-11DF1}:root{  --brand-950:#03130e;--brand-900:#06231b;--brand-800:#083a2c;--brand-700:#0a5c46;--brand-500:#12a37c;--brand-300:#6fd3b2;--brand-100:#e2f4ec;  --gold-300:#e8cf8f;--gold-500:#c9a24a;--gold-700:#9a7424;--glass:rgba(255,255,255,.72);--ink:#10201b;--muted:#47645b;--line:#d7e5dd;--paper:#fff;--canvas:#edf3ef;  --danger:#a82134;--warning:#805402;--success:#0f7a52;--input-border:#7fa393;  --radius-sm:.7rem;--radius:1.1rem;--radius-lg:1.6rem;  --shadow-1:0 1px 2px #06231b0d,0 10px 30px #06231b0f;  --shadow-2:0 6px 18px #06231b1a,0 24px 55px #06231b1f;  --shadow-gold:0 10px 30px #c9a24a33;  --gradient-brand:linear-gradient(120deg,var(--brand-800),var(--brand-700) 52%,#0d8a68);  --gradient-aurora:linear-gradient(100deg,var(--brand-500),#2bb3a3 42%,var(--gold-500));  --ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);--ease-emph:cubic-bezier(.2,0,0,1);--ease-in:cubic-bezier(.4,0,1,1);  --t-fast:120ms;--t-base:260ms;--t-slow:460ms;--t-xslow:520ms;--t-hero:800ms;  --shadow-3:0 10px 30px #0b2e261f,0 30px 60px #0b2e2614;--glow-gold:0 0 0 1px #c9a24a66,0 8px 24px #c9a24a33;  --brand-ink:var(--brand-900);--brand-action:var(--brand-700);--brand-accent:var(--gold-500);--brand-focus:var(--brand-500);--brand-font:"Noto Sans Bengali","Nirmala UI",system-ui,sans-serif}</style>';
 const favicon = '<link rel="icon" type="image/png" href="' + logoPath + '">' + brandStyle;
 const fontPreload = '<link rel="preload" href="' + fontPath + '" as="font" type="font/woff2" crossorigin>';
 const printWatermark = '<img class="print-watermark" src="' + logoPath + '" alt="" aria-hidden="true">';
@@ -358,7 +361,7 @@ background: transparent;
     .auth-river { width: 4.6rem; height: .32rem; margin-top: 1.1rem; border-radius: 999px;
       background: var(--gradient-aurora); box-shadow: 0 6px 18px #12a37c66; }
     h1 { margin: 0; max-width: 14ch; font-size: clamp(2.2rem, 4.6vw, 4.2rem); line-height: 1.22; font-weight:950; }
-    section { position:relative; isolation:isolate; padding: clamp(1.75rem, 4vw, 3rem); color:#12352a; background:#f7f5ee; border:1px solid #ffffff38; border-radius:1.9rem; box-shadow:0 2.2rem 5rem #00000066; } section p{color:#5b6b62} section label{color:#12352a} section input{color:#12352a;background:#fff;border-color:#cfd8cf} .remember-row{display:flex;align-items:center;gap:.6rem;font-weight:650} .remember-row input{width:1.25rem;min-height:1.25rem;accent-color:#0a6b4f} .lock-note{text-align:center;font-size:.9rem} .auth-stats{display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1.4rem} .auth-stats span{border:1px solid #ffffff33;border-radius:1rem;padding:.7rem .9rem;color:#dff2e6} .auth-stats b{display:block;color:#fff;font-size:1.25rem}
+    section { position:relative; isolation:isolate; padding: clamp(1.75rem, 4vw, 3rem); color:#12352a; background:var(--glass); backdrop-filter:blur(14px) saturate(1.2); border:1px solid #ffffff38; border-radius:1.9rem; box-shadow:0 2.2rem 5rem #00000066; } section p{color:#5b6b62} section label{color:#12352a} section input{color:#12352a;background:#fff;border-color:#cfd8cf} .remember-row{display:flex;align-items:center;gap:.6rem;font-weight:650} .remember-row input{width:1.25rem;min-height:1.25rem;accent-color:#0a6b4f} .lock-note{text-align:center;font-size:.9rem} .auth-stats{display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1.4rem} .auth-stats span{border:1px solid #ffffff33;border-radius:1rem;padding:.7rem .9rem;color:#dff2e6} .auth-stats b{display:block;color:#fff;font-size:1.25rem}
     h2 { margin: 0; font-size: clamp(1.45rem, 2.2vw, 1.85rem); line-height: 1.35; }
     p { margin: .5rem 0 1.2rem; color: #cdeadd; }
     label { display: block; margin: 1.1rem 0 .4rem; font-weight: 750; color: #d8f0e4; }
@@ -386,7 +389,7 @@ background: transparent;
       background:conic-gradient(from var(--auth-angle,0deg),transparent 0 62%,#f0d48a 78%,#fff6d8 84%,transparent 96%);
       -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; }
     @property --auth-angle { syntax:'<angle>'; initial-value:0deg; inherits:false; }
-    @media (prefers-reduced-motion: no-preference) { section::before { animation:auth-border-travel 5.5s linear infinite; }
+    @media (prefers-reduced-motion: no-preference) { section:focus-within::before { animation:auth-border-travel 2.4s linear infinite; } section:has(p[role="alert"]) { animation:auth-shake 300ms ease-in-out; } @keyframes auth-shake { 20%,60%{transform:translateX(-5px)} 40%,80%{transform:translateX(5px)} }
       @keyframes auth-border-travel { to { --auth-angle:360deg; } } }
     p[role="alert"] { color: #922536; }
     a { color: #115c47; }
@@ -771,6 +774,7 @@ function protectOfficeForms() {
       const latin = text => text.replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
       const target = Number((match[2] + latin(match[3]).replaceAll(',', '') + (match[4] ? '.' + latin(match[4]) : '')));
       if (!target || Math.abs(target) < 10) continue;
+      el.setAttribute('role','img'); el.setAttribute('aria-label', original);
       const bn = /[\u09E6-\u09EF]/.test(original);
       const fractionDigits = match[4] ? match[4].length : 0;
       const fmt = new Intl.NumberFormat(bn ? 'bn-BD' : 'en-US', {minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits});
@@ -834,7 +838,7 @@ function protectOfficeForms() {
   // Dynamic island success (mobile + desktop): mirrors collection success, dismissible.
   const success=document.querySelector('.collection-success');
   if (success) {
-    const island=document.createElement('div'); island.className='dynamic-island';
+    const island=document.createElement('div'); island.className='dynamic-island'; island.setAttribute('role','status');
     island.innerHTML='<span aria-hidden="true">✓</span><span></span><button type="button" aria-label="বন্ধ করুন">×</button>';
     island.children[1].textContent=success.querySelector('strong')?.textContent||'আদায় সংরক্ষিত';
     island.querySelector('button').addEventListener('click',()=>island.remove());
@@ -1017,15 +1021,15 @@ function enhanceSignatureMotion() {
     setTimeout(() => { el.style.transition = ''; }, 480);
   };
 
-  // Motion 3 — magnetic login button: drifts up to 8px toward the cursor,
+  // Motion 3 — magnetic login button: drifts up to 6px toward the cursor,
   // its label a little further. Mouse only; touch and keyboard unaffected.
   if (!reduced && fine) {
     for (const btn of document.querySelectorAll('[data-motion="magnetic"]')) {
       const label = btn.querySelector('span');
       btn.addEventListener('pointermove', event => {
         const r = btn.getBoundingClientRect();
-        const dx = Math.max(-8, Math.min(8, (event.clientX - (r.left + r.width / 2)) / r.width * 16));
-        const dy = Math.max(-8, Math.min(8, (event.clientY - (r.top + r.height / 2)) / r.height * 16));
+        const dx = Math.max(-6, Math.min(6, (event.clientX - (r.left + r.width / 2)) / r.width * 16));
+        const dy = Math.max(-6, Math.min(6, (event.clientY - (r.top + r.height / 2)) / r.height * 16));
         btn.style.transition = 'transform 120ms ease-out';
         btn.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
         if (label) label.style.transform = 'translate(' + dx * 0.6 + 'px,' + dy * 0.6 + 'px)';
@@ -1035,7 +1039,8 @@ function enhanceSignatureMotion() {
   }
 
   // Motion 7 — 3D tilt (max 4 degrees) with the motion 6 cursor light.
-  if (!reduced && fine) {
+  // Guide M2: desktop only, wider than 1024px.
+  if (!reduced && fine && matchMedia('(min-width: 1025px)').matches) {
     for (const card of document.querySelectorAll('[data-motion~="tilt"]')) {
       card.addEventListener('pointermove', event => {
         const r = card.getBoundingClientRect();
@@ -1085,6 +1090,28 @@ function enhanceSignatureMotion() {
         ], {duration:460, easing:'cubic-bezier(.2,.9,.25,1)'});
       }
     } catch {}
+  }
+
+  // flyTo helper (guide M0/M6): clone flies to a target selector, then
+  // removes itself. Presentation only; never blocks navigation or submit.
+  window.__vnFlyTo = (source, targetSelector) => {
+    if (reduced || !source) return false;
+    const target = document.querySelector(targetSelector);
+    if (!target) return false;
+    const a = source.getBoundingClientRect(), b = target.getBoundingClientRect();
+    const clone = source.cloneNode(true);
+    clone.setAttribute('aria-hidden','true');
+    clone.style.cssText = 'position:fixed;z-index:60;pointer-events:none;margin:0;left:'+a.left+'px;top:'+a.top+'px;width:'+a.width+'px;height:'+a.height+'px;transition:transform 600ms cubic-bezier(.2,0,0,1),opacity 600ms';
+    document.body.append(clone);
+    requestAnimationFrame(() => {
+      clone.style.transform = 'translate('+(b.left-a.left)+'px,'+(b.top-a.top)+'px) scale('+(b.width/Math.max(1,a.width))+')';
+      clone.style.opacity = '0.25';
+    });
+    setTimeout(() => clone.remove(), 650);
+    return true;
+  };
+  for (const el of document.querySelectorAll('[data-motion="fly-to"]')) {
+    el.addEventListener('click', () => window.__vnFlyTo(el, el.dataset.flyTarget));
   }
 
   // Motion 13 — drag to confirm. Built only with JS; the real submit
@@ -1378,7 +1405,7 @@ function adminMasterPage(date, data, accountId) {
     ['৳','green','হাতে নগদ',taka(data.cash),'ব্যাংক: '+taka(data.bank),cashbook],
   ];
   const kpis='<dl class="admin-kpis">'+cards.map(([glyph,style,label,value,note,href])=>'<div class="admin-card" data-motion="tilt">'+icon(glyph,style)+
-    '<dt><a href="'+href+'">'+label+'</a></dt><dd>'+value+'</dd><small>'+note+'</small></div>').join('')+'</dl>';
+    '<dt><a href="'+href+'">'+label+'</a></dt><dd>'+value+'</dd><small>'+(value==='খাতায় তথ্য নেই'?'<a href="/reports/opening-balances">প্রারম্ভিক জের যোগ করুন</a>':note)+'</small></div>').join('')+'</dl>';
   const performance=data.officers.map(row=>{
     const name=staffLabel(row,row.role==='credit_officer'?'CO':'ম্যানেজার');
     const label=row.display_name?(row.role==='credit_officer'?'CO ':'ম্যানেজার ')+name:name;
@@ -3071,19 +3098,15 @@ const requiredMemberProfileGroups = [
   ['যোগাযোগ ও নমিনির তথ্য',['mobile','nominee_name','nominee_relationship','nominee_mobile']],
 ];
 
-// Profile-page twin of the directory rule: no NID number and no NID
-// document means the profile is incomplete, whoever is looking.
+// Owner rule: NID is optional — missing NID alone never makes a profile
+// incomplete. Only the required groups below count, in SQL and profile alike.
 function memberMissingGroups(member) {
-  const groups = requiredMemberProfileGroups
+  return requiredMemberProfileGroups
     .filter(([,fields])=>fields.some(field=>!member[field])).map(([label])=>label);
-  if (!member.nid_suffix && !member.has_nid_document) groups.push('NID তথ্য');
-  return groups;
 }
 
 const memberIncompleteSql = '('+requiredMemberProfileGroups.flatMap(([,fields])=>fields)
-  .map(field=>"coalesce(m."+field+"::text,'')=''").concat(
-    "(btrim(coalesce(m.national_id,''))='' AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)))"
-  ).join(' OR ')+')';
+  .map(field=>"coalesce(m."+field+"::text,'')=''").join(' OR ')+')';
 
 function memberStatusBadge(status) {
   const label = memberStatuses[status];
@@ -3769,9 +3792,10 @@ async function createMember(request, response, session, access) {
 }
 
 const directoryPageSize = 10;
+const memberDirectoryPageSize = 25; // Guide M3: 25 members per page
 
 function staffLabel(staff, roleLabel=officeRoles[staff.role] || 'কর্মকর্তা') {
-  return staff.display_name || roleLabel+' #'+staff.id;
+  return staff.display_name || 'নাম দেওয়া হয়নি ('+roleLabel+' #'+staff.id+')';
 }
 
 function renderMemberDirectory(rows, access, options) {
@@ -3780,7 +3804,7 @@ function renderMemberDirectory(rows, access, options) {
   const number = new Intl.NumberFormat('bn-BD');
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const total = Number(rows[0]?.total_count || 0);
-  const last = Math.max(1, Math.ceil(total/directoryPageSize));
+  const last = Math.max(1, Math.ceil(total/memberDirectoryPageSize));
   const href = (change = {}) => {
     const params = new URLSearchParams(Object.entries({...filters,...change}).filter(([,value]) => value));
     return '/members'+(params.size ? '?'+escapeHtml(params) : '');
@@ -3837,7 +3861,7 @@ function renderMemberDirectory(rows, access, options) {
   }).join('');
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(value => value>=1 && value<=last).sort((a,b)=>a-b);
   const pageLink = (value,label) => '<a href="'+href({page:value})+'"'+(value===page?' aria-current="page"':'')+'>'+label+'</a>';
-  const pagination = '<div class="directory-pagination"><span>'+(total?number.format((page-1)*directoryPageSize+1)+' থেকে '+number.format((page-1)*directoryPageSize+rows.length)+' দেখানো হচ্ছে (মোট '+number.format(total)+' জন)':'কোনো সদস্য পাওয়া যায়নি।')+
+  const pagination = '<div class="directory-pagination"><span>'+(total?number.format((page-1)*memberDirectoryPageSize+1)+' থেকে '+number.format((page-1)*memberDirectoryPageSize+rows.length)+' দেখানো হচ্ছে (মোট '+number.format(total)+' জন)':'কোনো সদস্য পাওয়া যায়নি।')+
     '</span><nav aria-label="সদস্য তালিকার পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+
     pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'›'):'')+'</nav></div>';
   const misc = (canRegister?'<a href="/members?register=1">হাতে নিবন্ধন</a> · <a href="/members/nid">NID ফাইল আপলোড</a>':'')+
@@ -3926,7 +3950,7 @@ async function members(request, response, url) {
     (loanState ? 'AND state.loan_state='+sqlText(loanState)+' ' : '')+
     'AND (strpos(lower(normalize(m.full_name)), lower(normalize(' + termSql + '))) > 0 ' +
     "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0"+mobileSearch+") " +
-    'ORDER BY m.full_name,m.id LIMIT '+directoryPageSize+' OFFSET ' + ((page - 1)*directoryPageSize) + ') AS m;'
+    'ORDER BY m.full_name,m.id LIMIT '+memberDirectoryPageSize+' OFFSET ' + ((page - 1)*memberDirectoryPageSize) + ') AS m;'
   ));
   if (!rows.length && page>1) {
     const params=new URLSearchParams(Object.entries(filters).filter(([,value])=>value));
@@ -4135,7 +4159,7 @@ function normalizedAmount(value, allowZero = false) {
 
 function collectionSuccess(receipt, amount, message, next) {
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
-  return '<section class="collection-success" data-motion="receipt-print" aria-label="সফল আদায়"><p role="status"><strong><span class="collection-success-icon" aria-hidden="true">✓</span> ৳'+
+  return '<section class="collection-success" data-motion="receipt-print" aria-label="সফল আদায়"><span class="success-particles" aria-hidden="true">'+'<i></i>'.repeat(12)+'</span><p role="status"><strong><span class="collection-success-icon" aria-hidden="true">✓</span> ৳'+
     money.format(Number(amount))+' আদায় সংরক্ষিত</strong> · '+escapeHtml(message)+'</p><div>'+
     '<a href="/print/receipt?id='+escapeHtml(receipt)+'">রসিদ দেখুন ও প্রিন্ট করুন</a>'+
     '<a href="'+next+'">পরের সদস্য বাছুন</a></div></section>';
@@ -4283,6 +4307,9 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
     (member.fund_due?'<label for="collection-purpose">আদায়ের খাত</label><select id="collection-purpose" name="purpose">'+
       '<option value="regular">কিস্তি / সঞ্চয়</option><option value="fund"'+(purpose==='fund'?' selected':'')+'>আপৎকালীন তহবিল</option></select>':'')+
     '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="20" value="'+escapeHtml(draftAmount)+'" required'+amountFeedback.attributes+'>'+amountFeedback.text+
+    '<div class="amount-presets" role="group" aria-label="দ্রুত পরিমাণ">' +
+    (Number(member.installment_due)>0?'<button type="button" data-preset-amount="'+escapeHtml(member.installment_due)+'">কিস্তি ৳'+bnMoney.format(Number(member.installment_due))+'</button><button type="button" data-preset-amount="'+escapeHtml(Number(member.installment_due)*2)+'">২ কিস্তি</button>':'') +
+    '<button type="button" data-preset-amount="500">৳৫০০</button><button type="button" data-preset-amount="1000">৳১,০০০</button></div>'+
     '<span class="aday-vessels" data-motion="money-flow" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:0%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:0%"></i></span></span>'+
     '<output class="collection-allocation" id="allocation-preview" aria-live="polite" data-due="'+escapeHtml(member.installment_due??'0')+'"></output>'+
     '<p class="member-meta">টাকার ভাগ: এক রসিদে সর্বোচ্চ একটি পূর্ণ কিস্তি কাটবে — একাধিক কিস্তি বকেয়া থাকলেও বাকি টাকা সঞ্চয়ে যাবে। ' +
@@ -5049,7 +5076,7 @@ function renderCashClosing(date, report, role, countedInput = '') {
         (!report.accounts.length ? '<p role="alert">এই তারিখ পর্যন্ত খাতায় কোনো হিসাব পোস্ট হয়নি। দিন বন্ধ করার আগে প্রারম্ভিক হিসাব যাচাই করুন।</p>' : '') +
         '<form method="post" action="/reports/cashbook?day=' + escapeHtml(date) + '">' +
         '<label for="counted-cash">হাতে গোনা নগদ (৳)</label><input id="counted-cash" name="counted" inputmode="decimal" autocomplete="off" maxlength="15" required value="' + escapeHtml(countedInput) + '">' +
-        '<button type="submit">দিনের হিসাব বন্ধ করুন</button></form>'
+        '<button type="submit" id="close-day-submit">দিনের হিসাব বন্ধ করুন</button></form>'
       : '<p>দিনের সমাপনী এখনো হয়নি।</p>');
 }
 
@@ -5708,6 +5735,15 @@ function renderAllocationPreview() {
   const quickMember = document.getElementById('quick-member');
   const quickAmount = document.getElementById('quick-collection-amount');
   const confirmations = new Map();
+  for (const preset of document.querySelectorAll('[data-preset-amount]')) {
+    preset.addEventListener('click', () => {
+      const field = preset.form?.querySelector('#amount,[data-collection-total]');
+      if (!field) return;
+      field.value = preset.dataset.presetAmount;
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+      field.focus();
+    });
+  }
 
   const digits = text => text.replace(/[০-৯]/g,digit=>String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
   const groupedAmount = /^[1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3}(?:\.[0-9]{1,2})?$/;
@@ -6226,9 +6262,9 @@ function cashbookPage(date, report, role, notice = '', countedInput = '') {
       .map(([label, amount]) => '<div><dt>' + label + '</dt><dd>' + money(amount) + '</dd></div>').join('') + '</dl>';
   const accounts = report.accounts.map(row => '<tr><th scope="row">' + escapeHtml(row.label) + '</th>' +
     '<td class="amount">' + money(row.debit_balance) + '</td><td class="amount">' + money(row.credit_balance) + '</td></tr>').join('');
-  const recent = report.recent.map(row => '<tr><td><a href="/print/voucher?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.id) + '</a></td><th scope="row">' +
-    escapeHtml(row.memo) + '</th><td class="amount">' + money(row.received) +
-    '</td><td class="amount">' + money(row.paid) + '</td></tr>').join('');
+  const recent = report.recent.map((row,index) => '<tr class="cashbook-row" style="--row-i:'+Math.min(index,9)+'"><td><a href="/print/voucher?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.id) + '</a></td><th scope="row">' +
+    escapeHtml(row.memo) + '</th><td class="amount amount-in">' + (Number(row.received)?'+'+money(row.received):'—') +
+    '</td><td class="amount amount-out">' + (Number(row.paid)?'−'+money(row.paid):'—') + '</td></tr>').join('');
   return renderWorkspace('ক্যাশবুক ও ট্রায়াল ব্যালেন্স', 'cashbook', role,
     (notice ? '<p role="alert">' + escapeHtml(notice) + '</p>' : '') +
     '<nav class="cashbook-tabs" aria-label="সময় বাছুন"><a href="/reports/cashbook">আজ</a><a href="/reports/cashbook?day='+date+'" aria-current="true">নির্বাচিত দিন</a><span>তারিখ বাছুন</span></nav><p class="closing-warning">⚠ দিন শেষ করার আগে গণনা মিলিয়ে নিন — হাতে গোনা নগদ ক্যাশবুকের সঙ্গে মেলান।</p><form action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
@@ -7041,7 +7077,7 @@ async function loanArrearsReport(request,response,url) {
     "'rows',(SELECT coalesce(json_agg(json_build_object('id',application_id::text,'name',full_name,'number',member_number,",
     "'overdue',round(overdue,2)::text,'today',round(due_to_date-overdue,2)::text,'oldest',oldest::text)",
     "ORDER BY oldest NULLS LAST,application_id),'[]'::json) FROM shown)) FROM balances;",
-  ].join(' ')));
+  ].join(' '),reportQueryOptions));
   const lastPage = Math.max(1,Math.ceil(report.visible_count/100));
   if (page > lastPage) return redirect(response,'/reports/loan-arrears?page='+lastPage +
     (url.searchParams.get('view') === 'print' ? '&view=print' : ''));
@@ -7490,10 +7526,21 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
   }
 });
 
+function assertUtf8Encoding(encoding) {
+  if (String(encoding).trim().toUpperCase() !== 'UTF8')
+    throw new Error('ডাটাবেজের encoding UTF8 নয় (' + encoding + ') — বাংলা খোঁজ ভুল হবে, তাই অ্যাপ বন্ধ থাকল। UTF8 ডাটাবেজ ব্যবহার করুন।');
+  return true;
+}
+async function verifyDatabaseEncoding() {
+  assertUtf8Encoding(await query('SHOW server_encoding;'));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   databaseName(); // Fail at startup, never silently serve a default database.
   publicOrigin(); // Fail at startup, not silently in QR codes.
-  server.listen(3100, '127.0.0.1');
+  verifyDatabaseEncoding()
+    .then(() => server.listen(3100, '127.0.0.1'))
+    .catch(error => { console.error(error.message); process.exit(1); });
 }
 
-export { phonePhotoPage, photoTransferDesktopPage, readProfilePhoto, officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberMissingGroups, photoTransferProgress, extendPhotoTransfer, securityHeaders, adminMasterPage, loginPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
+export { assertUtf8Encoding, phonePhotoPage, photoTransferDesktopPage, readProfilePhoto, officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberMissingGroups, photoTransferProgress, extendPhotoTransfer, securityHeaders, adminMasterPage, loginPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };

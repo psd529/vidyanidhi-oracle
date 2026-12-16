@@ -70,3 +70,7 @@ VIDYANIDHI_BROWSER_TEST=1 npm test
 ```sh
 VIDYANIDHI_TEST_DB=vidyanidhi_test_review node --test test/database.test.mjs
 ```
+
+## সার্টিফিকেট মেয়াদ যাচাই (B7)
+
+`VIDYANIDHI_PUBLIC_ORIGIN=https://host scripts/check-certificate.sh 14` — মেয়াদ ১৪ দিনের কম থাকলে সতর্ক করে থামবে। Live সার্ভারে renewal automation (certbot/systemd timer) আছে কিনা আলাদা করে যাচাই করুন; এই script শুধু মেয়াদ দেখায়, renew করে না।

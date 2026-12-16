@@ -72,7 +72,7 @@ button[aria-disabled=true],input[aria-disabled=true] { opacity:.65; cursor:wait;
 }
 .session { display: flex; align-items: center; gap: .9rem; font-size: .9rem; }
 .session form { margin: 0; }
-.session button { margin: 0; min-height: 2.25rem; background: transparent; border: 1px solid #a3b0c9; }
+.session button { margin: 0; min-height: 2.75rem; background: transparent; border: 1px solid #a3b0c9; }
 .workspace { display: grid; grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr); gap: clamp(1rem, 2vw, 2rem); width: min(100%, 100rem); margin: auto; padding: clamp(1rem, 2.5vw, 2rem); align-items: start; }
 .nav { display: grid; gap: .35rem; padding: .65rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--paper); }
 .nav a { display: block; padding: .65rem .75rem; border-radius: .45rem; color: var(--ink); text-decoration: none; }
@@ -2259,3 +2259,38 @@ body.screenshot-shell{background:#f4f6f1!important;color:#14201a}
 .topbar-officer small{color:#5b6b62}
 .screenshot-topbar .desk-identity,.screenshot-topbar .session{color:#14201a}
 .screenshot-topbar .desk-identity small{color:#5b6b62}
+
+.amount-presets{display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0}
+.amount-presets button{min-height:44px;padding:.45rem .9rem;border-radius:999px;border:1.5px solid var(--gold-500);background:#fff8e6;color:#5c4510;font:inherit;font-weight:800;cursor:pointer}
+.amount-presets button:focus-visible{outline:3px solid var(--gold-500);outline-offset:2px}
+.collection-success{position:relative;overflow:hidden}
+.success-particles{position:absolute;inset:0;pointer-events:none}
+.success-particles i{position:absolute;left:50%;top:40%;width:7px;height:7px;border-radius:50%;background:var(--gold-500);opacity:0}
+@media screen and (prefers-reduced-motion:no-preference){
+  .success-particles i{animation:gold-particle 600ms ease-out both}
+  .success-particles i:nth-child(3n){background:var(--brand-500)}
+  .success-particles i:nth-child(1){--dx:-90px;--dy:-40px}.success-particles i:nth-child(2){--dx:-60px;--dy:-70px}
+  .success-particles i:nth-child(3){--dx:-30px;--dy:-85px}.success-particles i:nth-child(4){--dx:0px;--dy:-95px}
+  .success-particles i:nth-child(5){--dx:35px;--dy:-85px}.success-particles i:nth-child(6){--dx:65px;--dy:-65px}
+  .success-particles i:nth-child(7){--dx:95px;--dy:-35px}.success-particles i:nth-child(8){--dx:80px;--dy:25px}
+  .success-particles i:nth-child(9){--dx:45px;--dy:55px}.success-particles i:nth-child(10){--dx:0px;--dy:70px}
+  .success-particles i:nth-child(11){--dx:-50px;--dy:55px}.success-particles i:nth-child(12){--dx:-85px;--dy:20px}
+  @keyframes gold-particle{0%{opacity:0;transform:translate(0,0) scale(.5)}25%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(1)}}
+  .collection-success{animation:receipt-print 700ms cubic-bezier(.2,0,0,1) both}
+  @keyframes receipt-print{from{transform:translateY(-12%);clip-path:inset(0 0 100% 0)}to{transform:none;clip-path:inset(0 0 0 0)}}
+}
+@media(prefers-reduced-motion:reduce){.success-particles{display:none}}
+@media print{.success-particles{display:none}.collection-success{animation:none}}
+
+.amount-in{color:#0f7a52;font-weight:800}.amount-out{color:#a82134;font-weight:800}
+@media screen and (prefers-reduced-motion:no-preference){
+  .cashbook-row{animation:cashbook-row-in 320ms cubic-bezier(.2,0,0,1) both;animation-delay:calc(var(--row-i,0)*30ms)}
+  @keyframes cashbook-row-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+}
+@media print{.balance-scale{display:none!important}.cashbook-row{animation:none!important}}
+
+/* Guide M9 toast: inline success becomes a small floating note on screen */
+@media screen{
+  p[role=status].toast-note{position:fixed;z-index:30;top:1rem;right:1rem;max-width:min(24rem,90vw);padding:.8rem 1rem;border-radius:1rem;background:#07392c;color:#eafff3;box-shadow:var(--shadow-3)}
+}
+@media print{p[role=status].toast-note{position:static;box-shadow:none}}
