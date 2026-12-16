@@ -10,7 +10,9 @@ import { maximumPasswordBytes, minimumPasswordLength, validNewPassword } from '.
 const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const sessionState = new Map(); // Only in-process form state, never the source of authorization.
-const photoTransfers = new Map();
+// QR photo transfers are rows in vidyanidhi.photo_transfers (migration
+// 066), never process memory: an app restart must not lose an uploaded
+// photo between the phone upload and the desktop confirm.
 function databaseName() {
   const name = process.env.VIDYANIDHI_DB_NAME;
   if (!name) throw new Error('VIDYANIDHI_DB_NAME সেট করুন (কোন ডাটাবেজে চলবে তা স্পষ্ট থাকতে হবে)।');
@@ -196,7 +198,7 @@ function enhanceCashbookScale() {
       if(closeBtn){closeBtn.disabled=true;closeBtn.setAttribute('aria-disabled','true');}
       if(countedOut)countedOut.textContent='—';
       if(diffOut)diffOut.textContent='হাতে গোনা নগদ লিখলেই পার্থক্য দেখাবে';
-      if(beam)beam.style.transform='rotate(0deg)';
+      if(beam)beam.style.setProperty('--tilt','0deg');
       return;
     }
     const counted=Math.round(Number(raw)*100);
@@ -207,7 +209,7 @@ function enhanceCashbookScale() {
       :'পার্থক্য ৳'+money.format(Math.abs(diff)/100)+' · গোনা নগদ '+(diff<0?'কম':'বেশি');
     if(beam){
       const tilt=diff===0?0:Math.sign(diff)*Math.min(4,Math.max(.8,Math.abs(diff)/Math.max(1,Math.abs(closing))*8));
-      beam.style.transform='rotate('+tilt.toFixed(2)+'deg)';
+      beam.style.setProperty('--tilt',tilt.toFixed(2)+'deg');
     }
   };
   input.addEventListener('input',update);
@@ -247,15 +249,23 @@ function releaseCheckSlot() {
   checksInProgress = Math.max(0, checksInProgress - 1);
 }
 
-const reportQueryOptions = {timeout:10000};
+// B1: every query carries a server-side statement_timeout via PGOPTIONS
+// (4s normally, 9s for report reads) so a runaway query dies in Postgres,
+// not only when the psql child is killed.
+const reportQueryOptions = {timeout:10000, statementTimeoutMs:9000};
 
 function query(sql, options = {}) {
+  const {statementTimeoutMs = 4000, env: extraEnv, ...execOptions} = options;
+  const pgOptions = [process.env.PGOPTIONS, '-c statement_timeout=' + statementTimeoutMs]
+    .filter(Boolean).join(' ');
   return new Promise((resolve, reject) => {
-    const child = execFile('/usr/bin/psql', [
+    const child = execFile(process.env.VIDYANIDHI_PSQL_BIN || '/usr/bin/psql', [
       '-X', '-w', '-A', '-t', '-q', '-h', process.env.VIDYANIDHI_DB_HOST || '/var/run/postgresql',
+      ...(process.env.VIDYANIDHI_DB_PORT ? ['-p', process.env.VIDYANIDHI_DB_PORT] : []),
       '-U', process.env.VIDYANIDHI_DB_USER || 'vidyanidhi',
       '-d', databaseName(), '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
-    ], { timeout:5000, maxBuffer:10*1024*1024, ...options }, (error, stdout, stderr) => {
+    ], { timeout:5000, maxBuffer:10*1024*1024, ...execOptions,
+      env:{...process.env, ...extraEnv, PGOPTIONS:pgOptions} }, (error, stdout, stderr) => {
       if (error) {
         error.databaseCode = /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1];
         reject(error);
@@ -301,7 +311,7 @@ const workspaceAssets = new Map([
   [workspaceStylePath, { body:workspaceStyle, type:'text/css; charset=utf-8' }],
   [fontPath, { body:readFileSync(new URL('./assets/fonts/noto-sans-bengali-v33.woff2', import.meta.url)), type:'font/woff2' }],
 ]);
-const brandStyle = '<style>@font-face{font-family:"Noto Sans Bengali";font-style:normal;font-weight:100 900;font-display:swap;src:url('+fontPath+') format("woff2");unicode-range:U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1,U+11DF0-11DF1}:root{  --brand-950:#03130e;--brand-900:#06231b;--brand-800:#083a2c;--brand-700:#0a5c46;--brand-500:#12a37c;--brand-300:#6fd3b2;--brand-100:#e2f4ec;  --gold-300:#e8cf8f;--gold-500:#c9a24a;--gold-700:#9a7424;--glass:rgba(255,255,255,.72);--ink:#10201b;--muted:#47645b;--line:#d7e5dd;--paper:#fff;--canvas:#edf3ef;  --danger:#a82134;--warning:#805402;--success:#0f7a52;--input-border:#7fa393;  --radius-sm:.7rem;--radius:1.1rem;--radius-lg:1.6rem;  --shadow-1:0 1px 2px #06231b0d,0 10px 30px #06231b0f;  --shadow-2:0 6px 18px #06231b1a,0 24px 55px #06231b1f;  --shadow-gold:0 10px 30px #c9a24a33;  --gradient-brand:linear-gradient(120deg,var(--brand-800),var(--brand-700) 52%,#0d8a68);  --gradient-aurora:linear-gradient(100deg,var(--brand-500),#2bb3a3 42%,var(--gold-500));  --ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);--ease-emph:cubic-bezier(.2,0,0,1);--ease-in:cubic-bezier(.4,0,1,1);  --t-fast:120ms;--t-base:260ms;--t-slow:460ms;--t-xslow:520ms;--t-hero:800ms;  --shadow-3:0 10px 30px #0b2e261f,0 30px 60px #0b2e2614;--glow-gold:0 0 0 1px #c9a24a66,0 8px 24px #c9a24a33;  --brand-ink:var(--brand-900);--brand-action:var(--brand-700);--brand-accent:var(--gold-500);--brand-focus:var(--brand-500);--brand-font:"Noto Sans Bengali","Nirmala UI",system-ui,sans-serif}</style>';
+const brandStyle = '<style>@view-transition{navigation:auto}@font-face{font-family:"Noto Sans Bengali";font-style:normal;font-weight:100 900;font-display:swap;src:url('+fontPath+') format("woff2");unicode-range:U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1,U+11DF0-11DF1}:root{  --brand-950:#03130e;--brand-900:#06231b;--brand-800:#083a2c;--brand-700:#0a5c46;--brand-500:#12a37c;--brand-300:#6fd3b2;--brand-100:#e2f4ec;  --gold-300:#e8cf8f;--gold-500:#c9a24a;--gold-700:#9a7424;--glass:rgba(255,255,255,.72);--ink:#10201b;--muted:#47645b;--line:#d7e5dd;--paper:#fff;--canvas:#edf3ef;  --danger:#a82134;--warning:#805402;--success:#0f7a52;--input-border:#7fa393;  --radius-sm:.7rem;--radius:1.1rem;--radius-lg:1.6rem;  --shadow-1:0 1px 2px #06231b0d,0 10px 30px #06231b0f;  --shadow-2:0 6px 18px #06231b1a,0 24px 55px #06231b1f;  --shadow-gold:0 10px 30px #c9a24a33;  --gradient-brand:linear-gradient(120deg,var(--brand-800),var(--brand-700) 52%,#0d8a68);  --gradient-aurora:linear-gradient(100deg,var(--brand-500),#2bb3a3 42%,var(--gold-500));  --ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);--ease-emph:cubic-bezier(.2,0,0,1);--ease-in:cubic-bezier(.4,0,1,1);  --t-fast:120ms;--t-base:260ms;--t-slow:460ms;--t-xslow:520ms;--t-hero:800ms;  --shadow-3:0 10px 30px #0b2e261f,0 30px 60px #0b2e2614;--glow-gold:0 0 0 1px #c9a24a66,0 8px 24px #c9a24a33;  --brand-ink:var(--brand-900);--brand-action:var(--brand-700);--brand-accent:var(--gold-500);--brand-focus:var(--brand-500);--brand-font:"Noto Sans Bengali","Nirmala UI",system-ui,sans-serif}</style>';
 const favicon = '<link rel="icon" type="image/png" href="' + logoPath + '">' + brandStyle;
 const fontPreload = '<link rel="preload" href="' + fontPath + '" as="font" type="font/woff2" crossorigin>';
 const printWatermark = '<img class="print-watermark" src="' + logoPath + '" alt="" aria-hidden="true">';
@@ -729,6 +739,8 @@ function protectOfficeForms() {
   });
   const clearBusy = () => {
     busy?.removeAttribute('aria-disabled');
+    busy?.classList.remove('is-busy');
+    busy?.removeAttribute('aria-busy');
     busyForm?.removeAttribute('aria-busy');
     busy = null;
     busyForm = null;
@@ -750,6 +762,8 @@ function protectOfficeForms() {
     busy = submitter;
     busyForm = form;
     busy?.setAttribute('aria-disabled', 'true');
+    busy?.classList.add('is-busy');
+    busy?.setAttribute('aria-busy', 'true');
     form.setAttribute('aria-busy', 'true');
     show('সেশন যাচাই হচ্ছে…');
     if (!await checkSession(true)) {
@@ -771,29 +785,54 @@ function protectOfficeForms() {
   });
   tick();
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    // Animate only the value element (never a dd that also holds the note),
-    // and only when its whole text is one number: prefix/suffix/paisa are
-    // preserved, and the final frame restores the server text exactly.
+    // M0 digit odometer: each Bengali digit rolls in its own column,
+    // 40ms stagger from the right, 900ms. The server text is the truth:
+    // aria-label carries it during the roll and the exact text is
+    // restored when the roll ends.
     for (const el of document.querySelectorAll('.dashboard-kpis dd > span,.admin-kpis dd,.tree-core strong')) {
       const original = el.textContent.trim();
-      const match = /^(৳?)(-?)([০-৯0-9][০-৯0-9,]*)(?:\.([০-৯0-9]{1,2}))?(টি| জন|%)?$/.exec(original);
-      if (!match) continue;
-      const latin = text => text.replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
-      const target = Number((match[2] + latin(match[3]).replaceAll(',', '') + (match[4] ? '.' + latin(match[4]) : '')));
-      if (!target || Math.abs(target) < 10) continue;
-      el.setAttribute('role','img'); el.setAttribute('aria-label', original);
-      const bn = /[\u09E6-\u09EF]/.test(original);
-      const fractionDigits = match[4] ? match[4].length : 0;
-      const fmt = new Intl.NumberFormat(bn ? 'bn-BD' : 'en-US', {minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits});
-      const t0 = performance.now();
-      const step = now => {
-        const k = Math.min(1, (now - t0) / 900);
-        el.textContent = k < 1
-          ? match[1] + fmt.format(target * (1 - Math.pow(1 - k, 3))) + (match[5] || '')
-          : original;
-        if (k < 1) requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
+      if (!/[০-৯]/.test(original) || !/^(৳?-?[০-৯][০-৯,]*(\.[০-৯]{1,2})?(টি| জন|%)?)$/.test(original)) continue;
+      const digits = [...original].filter(ch => /[০-৯]/.test(ch)).length;
+      if (digits < 2) continue;
+      el.setAttribute('role','img');
+      el.setAttribute('aria-label', original);
+      const bnDigits = '০১২৩৪৫৬৭৮৯';
+      const visual = document.createElement('span');
+      visual.className = 'odometer';
+      visual.setAttribute('aria-hidden','true');
+      let digitIndex = 0;
+      const strips = [];
+      for (const ch of original) {
+        if (/[০-৯]/.test(ch)) {
+          const col = document.createElement('span');
+          col.className = 'odo-digit';
+          const strip = document.createElement('span');
+          strip.className = 'odo-strip';
+          strip.textContent = [...bnDigits].join('\n');
+          col.append(strip);
+          visual.append(col);
+          strips.push({strip, value:bnDigits.indexOf(ch),
+            delay:(digits - 1 - digitIndex) * 40});
+          digitIndex++;
+        } else {
+          const span = document.createElement('span');
+          span.textContent = ch;
+          visual.append(span);
+        }
+      }
+      el.textContent = '';
+      el.append(visual);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        for (const {strip, value, delay} of strips) {
+          strip.style.transitionDelay = delay + 'ms';
+          strip.style.transform = 'translateY(' + (-value) + 'em)';
+        }
+      }));
+      setTimeout(() => {
+        el.textContent = original;
+        el.removeAttribute('role');
+        el.removeAttribute('aria-label');
+      }, 950 + digits * 40);
     }
     for (const card of document.querySelectorAll('.admin-card,.dashboard-kpis > div,.dashboard-three > div,.member-metric,.tree-branch,.dashboard-tree,.insight-chart,.insight-task-card')) {
       card.addEventListener('pointermove', e => { const r = card.getBoundingClientRect(); card.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100) + '%'); card.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100) + '%'); });
@@ -870,19 +909,6 @@ function protectOfficeForms() {
     island.querySelector('button').addEventListener('click',()=>island.remove());
     document.body.append(island);
     setTimeout(()=>island.classList.add('island-shrink'),4200);
-  }
-  // Swipe row: horizontal swipe on collection/member rows reveals profile/entry link focus (no auto money action).
-  for (const row of document.querySelectorAll('.collection-desk-table tbody tr,.directory-table tbody tr')) {
-    let startX=null;
-    row.addEventListener('touchstart',e=>{startX=e.touches[0].clientX;},{passive:true});
-    row.addEventListener('touchend',e=>{
-      if(startX===null)return; const dx=e.changedTouches[0].clientX-startX; startX=null;
-      if(Math.abs(dx)<56)return;
-      row.classList.add(dx<0?'swiped-left':'swiped-right');
-      setTimeout(()=>row.classList.remove('swiped-left','swiped-right'),900);
-      const link=row.querySelector(dx<0?'a[href*="/members/collection"],a.directory-primary':'a[href*="/members/profile"]');
-      link?.focus({preventScroll:true});
-    },{passive:true});
   }
   // Sidebar: remember expanded sections across pages (was resetting every navigation).
   try {
@@ -1047,20 +1073,36 @@ function enhanceSignatureMotion() {
     setTimeout(() => { el.style.transition = ''; }, 480);
   };
 
-  // Motion 3 — magnetic login button: drifts up to 6px toward the cursor,
-  // its label a little further. Mouse only; touch and keyboard unaffected.
+  // Motion 3 — magnetic login button: within 60px of the button it drifts
+  // up to 6px toward the cursor, its label a little further. Mouse only;
+  // touch and keyboard unaffected. (Portal circle skipped: the root view
+  // transition is deliberately animation:none app-wide, and a clip-path
+  // circle on root cannot be scoped to login alone without breaking the
+  // tab pill morphs — see report limits.)
   if (!reduced && fine) {
     for (const btn of document.querySelectorAll('[data-motion="magnetic"]')) {
       const label = btn.querySelector('span');
-      btn.addEventListener('pointermove', event => {
-        const r = btn.getBoundingClientRect();
-        const dx = Math.max(-6, Math.min(6, (event.clientX - (r.left + r.width / 2)) / r.width * 16));
-        const dy = Math.max(-6, Math.min(6, (event.clientY - (r.top + r.height / 2)) / r.height * 16));
-        btn.style.transition = 'transform 120ms ease-out';
-        btn.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-        if (label) label.style.transform = 'translate(' + dx * 0.6 + 'px,' + dy * 0.6 + 'px)';
-      });
-      btn.addEventListener('pointerleave', () => { springBack(btn); if (label) springBack(label); });
+      let raf = 0;
+      document.addEventListener('pointermove', event => {
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          const r = btn.getBoundingClientRect();
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          const edgeX = Math.max(r.left - event.clientX, 0, event.clientX - r.right);
+          const edgeY = Math.max(r.top - event.clientY, 0, event.clientY - r.bottom);
+          if (Math.hypot(edgeX, edgeY) > 60) {
+            if (btn.style.transform) { springBack(btn); if (label) springBack(label); }
+            return;
+          }
+          const dx = Math.max(-6, Math.min(6, (event.clientX - cx) / r.width * 16));
+          const dy = Math.max(-6, Math.min(6, (event.clientY - cy) / r.height * 16));
+          btn.style.transition = 'transform 120ms ease-out';
+          btn.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+          if (label) label.style.transform = 'translate(' + dx * 0.6 + 'px,' + dy * 0.6 + 'px)';
+        });
+      }, {passive:true});
     }
   }
 
@@ -1140,6 +1182,154 @@ function enhanceSignatureMotion() {
     el.addEventListener('click', () => window.__vnFlyTo(el, el.dataset.flyTarget));
   }
 
+
+  // M9 loading indicator: any submit marks its button busy (spinner CSS);
+  // submission itself is never delayed or changed.
+  document.addEventListener('submit', event => {
+    const btn = event.submitter;
+    if (btn) { btn.classList.add('is-busy'); btn.setAttribute('aria-busy','true'); }
+    event.target.setAttribute?.('aria-busy','true');
+  });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    for (const btn of document.querySelectorAll('.is-busy')) {
+      btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy');
+    }
+  });
+
+  // M8 swipe-to-collect sheet. The money form is never cloned or moved:
+  // the sheet shows the member summary and one big button to the real
+  // collection page, where the server form and allocation rules live.
+  const collectRows = [...document.querySelectorAll('tr[data-collect-href]')];
+  if (collectRows.length) {
+    const sheet = document.createElement('dialog');
+    sheet.className = 'collect-sheet';
+    sheet.setAttribute('aria-labelledby', 'collect-sheet-name');
+    sheet.innerHTML = '<div class="collect-sheet-handle" aria-hidden="true"></div>' +
+      '<button type="button" class="collect-sheet-close" aria-label="বন্ধ করুন">×</button>' +
+      '<h2 id="collect-sheet-name"></h2><p class="collect-sheet-number"></p>' +
+      '<p class="collect-sheet-summary"></p>' +
+      '<a class="collect-sheet-go" href="#">আদায় পেজে যান</a>' +
+      '<a class="collect-sheet-profile" href="#">সদস্যের প্রোফাইল</a>';
+    document.body.append(sheet);
+    const goLink = sheet.querySelector('.collect-sheet-go');
+    const profileLink = sheet.querySelector('.collect-sheet-profile');
+    let lastFocus = null;
+    const closeSheet = () => { if (sheet.open) sheet.close(); };
+    sheet.querySelector('.collect-sheet-close').addEventListener('click', closeSheet);
+    sheet.addEventListener('click', event => { if (event.target === sheet) closeSheet(); });
+    sheet.addEventListener('close', () => {
+      sheet.style.transform = '';
+      lastFocus?.focus?.({preventScroll:true});
+    });
+    // Drag the sheet down by its handle/header to dismiss.
+    let sheetDrag = null;
+    sheet.addEventListener('pointerdown', event => {
+      if (event.target.closest('a,button')) return;
+      sheetDrag = {y:event.clientY, dy:0};
+      sheet.setPointerCapture?.(event.pointerId);
+    });
+    sheet.addEventListener('pointermove', event => {
+      if (!sheetDrag) return;
+      sheetDrag.dy = Math.max(0, event.clientY - sheetDrag.y);
+      if (!reduced) sheet.style.transform = 'translateY(' + sheetDrag.dy + 'px)';
+    });
+    const sheetRelease = () => {
+      if (!sheetDrag) return;
+      const dy = sheetDrag.dy; sheetDrag = null;
+      if (dy > 90) closeSheet();
+      else {
+        sheet.style.transition = reduced ? '' : 'transform 420ms cubic-bezier(.2,1.45,.3,1)';
+        sheet.style.transform = '';
+        setTimeout(() => { sheet.style.transition = ''; }, 440);
+      }
+    };
+    sheet.addEventListener('pointerup', sheetRelease);
+    sheet.addEventListener('pointercancel', sheetRelease);
+    const openSheet = row => {
+      lastFocus = document.activeElement;
+      sheet.querySelector('#collect-sheet-name').textContent = row.dataset.memberName || '';
+      sheet.querySelector('.collect-sheet-number').textContent =
+        'সদস্য নম্বর: ' + (row.dataset.memberNumber || '');
+      sheet.querySelector('.collect-sheet-summary').textContent = row.dataset.memberSummary || '';
+      goLink.href = row.dataset.collectHref;
+      profileLink.href = row.dataset.profileHref || '#';
+      if (!sheet.open) sheet.showModal();
+      goLink.focus({preventScroll:true});
+    };
+    for (const row of collectRows) {
+      // Keyboard / tap alternative next to the existing entry link.
+      const cell = row.querySelector('td:last-child');
+      if (cell) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'collect-sheet-open';
+        open.textContent = 'আদায় শিট';
+        open.setAttribute('aria-label', (row.dataset.memberName || 'সদস্য') + ' — আদায় শিট খুলুন');
+        open.addEventListener('click', () => openSheet(row));
+        cell.append(open);
+      }
+      let drag = null;
+      let reveal = null;
+      const endReveal = () => { reveal?.remove(); reveal = null; };
+      row.addEventListener('pointerdown', event => {
+        // Links may start a swipe (a real drag suppresses their click);
+        // form controls never do.
+        if (event.target.closest('button,input,select,textarea,label,summary,details')) return;
+        drag = {x:event.clientX, y:event.clientY, dx:0, active:false, id:event.pointerId};
+      });
+      row.addEventListener('pointermove', event => {
+        if (!drag || event.pointerId !== drag.id) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        if (!drag.active) {
+          if (dx < 12 || Math.abs(dx) < Math.abs(dy)) return;
+          drag.active = true;
+          row.setPointerCapture?.(event.pointerId);
+          reveal = document.createElement('div');
+          reveal.className = 'swipe-reveal';
+          reveal.setAttribute('aria-hidden', 'true');
+          reveal.textContent = 'আদায়';
+          document.body.append(reveal);
+        }
+        drag.dx = Math.max(0, Math.min(140, dx));
+        if (!reduced) {
+          row.style.transform = 'translateX(' + drag.dx + 'px)';
+          const rect = row.getBoundingClientRect();
+          reveal.style.left = rect.left + 'px';
+          reveal.style.top = rect.top + 'px';
+          reveal.style.height = rect.height + 'px';
+          reveal.style.width = drag.dx + 'px';
+          reveal.classList.toggle('is-ready', drag.dx >= 72);
+        }
+      });
+      const release = event => {
+        if (!drag || event.pointerId !== drag.id) return;
+        const wasDrag = drag.active;
+        const dx = drag.dx;
+        drag = null;
+        endReveal();
+        row.style.transition = reduced ? '' : 'transform 420ms cubic-bezier(.2,1.45,.3,1)';
+        row.style.transform = '';
+        setTimeout(() => { row.style.transition = ''; }, 440);
+        if (wasDrag) {
+          row.dataset.swiped = '1';
+          setTimeout(() => delete row.dataset.swiped, 350);
+        }
+        if (wasDrag && dx >= 72) openSheet(row);
+      };
+      row.addEventListener('pointerup', release);
+      row.addEventListener('pointercancel', release);
+      // Plain tap on the row (mobile) opens the same sheet.
+      row.addEventListener('click', event => {
+        if (row.dataset.swiped) { event.preventDefault(); event.stopPropagation(); return; }
+        if (event.target.closest('a,button,input,select,textarea,label,summary,details')) return;
+        if (!matchMedia('(max-width: 720px)').matches) return;
+        openSheet(row);
+      });
+    }
+  }
+
   // Motion 13 — drag to confirm. Built only with JS; the real submit
   // button stays visible and usable, and the knob itself is a button:
   // Enter/Space confirms, ArrowRight/ArrowLeft move it step by step.
@@ -1199,7 +1389,7 @@ function enhanceSignatureMotion() {
       const release = () => {
         if (!dragging) return;
         dragging = null;
-        if (ratio >= 0.9) confirm();
+        if (ratio >= 0.85) confirm();
         else { ratio = 0; settle(); }
       };
       knob.addEventListener('pointerup', release);
@@ -1213,7 +1403,7 @@ function enhanceSignatureMotion() {
           event.preventDefault();
           ratio = Math.min(1, ratio + 0.25);
           render();
-          if (ratio >= 1) confirm();
+          if (ratio >= 0.85) confirm();
         } else if (event.key === 'ArrowLeft') {
           event.preventDefault();
           ratio = Math.max(0, ratio - 0.25);
@@ -1330,7 +1520,7 @@ async function adminDashboardData(session,date) {
     'coalesce(sum(i.principal_bdt+i.profit_bdt),0) AS full_schedule FROM vidyanidhi.loan_installments i WHERE (i.society_id,i.application_id)=(d.society_id,d.application_id)) due',
     "CROSS JOIN LATERAL (SELECT coalesce(sum(p.amount_bdt),0) AS total FROM vidyanidhi.loan_receipt_postings p WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='repayment') paid WHERE d.settled_at IS NULL)",
     "SELECT json_build_object('display_name',actor.display_name,'has_photo',actor.has_photo,",
-    "'staff',(SELECT count(*) FROM staff WHERE enabled),'managers',(SELECT count(*) FROM staff WHERE enabled AND role='manager'),'credit_officers',(SELECT count(*) FROM staff WHERE enabled AND role='credit_officer'),",
+    "'staff',(SELECT count(*) FROM staff WHERE enabled AND NOT password_change_required),'managers',(SELECT count(*) FROM staff WHERE enabled AND NOT password_change_required AND role='manager'),'credit_officers',(SELECT count(*) FROM staff WHERE enabled AND NOT password_change_required AND role='credit_officer'),",
     "'members',(SELECT total FROM member_totals),'active_members',(SELECT active FROM member_totals),",
     "'setup',json_build_object('unnamed',(SELECT count(*) FROM staff WHERE enabled AND role IN ('manager','credit_officer') AND btrim(coalesce(display_name,''))=''),",
     "'unassigned',(SELECT active FROM member_totals)-(SELECT coalesce(sum(members),0) FROM assignments),'incomplete',(SELECT incomplete FROM member_totals),",
@@ -1406,11 +1596,16 @@ function dashboardInsight(points, tasks, chartTitle='মাসিক আদা�
   const xAt=i=>Math.round(16+i*(nums.length>1?528/(nums.length-1):528)); const coords=nums.map((v,i)=>xAt(i)+','+Math.round(150-(v/peak)*130)).join(' ');
   const bn=new Intl.NumberFormat('bn-BD');
   const seen=new Set(); const unique=tasks.filter(t=>{const k=t.href+'|'+t.title; if(seen.has(k))return false; seen.add(k); return true;});
-  return '<section class="dashboard-insight"><div class="insight-chart"><h2>'+escapeHtml(chartTitle)+'</h2>'+
-    '<svg viewBox="0 0 560 170" role="img" aria-label="'+escapeHtml(chartTitle)+' চার্ট"><polyline class="insight-line" points="'+coords+'"/>'+
-    nums.map((v,i)=>'<circle class="insight-dot" tabindex="0" data-label="'+(labels[i]?escapeHtml(labels[i])+' · ':'')+'আদায় ৳'+bn.format(v)+'" cx="'+xAt(i)+'" cy="'+Math.round(150-(v/peak)*130)+'" r="6"><title>'+(labels[i]?escapeHtml(labels[i])+' · ':'')+'আদায় ৳'+bn.format(v)+'</title></circle>').join('')+'</svg>'+
-    '<p class="insight-tooltip" role="status">বিন্দুতে ছোঁয়ালে অঙ্ক দেখুন · সর্বোচ্চ ৳'+bn.format(actualPeak)+'</p></div>'+
-    '<div class="insight-tasks"><h2>আজকের কাজ</h2>'+(unique.length?'<div class="insight-task-cards">'+unique.slice(0,5).map(t=>'<a class="insight-task-card" href="'+t.href+'"><span class="insight-task-check" aria-hidden="true">○</span><span><strong>'+escapeHtml(t.title)+'</strong><small>'+escapeHtml(t.detail||'')+'</small></span><span aria-hidden="true">→</span></a>').join('')+'</div>':'<p>আজকের জরুরি কাজ বাকি নেই।</p>')+'</div></section>';
+  const chartBody = actualPeak>0
+    ? '<svg viewBox="0 0 560 170" role="img" aria-label="'+escapeHtml(chartTitle)+' চার্ট"><polyline class="insight-line" points="'+coords+'"/>'+
+      nums.map((v,i)=>'<circle class="insight-dot" tabindex="0" data-label="'+(labels[i]?escapeHtml(labels[i])+' · ':'')+'আদায় ৳'+bn.format(v)+'" cx="'+xAt(i)+'" cy="'+Math.round(150-(v/peak)*130)+'" r="6"><title>'+(labels[i]?escapeHtml(labels[i])+' · ':'')+'আদায় ৳'+bn.format(v)+'</title></circle>').join('')+
+      // Golden tracer rides the same server polyline for 900ms (SMIL);
+      // reduced-motion hides it in CSS, the line and dots stay readable.
+      '<circle class="insight-tracer" r="7" aria-hidden="true"><animateMotion dur="0.9s" fill="freeze" path="M'+coords.replaceAll(' ',' L')+'"/></circle></svg>'+
+      '<p class="insight-tooltip" role="status">বিন্দুতে ছোঁয়ালে অঙ্ক দেখুন · সর্বোচ্চ ৳'+bn.format(actualPeak)+'</p>'
+    : emptyState('♧','এখনো আদায়ের তথ্য নেই। প্রারম্ভিক জের বসালে হিসাবের ছবি এখানে ফুটবে।','/reports/opening-balances','প্রারম্ভিক জের যোগ করুন');
+  return '<section class="dashboard-insight"><div class="insight-chart"><h2>'+escapeHtml(chartTitle)+'</h2>'+chartBody+'</div>'+
+    '<div class="insight-tasks"><h2>আজকের কাজ</h2>'+(unique.length?'<div class="insight-task-cards">'+unique.slice(0,5).map(t=>'<a class="insight-task-card" href="'+t.href+'"><span class="insight-task-check" aria-hidden="true">○</span><span><strong>'+escapeHtml(t.title)+'</strong><small>'+escapeHtml(t.detail||'')+'</small></span><span aria-hidden="true">→</span></a>').join('')+'</div>':emptyState('✓','আজকের জরুরি কাজ বাকি নেই।'))+'</div></section>';
 }
 function adminMasterPage(date, data, accountId) {
   const avatar=(id,hasPhoto,name)=>hasPhoto?'<img class="desk-avatar" src="/admin/officer/photo?id='+escapeHtml(id)+'" alt="">':
@@ -1452,7 +1647,7 @@ function adminMasterPage(date, data, accountId) {
   const pendingActions=[
     ...(Number(data.second_pending)>0?[{title:'বড় ঋণের অনুমোদন',detail:number.format(data.second_pending)+'টি আবেদন অপেক্ষায়',href:'/loans/second',badge:'অনুমোদন'}]:[]),
     ...(Number(data.loan_pending)>0?[{title:'ঋণ পর্যালোচনা',detail:number.format(data.loan_pending)+'টি আবেদন অপেক্ষায়',href:'/loans?pending=1',badge:'ঋণ'}]:[]),
-    ...(Number(data.settlement_pending)>0?[{title:'নিষ্পত্তি অনুমোদন',detail:number.format(data.settlement_pending)+'টি DPS/FDR প্রস্তাব দ্বিতীয় অনুমোদনের অপেক্ষায়',href:'/reports/term-deposits/settlements',badge:'অনুমোদন'}]:[]),
+    ...(Number(data.settlement_pending)>0?[{title:'নিষ্পত্তি অনুমোদন',detail:number.format(data.settlement_pending)+'টি ডিপিএস/এফডিআর প্রস্তাব দ্বিতীয় অনুমোদনের অপেক্ষায়',href:'/reports/term-deposits/settlements',badge:'অনুমোদন'}]:[]),
     ...(!data.closed?[{title:'আজকের ক্যাশ সমাপনী',detail:closingPending?number.format(closingPending)+'টি রসিদ পোস্ট বাকি':'দিনের হিসাব বন্ধ করা বাকি',href:closingLink,badge:'সমাপনী'}]:[]),
     ...(Number(data.member_changes)>0?[{title:'সদস্যের অবস্থা পরিবর্তন দেখুন',detail:number.format(data.member_changes)+'টি পরিবর্তন হয়েছে',href:'/reports/audit?kind=member&amp;day='+date,badge:'অডিট'}]:[]),
   ];
@@ -1472,11 +1667,11 @@ function adminMasterPage(date, data, accountId) {
     '<span class="admin-trend-track" aria-hidden="true"><span class="admin-trend-bar" style="--bar:'+Math.round(Number(row.total)/peak*100)+'%"></span></span>'+
     '<time datetime="'+row.day+'">'+shortDay.format(new Date(row.day+'T00:00:00Z'))+'</time></a></li>').join(''):'';
   const shortcuts='<nav class="admin-secondary" aria-label="অ্যাডমিনের দ্রুত কাজ"><a href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার</a>'+
-    '<a href="'+officerPermissionsPath+'">'+number.format(Number(data.managers||0)+Number(data.credit_officers||0))+' জন সক্রিয় অফিসার</a><a href="/members">'+number.format(data.active_members)+' জন সক্রিয় সদস্য</a>'+
+    '<a href="'+officerPermissionsPath+'">'+number.format(Number(data.managers||0)+Number(data.credit_officers||0))+' জন প্রস্তুত অফিসার (পাসওয়ার্ড বদলানো)</a><a href="/members">'+number.format(data.active_members)+' জন সক্রিয় সদস্য</a>'+
     '<a href="/reports/audit?download=csv">↓ অডিট CSV</a></nav>';
   const details='<details class="dashboard-more"><summary>আরও তথ্য দেখুন</summary><div class="dashboard-more-body">'+shortcuts+
     '<div class="admin-columns"><section class="admin-card"><h2>অফিসারভিত্তিক আদায়</h2>'+
-    (performance?'<div class="table-scroll"><table class="admin-officer-table"><thead><tr><th scope="col">অফিসার</th><th scope="col">বরাদ্দ সদস্য</th><th scope="col">আজকের আদায়</th></tr></thead><tbody>'+performance+'</tbody></table></div>':'<p>অফিসারের তথ্য নেই।</p>')+'</section>'+
+    (performance?'<div class="table-scroll"><table class="admin-officer-table"><thead><tr><th scope="col">অফিসার</th><th scope="col">বরাদ্দ সদস্য</th><th scope="col">আজকের আদায়</th></tr></thead><tbody>'+performance+'</tbody></table></div>':emptyState('♧','অফিসারের তথ্য নেই।','/office/admin/officers-permissions','অফিসার যোগ করুন'))+'</section>'+
     '<section class="admin-card"><h2>আদায়ের মাধ্যম</h2><p class="member-meta">'+channels.map(([, ,label,amount])=>label+' '+taka(amount)+' ('+percent(amount,data.total)+')').join(' · ')+'</p></section></div></div></details>';
   return renderWorkspace('আজকের কাজ',
     'admin-dashboard','admin','<div class="admin-overview dashboard-guchano">'+heroPanel+kpis+(()=>{const chart=monthlyChart(data.monthly);return chart?dashboardInsight(chart.points,nextActions,'মাসিক আদায় (গত ৬ মাস)',chart.labels):dashboardInsight(data.trend.map(r=>r.total),nextActions,'গত ৭ দিনের আদায়');})()+nextPanel+(data.roster?.length?officerSwitchPanel(data.roster,accountId,Boolean(data.shared_pc)):'')+details+'</div>',
@@ -1657,7 +1852,7 @@ function officerSwitchPanel(roster, accountId, sharedPc) {
     '<p>কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে তাঁর ইমেইল বসানো থাকবে, শুধু পাসওয়ার্ড দিতে হবে। বদলালে এই পিসিতে রাখা আদায়ের খসড়া মুছে যাবে।</p></section>';
 }
 
-function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
+function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true) {
   const money = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
   const day = new Intl.DateTimeFormat('bn-BD', {dateStyle: 'long', timeZone: 'Asia/Dhaka'});
   const weekday = new Intl.DateTimeFormat('bn-BD', {weekday: 'short', timeZone: 'Asia/Dhaka'});
@@ -1667,7 +1862,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
       const label = weekday.format(new Date(dateKey + 'T00:00:00Z'));
       const formatted = '৳' + money.format(Number(amount));
       const height = Math.max(0, Math.round(Number(amount) / peak * 100));
-      return '<li><span class="desk-chart-track" aria-hidden="true"><span class="desk-chart-fill" style="height:' +
+      return '<li><span class="desk-chart-track" aria-hidden="true"><span class="desk-chart-fill" style="--bar:' +
         height + '%"></span></span><span class="desk-chart-label" title="' + formatted +
         '" aria-label="' + label + ': ' + formatted + '">' + label + '</span></li>';
     }).join('') + '</ul>';
@@ -1679,7 +1874,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     ['নিষ্পত্তি অনুমোদন', summary.settlement_pending, '/reports/term-deposits/settlements'],
     ['বকেয়া কিস্তি', summary.arrears_count, '/reports/loan-arrears'],
   ];
-  const kpiIcon = (glyph, style='') => '<span class="admin-icon '+style+'" style="margin-bottom:.4rem" aria-hidden="true">'+glyph+'</span>';
+  const kpiIcon = (glyph, style='') => '<span class="admin-icon admin-icon-spaced '+style+'" aria-hidden="true">'+glyph+'</span>';
   const yesterday = summary.weekly?.length > 1 ? summary.weekly[summary.weekly.length-2].amount : null;
   const changeNote = collectionChangeNote(summary.total, yesterday);
   const metrics = officer ? [
@@ -1699,7 +1894,9 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
     if (role === target) return '<a class="mode-active officer-card" href="/collection" aria-label="'+label+' · বর্তমান"><span class="officer-avatar" aria-hidden="true">'+escapeHtml(officeRoles[target].slice(0,1))+'</span>'+label+''+indicator+'</a>';
     return '<form method="post" action="/logout?next_role='+target+'"><button class="officer-card" aria-label="'+label+' · অন্য অ্যাকাউন্টে প্রবেশ করুন"><span class="officer-avatar" aria-hidden="true">'+escapeHtml(officeRoles[target].slice(0,1))+'</span>'+label+''+indicator+'</button></form>';
   }).join('');
-  const qr = qrKey ? '<div class="desk-qr-line"><a href="/photo-transfer?key='+qrKey+'"><img src="/photo-transfer/qr?key='+qrKey+'" alt="ফোন দিয়ে স্ক্যান করুন"></a><p>ফোনে স্ক্যান করে NID-এর দুই পাশ পাঠান। সদস্যের প্রোফাইল থেকে ছবিও যোগ করা যায়।</p><a href="/photo-transfer?key='+qrKey+'">QR খুলুন</a></div>' : '<p>মোবাইল থেকে NID পাঠাতে সদস্য নিবন্ধনের অনুমতি প্রয়োজন।</p>';
+  // No transfer is created while rendering: the raw QR key cannot be
+  // recovered from its stored hash, so opening a QR is an explicit POST.
+  const qr = qrReady ? '<div class="desk-qr-line"><p>ফোনে স্ক্যান করে NID-এর দুই পাশ পাঠান। সদস্যের প্রোফাইল থেকে ছবিও যোগ করা যায়।</p>'+photoQrButton('nid','','QR খুলুন')+'</div>' : '<p>মোবাইল থেকে NID পাঠাতে সদস্য নিবন্ধনের অনুমতি প্রয়োজন।</p>';
   const profile = '<a class="desk-identity" href="/admin/officer?id='+escapeHtml(accountId)+'">'+
     (summary.has_photo ? '<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">' : '<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(summary.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>';
@@ -1713,7 +1910,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
       summary.opening_posted===false ? {title:'প্রারম্ভিক হিসাব বাকি',detail:'শিকড়ের স্থিতি পোস্ট না হলে হিসাব সম্পূর্ণ হবে না।',href:'/reports/opening-balances',action:'প্রারম্ভিক হিসাব দেখুন'} :
       Number(summary.incomplete)>0 ? {title:'অসম্পূর্ণ প্রোফাইল',detail:money.format(Number(summary.incomplete))+' জন সদস্যের তথ্য বাকি।',href:'/members?incomplete=1',action:'প্রোফাইল দেখুন'} :
       Number(summary.loans)>0 ? {title:'ঋণ অনুমোদন দেখুন',detail:money.format(Number(summary.loans))+'টি আবেদন সিদ্ধান্তের অপেক্ষায় আছে।',href:'/loans?pending=1',action:'ঋণ দেখুন'} :
-      Number(summary.settlement_pending)>0 ? {title:'নিষ্পত্তি অনুমোদন দেখুন',detail:money.format(Number(summary.settlement_pending))+'টি DPS/FDR প্রস্তাব দ্বিতীয় অনুমোদনের অপেক্ষায় আছে।',href:'/reports/term-deposits/settlements',action:'প্রস্তাব দেখুন'} :
+      Number(summary.settlement_pending)>0 ? {title:'নিষ্পত্তি অনুমোদন দেখুন',detail:money.format(Number(summary.settlement_pending))+'টি ডিপিএস/এফডিআর প্রস্তাব দ্বিতীয় অনুমোদনের অপেক্ষায় আছে।',href:'/reports/term-deposits/settlements',action:'প্রস্তাব দেখুন'} :
       Number(summary.arrears_count)>0 ? {title:'বকেয়া কিস্তিতে নজর দিন',detail:money.format(Number(summary.arrears_count))+'টি বকেয়া কিস্তি আছে।',href:'/reports/loan-arrears',action:'বকেয়া দেখুন'} :
       Number(summary.new_members)>0 ? {title:'নতুন সদস্য দেখুন',detail:'আজ '+money.format(Number(summary.new_members))+' জন নতুন সদস্য নিবন্ধিত হয়েছেন।',href:'/members',action:'সদস্য দেখুন'} :
       {title:'আজ সব ঠিক আছে',detail:'জরুরি কোনো কাজ বাকি নেই। আজকের আদায় দেখে নিন।',href:'/reports/daily',action:'আজকের রসিদ দেখুন'});
@@ -1734,8 +1931,8 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
       '<p class="dashboard-clear">আর কোনো বাকি কাজ নেই।</p>')+'</section>';
   const details='<details class="dashboard-more"><summary>আরও তথ্য দেখুন</summary><div class="dashboard-more-body">'+
     '<div class="desk-overview"><section class="desk-balance"><h2>আদায়ের হিসাব</h2><p>গত ৭ দিনের চার্ট উপরে আছে।</p><a href="/reports/daily">আদায়ের হিসাব দেখুন <span aria-hidden="true">→</span></a></section>' +
-    '<section class="desk-queue"><h2>অফিসারভিত্তিক আদায়</h2>'+(officers?'<ul class="desk-officers">'+officers+'</ul>':'<p>আজ কোনো আদায় নেই।</p>')+'</section></div>' +
-    '<section class="desk-recent"><h2>সর্বশেষ ৫টি আদায়</h2>'+(recent?'<ul>'+recent+'</ul>':'<p>এখনও কোনো আদায় নেই।</p>')+'</section>' +
+    '<section class="desk-queue"><h2>অফিসারভিত্তিক আদায়</h2>'+(officers?'<ul class="desk-officers">'+officers+'</ul>':emptyState('♧','আজ কোনো আদায় নেই।','/collection','আদায় নিন'))+'</section></div>' +
+    '<section class="desk-recent"><h2>সর্বশেষ ৫টি আদায়</h2>'+(recent?'<ul>'+recent+'</ul>':emptyState('♧','এখনও কোনো আদায় নেই।','/collection','আদায় নিন'))+'</section>' +
     '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল QR সিঙ্ক</h2>'+qr+'</section></div></div></details>';
   return renderWorkspace('আজকের কাজ', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · '+(officer?'আমার দিন':'অফিসের দিন')+'</p>' +
@@ -1771,7 +1968,7 @@ async function officeSearch(request,response,url){
   const list=(title,items,renderRow)=>items.length?'<section class="profile-panel"><h2>'+title+'</h2><ul class="items">'+items.map(renderRow).join('')+'</ul></section>':'';
   return page(list('সদস্য',rows.members,m=>'<li><a href="/members/profile?id='+escapeHtml(m.id)+'">'+escapeHtml(m.full_name)+'</a> · '+escapeHtml(m.member_number)+'</li>')+
     list('রসিদ',rows.receipts,r=>'<li><a href="/print/receipt?id='+escapeHtml(r.id)+'">রসিদ '+bnNum(r.id)+'</a> · '+escapeHtml(r.full_name)+' · '+bnTaka(r.amount)+'</li>')+
-    (!rows.members.length&&!rows.receipts.length?'<p>কোনো ফল পাওয়া যায়নি।</p>':''));
+    (!rows.members.length&&!rows.receipts.length?emptyState('♧','কোনো ফল পাওয়া যায়নি।','/members','সদস্য তালিকা দেখুন'):''));
 }
 
 async function officeSummary(session, date) {
@@ -1867,6 +2064,22 @@ function loginPath(role = '', next = '', email = '') {
 }
 
 function togglePasswordVisibility() {
+  const form=document.querySelector('form[method="post"]');
+  let sending=false;
+  form?.addEventListener('submit',event=>{
+    if(sending){event.preventDefault();return;}
+    sending=true;
+    const btn=form.querySelector('button[type="submit"]');
+    form.setAttribute('aria-busy','true');
+    if(btn){btn.classList.add('is-busy');btn.setAttribute('aria-busy','true');btn.disabled=true;}
+  });
+  window.addEventListener('pageshow',event=>{
+    if(!event.persisted)return;
+    sending=false;
+    form?.removeAttribute('aria-busy');
+    const btn=form?.querySelector('button[type="submit"]');
+    if(btn){btn.classList.remove('is-busy');btn.removeAttribute('aria-busy');btn.disabled=false;}
+  });
   const input=document.getElementById('password');
   const btn=document.querySelector('.password-toggle');
   if(!input||!btn)return;
@@ -1882,12 +2095,14 @@ const authScript=inlineFunctionScript(togglePasswordVisibility);
 const authScriptHash=createHash('sha256').update(authScript).digest('base64');
 
 function loginPage(error = '', targetRole = '', next = '', email = '') {
-  return renderAuth('<h2 id="auth-heading">স্বাগতম</h2><p>আপনার অ্যাকাউন্টে প্রবেশ করুন</p>' + (error ? '<p role="alert">' + error + '</p>' : '') +
+  return renderAuth('<h2 id="auth-heading">স্বাগতম</h2><p>আপনার অ্যাকাউন্টে প্রবেশ করুন</p>' +
     (targetRole ? '<p>'+officeRoles[targetRole]+' হিসেবে সাইন ইন করুন।</p>' : '') +
     '<form method="post" action="'+escapeHtml(loginPath(targetRole,next))+'">' +
     '<label for="email">অফিসের ইমেইল</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required value="'+escapeHtml(email)+'">' +
-    '<label for="password">পাসওয়ার্ড</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>' +
+    '<label for="password">পাসওয়ার্ড</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required'+
+    (error?' aria-invalid="true" aria-describedby="password-error"':'')+'>' +
     '<button type="button" class="password-toggle" aria-controls="password" aria-pressed="false">দেখান</button></div>' +
+    (error ? '<p class="field-error" id="password-error" role="alert">' + error + '</p>' : '') +
     '<p class="password-hint">৫-৬ অঙ্কের পাসওয়ার্ড হলেও চলবে।</p><label class="remember-row"><input type="checkbox" name="remember" checked> এই পিসিতে মনে রাখুন</label><button type="submit" data-motion="magnetic"><span>লগইন করুন</span></button><p class="lock-note">🔒 এনক্রিপ্ট করা সংযোগ · বারবার ভুল হলে সাময়িক লক</p></form>' +
     '<div class="forgot-password"><strong>পাসওয়ার্ড ভুলে গেছেন?</strong><p>নিরাপত্তার জন্য পাসওয়ার্ড ইমেইলে পাঠানো হয় না। অ্যাডমিনকে বলুন — তিনি অফিসার প্যানেল থেকে নতুন অস্থায়ী পাসওয়ার্ড দেবেন, প্রথম লগইনে বদলে নিতে হবে।</p></div><script>'+authScript+'</script><script>'+signatureMotionScript+'</script>');
 }
@@ -2197,7 +2412,10 @@ async function loadOfficeSession(request, response, renew) {
   }
   const [accountId,temporary,expires,...path] = result.split('|');
   const session=sessionState.get(hash) || {};
-  Object.assign(session,{accountId,temporary:temporary==='t',expiresAt:Number(expires),returnPath:path.join('|')});
+  // tokenHash identifies this exact staff session (not just the officer):
+  // photo transfers are bound to it, so a restart with the same cookie
+  // keeps the transfer while a fresh login does not inherit it.
+  Object.assign(session,{accountId,tokenHash:hash,temporary:temporary==='t',expiresAt:Number(expires),returnPath:path.join('|')});
   sessionState.set(hash,session);
   request.officeSession=session;
   if (renew && !session.temporary) {
@@ -2564,56 +2782,154 @@ function photoQrButton(kind,id,label='মোবাইল দিয়ে ছবি 
     '<input type="hidden" name="id" value="'+id+'"><button>'+label+'</button></form>';
 }
 
-function startPhotoTransfer(session, kind, id, reuse = false) {
-  for (const [key,item] of photoTransfers) {
-    if (item.expires<=Date.now()) photoTransfers.delete(key);
-    else if (item.session===session) {
-      if (reuse) return item.kind===kind && item.id===id ? key : '';
-      photoTransfers.delete(key);
-    }
-  }
-  if (photoTransfers.size>=100) return '';
-  const key=randomBytes(24).toString('hex');
-  const transfer={session,kind,id,expires:Date.now()+5*60*1000,phoneSeen:false};
-  transfer.timer=setTimeout(()=>photoTransfers.delete(key),5*60*1000);
-  transfer.timer.unref();
-  photoTransfers.set(key,transfer);
-  return key;
+// Bearer keys are 32 random bytes; only their SHA-256 hash is stored, so
+// a database read never reveals a usable QR or thumbnail link.
+function photoTransferKeyHash(key) {
+  return /^[a-f0-9]{64}$/.test(key ?? '')
+    ? createHash('sha256').update(key).digest('hex') : null;
 }
 
-// Each successful upload buys five more minutes (capped at ten from now),
-// so the officer is never rushed between the two NID sides or the confirm.
-function extendPhotoTransfer(key, transfer) {
-  transfer.expires=Math.min(Date.now()+10*60*1000, transfer.expires+5*60*1000);
-  clearTimeout(transfer.timer);
-  transfer.timer=setTimeout(()=>photoTransfers.delete(key), Math.max(0,transfer.expires-Date.now()));
-  transfer.timer.unref();
+async function startPhotoTransfer(session, kind, id) {
+  if (!session?.tokenHash) return '';
+  const key=randomBytes(32).toString('hex');
+  // One transaction: drop expired and long-consumed rows, replace this
+  // session's previous live transfer, then insert only while fewer than
+  // 100 live transfers exist. The advisory lock serializes starts so the
+  // cap and the one-per-session rule hold under concurrency; society and
+  // staff come from the session row itself, never from the request.
+  const inserted=await query([
+    'BEGIN;',
+    "SELECT pg_advisory_xact_lock(hashtextextended('photo_transfers',0));",
+    "DELETE FROM vidyanidhi.photo_transfers WHERE (consumed_at IS NULL AND expires_at<=now()) OR consumed_at<=now()-interval '1 day';",
+    'DELETE FROM vidyanidhi.photo_transfers WHERE session_token_hash='+sqlText(session.tokenHash)+' AND consumed_at IS NULL;',
+    'INSERT INTO vidyanidhi.photo_transfers(token_hash,society_id,staff_id,session_token_hash,kind,target_id,expires_at) '+
+      'SELECT '+sqlText(photoTransferKeyHash(key))+',ss.society_id,ss.staff_id,ss.token_hash,'+sqlText(kind)+','+
+      (kind==='nid'?'NULL':id)+"::bigint,now()+interval '5 minutes' FROM vidyanidhi.staff_sessions ss "+
+      'WHERE ss.token_hash='+sqlText(session.tokenHash)+' AND ss.staff_id='+session.accountId+' AND ss.expires_at>now() '+
+      'AND (SELECT count(*) FROM vidyanidhi.photo_transfers WHERE consumed_at IS NULL AND expires_at>now())<100 '+
+      'RETURNING token_hash;',
+    'COMMIT;',
+  ].join(' '));
+  return inserted ? key : '';
+}
+
+// Metadata only (never the photo bytes): desktop/status polls stay cheap
+// even for a 4 MB NID side. A transfer is visible only while unconsumed,
+// unexpired, and its owning staff session is still alive.
+async function loadPhotoTransfer(key) {
+  const hash=photoTransferKeyHash(key);
+  if (!hash) return null;
+  const row=await query('SELECT t.kind,coalesce(t.target_id::text,\'\'),t.staff_id::text,t.session_token_hash,'+
+    'round(extract(epoch from t.expires_at)*1000)::bigint,t.phone_seen_at IS NOT NULL,'+
+    't.photo_bytes IS NOT NULL,t.back_bytes IS NOT NULL,coalesce(t.thumb_token_hash,\'\') '+
+    'FROM vidyanidhi.photo_transfers t JOIN vidyanidhi.staff_sessions ss '+
+    'ON ss.token_hash=t.session_token_hash AND ss.expires_at>now() '+
+    'AND (ss.society_id,ss.staff_id)=(t.society_id,t.staff_id) '+
+    'WHERE t.token_hash='+sqlText(hash)+' AND t.consumed_at IS NULL AND t.expires_at>now();');
+  if (!row) return null;
+  const [kind,id,staffId,sessionTokenHash,expires,phoneSeen,hasPhoto,hasBack,thumbTokenHash]=row.split('|');
+  return {kind,id,staffId,sessionTokenHash,expires:Number(expires),phoneSeen:phoneSeen==='t',
+    hasPhoto:hasPhoto==='t',hasBack:hasBack==='t',thumbTokenHash,
+    session:{accountId:staffId,tokenHash:sessionTokenHash}};
 }
 
 // Honest progress: phone seen, then each uploaded side. No fake percentage.
 function photoTransferProgress(transfer) {
   const nid=transfer.kind==='nid';
   const steps=nid?3:2;
-  const done=(transfer.phoneSeen?1:0)+(transfer.photo?1:0)+(nid&&transfer.back?1:0);
+  const done=(transfer.phoneSeen?1:0)+((transfer.photo||transfer.hasPhoto)?1:0)+
+    (nid&&(transfer.back||transfer.hasBack)?1:0);
   return Math.round(done/steps*100);
 }
 
-// Peek only: the transfer is consumed by consumeTransferredPhoto AFTER the
-// caller has saved, so a failed update/OCR never destroys the uploaded photo.
-function transferredPhoto(request,session,kind,id) {
-  const url=new URL(request.url,'http://localhost');
-  const token=url.searchParams.get('transfer');
-  const transfer=photoTransfers.get(token);
-  if (!transfer || transfer.session!==session || transfer.kind!==kind || transfer.id!==id || transfer.expires<=Date.now() || !transfer.photo) return null;
-  if (kind==='nid' && !transfer.back) return null;
-  return {photo:transfer.photo,type:transfer.type,back:transfer.back,backType:transfer.backType};
+function photoTransferTarget(kind,id) {
+  return kind==='nid' ? 'target_id IS NULL' : 'target_id='+id;
 }
 
-function consumeTransferredPhoto(request,session,kind,id) {
+// Peek only: the transfer is consumed by consumeTransferredPhoto (or the
+// atomic claim below) AFTER the caller has succeeded, so a failed save
+// or OCR never destroys the uploaded photo. NID sides are fetched in
+// separate queries: both together could exceed the psql output buffer.
+async function transferredPhoto(request,session,kind,id) {
   const url=new URL(request.url,'http://localhost');
-  const token=url.searchParams.get('transfer');
-  const transfer=photoTransfers.get(token);
-  if (transfer && transfer.session===session && transfer.kind===kind && transfer.id===id) photoTransfers.delete(token);
+  const hash=photoTransferKeyHash(url.searchParams.get('transfer'));
+  if (!hash || !session?.tokenHash) return null;
+  const own=' FROM vidyanidhi.photo_transfers t JOIN vidyanidhi.staff_sessions ss '+
+    'ON ss.token_hash=t.session_token_hash AND ss.expires_at>now() '+
+    'AND (ss.society_id,ss.staff_id)=(t.society_id,t.staff_id) '+
+    'WHERE t.token_hash='+sqlText(hash)+' AND t.staff_id='+session.accountId+
+    ' AND t.session_token_hash='+sqlText(session.tokenHash)+' AND t.kind='+sqlText(kind)+
+    ' AND t.'+photoTransferTarget(kind,id)+' AND t.consumed_at IS NULL AND t.expires_at>now()';
+  const front=await query("SELECT t.photo_type,encode(t.photo_bytes,'base64')"+own+
+    ' AND t.photo_bytes IS NOT NULL;', {timeout:8000});
+  if (!front) return null;
+  const [type,encoded]=front.split('|');
+  const result={photo:Buffer.from(encoded,'base64'),type};
+  if (kind==='nid') {
+    const back=await query("SELECT t.back_type,encode(t.back_bytes,'base64')"+own+
+      ' AND t.back_bytes IS NOT NULL;', {timeout:8000});
+    if (!back) return null;
+    const [backType,backEncoded]=back.split('|');
+    result.back=Buffer.from(backEncoded,'base64');
+    result.backType=backType;
+  }
+  return result;
+}
+
+// Atomic consume: exactly one caller wins, the uploaded bytes are
+// destroyed in the same update, and a duplicate confirm/OCR finds
+// nothing left to use.
+async function consumeTransferredPhoto(request,session,kind,id) {
+  const url=new URL(request.url,'http://localhost');
+  const hash=photoTransferKeyHash(url.searchParams.get('transfer'));
+  if (!hash || !session?.tokenHash) return false;
+  const consumed=await query('UPDATE vidyanidhi.photo_transfers SET consumed_at=clock_timestamp(),'+
+    'photo_bytes=NULL,photo_type=NULL,back_bytes=NULL,back_type=NULL,thumb_token_hash=NULL '+
+    'WHERE token_hash='+sqlText(hash)+' AND staff_id='+session.accountId+
+    ' AND session_token_hash='+sqlText(session.tokenHash)+' AND kind='+sqlText(kind)+
+    ' AND '+photoTransferTarget(kind,id)+' AND consumed_at IS NULL AND expires_at>now() '+
+    "AND photo_bytes IS NOT NULL AND (kind<>'nid' OR back_bytes IS NOT NULL) RETURNING token_hash;");
+  return Boolean(consumed);
+}
+
+// Confirm-and-save in one transaction for profile photos: the transfer
+// row is locked, marked consumed, and the photo written by saveSql
+// (which reads the claimed_type/claimed_bytes variables and returns the
+// saved id INTO saved_id). If the save scope no longer matches, the
+// whole transaction rolls back and the upload stays available for retry
+// within its expiry; a concurrent duplicate confirm blocks on the row
+// lock and then finds the transfer already consumed. Returns 'saved',
+// 'gone' (expired/consumed/not this session), or 'scope'.
+async function claimTransferredPhoto(request,session,kind,id,saveSql) {
+  const url=new URL(request.url,'http://localhost');
+  const hash=photoTransferKeyHash(url.searchParams.get('transfer'));
+  if (!hash || !session?.tokenHash) return 'gone';
+  try {
+    await query([
+      'BEGIN;',
+      'DO $claim$',
+      'DECLARE claimed_type text; claimed_bytes bytea; saved_id bigint;',
+      'BEGIN',
+      '  SELECT photo_type,photo_bytes INTO claimed_type,claimed_bytes '+
+        'FROM vidyanidhi.photo_transfers WHERE token_hash='+sqlText(hash)+
+        ' AND staff_id='+session.accountId+' AND session_token_hash='+sqlText(session.tokenHash)+
+        ' AND kind='+sqlText(kind)+' AND '+photoTransferTarget(kind,id)+
+        ' AND consumed_at IS NULL AND expires_at>clock_timestamp() AND photo_bytes IS NOT NULL FOR UPDATE;',
+      "  IF NOT FOUND THEN RAISE EXCEPTION 'photo transfer gone' USING ERRCODE='P0021'; END IF;",
+      '  UPDATE vidyanidhi.photo_transfers SET consumed_at=clock_timestamp(),photo_bytes=NULL,'+
+        'photo_type=NULL,back_bytes=NULL,back_type=NULL,thumb_token_hash=NULL WHERE token_hash='+sqlText(hash)+';',
+      '  '+saveSql,
+      "  IF saved_id IS NULL THEN RAISE EXCEPTION 'photo save scope' USING ERRCODE='P0020'; END IF;",
+      'END;',
+      '$claim$;',
+      'COMMIT;',
+    ].join(' '), {timeout:8000});
+    return 'saved';
+  } catch (error) {
+    if (error.databaseCode==='P0021') return 'gone';
+    if (error.databaseCode==='P0020') return 'scope';
+    throw error;
+  }
 }
 
 // The exact scope the confirm step enforces, checked at QR start (and again
@@ -2667,7 +2983,7 @@ function photoTransferDesktopPage(transfer, key) {
     '" data-nid="'+(nid?'1':'0')+'" data-ready="1"><div class="qr-countdown" role="img" '+
     'aria-label="QR মেয়াদ"><span>০৫:০০</span></div></div>';
   const retake=photoQrButton(transfer.kind,transfer.id,'আবার তুলুন (নতুন QR)');
-  const body=transfer.photo && (!nid || transfer.back)?
+  const body=(transfer.photo||transfer.hasPhoto) && (!nid || transfer.back||transfer.hasBack)?
     '<div class="qr-preview"><img src="/photo-transfer/image?key='+key+'" alt="'+(nid?'NID-এর সামনের ছবি':'পাঠানো ছবির পূর্বরূপ')+'" width="160">'+
     (nid?'<img src="/photo-transfer/image?key='+key+'&amp;side=back" alt="NID-এর পেছনের ছবি" width="160">':'')+'</div>'+
     countdownBox+
@@ -2676,16 +2992,16 @@ function photoTransferDesktopPage(transfer, key) {
       :'<form method="post" action="'+confirmRoute+'"><button>এই ছবি সংরক্ষণ করুন</button></form>')+
     retake+'<script>'+qrPollScript+'</script>':
     '<div class="qr-studio" id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+
-    '" data-nid="'+(nid?'1':'0')+'"'+(transfer.phoneSeen?' data-connected="1"':'')+(transfer.photo?' data-front-shown="1"':'')+'>'+
+    '" data-nid="'+(nid?'1':'0')+'"'+(transfer.phoneSeen?' data-connected="1"':'')+((transfer.photo||transfer.hasPhoto)?' data-front-shown="1"':'')+'>'+
     '<section class="qr-studio-scan"><h2>ফোন দিয়ে স্ক্যান করুন</h2><div class="qr-studio-code">'+
     '<img class="qr-assemble qr-code" src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="280" height="280"><img class="qr-studio-seal" src="'+logoPath+'" alt="" aria-hidden="true"></div>'+
     '<div class="qr-studio-time"><div class="qr-countdown" role="img" aria-label="QR পাঁচ মিনিট কার্যকর"><span>০৫:০০</span></div>'+
     '<div><strong>স্ক্যান করার সময় বাকি</strong>'+photoQrButton(transfer.kind,transfer.id,'নতুন QR তৈরি করুন')+'</div></div></section>'+
     '<section class="qr-studio-preview"><h2>ছবির পূর্বরূপ</h2><div class="qr-studio-photos">'+
-    (transfer.photo?'<img src="/photo-transfer/image?key='+key+'" alt="NID-এর সামনের ছবি" width="160">':
+    ((transfer.photo||transfer.hasPhoto)?'<img src="/photo-transfer/image?key='+key+'" alt="NID-এর সামনের ছবি" width="160">':
       '<p class="qr-empty-photo">'+(nid?'সামনের ছবির অপেক্ষায়':'পাঠানো ছবির অপেক্ষায়')+'</p>')+
     (nid?'<p class="qr-empty-photo">পেছনের ছবির অপেক্ষায়</p>':'')+'</div>'+
-    '<p id="qr-sync-status" role="status">'+(transfer.photo?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ফোনে QR স্ক্যান করে ছবি পাঠান।')+'</p>'+
+    '<p id="qr-sync-status" role="status">'+((transfer.photo||transfer.hasPhoto)?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ফোনে QR স্ক্যান করে ছবি পাঠান।')+'</p>'+
     '<div class="qr-progress"><i style="width:'+photoTransferProgress(transfer)+'%"></i></div></section>'+
     '<aside class="qr-studio-phone"><div class="qr-phone-screen"><span class="qr-phone-camera" aria-hidden="true"></span>'+
     '<strong data-qr-connection>'+ (transfer.phoneSeen?'ফোন যুক্ত হয়েছে':'ফোনের অপেক্ষায়')+'</strong></div>'+
@@ -2710,14 +3026,17 @@ async function photoTransfer(request,response,url) {
       return send(response,403,render('<p>QR ছবি সিঙ্ক বন্ধ আছে — অফিসের মাস্টার সুইচ ও আপনার QR অনুমতি, দুটোই চালু থাকতে হবে। অ্যাডমিনকে চালু করতে বলুন, অথবা সরাসরি ছবি আপলোড করুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     if (!(await photoTransferScope(session,kind,id,access)))
       return send(response,403,render('<p>'+photoScopeMessage(kind)+'</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
-    const key=startPhotoTransfer(session,kind,id);
+    const key=await startPhotoTransfer(session,kind,id);
     if (!key) return send(response,429,render('<p>একটু পরে আবার চেষ্টা করুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     return redirect(response,'/photo-transfer?key='+key);
   }
   const key=url.searchParams.get('key');
-  const transfer=photoTransfers.get(key);
-  if (!transfer || transfer.expires<=Date.now() || transfer.session.expiresAt<=Date.now()) return send(response,404,render(
+  const transfer=await loadPhotoTransfer(key);
+  if (!transfer) return send(response,404,render(
     '<h1>QR লিংকের মেয়াদ শেষ</h1><p>অফিসের পেজ থেকে নতুন QR খুলুন।</p>'+(session?'<p><a href="/members/nid">NID সিঙ্ক পেজ খুলুন</a> · <a href="/office">অফিসে ফিরুন</a></p>':'')));
+  // Permission and scope are rechecked on every transfer request against
+  // the owning officer, exactly as at QR start; a failure never deletes
+  // or consumes the uploaded photo.
   const transferAccess=await officerAccess(transfer.session);
   if(!transferAccess?.photoSync || transferAccess.temporary)
     return send(response,403,render('<p>QR ছবি সিঙ্ক বন্ধ আছে — অফিসের মাস্টার সুইচ ও QR অনুমতি, দুটোই চালু থাকতে হবে। অনুমতি চালু হলে মেয়াদের মধ্যে আবার চেষ্টা করুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
@@ -2725,45 +3044,70 @@ async function photoTransfer(request,response,url) {
     return send(response,403,render('<p>'+photoScopeMessage(transfer.kind)+'</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
   const phone='/photo-transfer/phone?key='+key;
   if (url.pathname==='/photo-transfer/phone') {
-    transfer.phoneSeen=true;
+    await query('UPDATE vidyanidhi.photo_transfers SET phone_seen_at=coalesce(phone_seen_at,now()) '+
+      'WHERE token_hash='+sqlText(photoTransferKeyHash(key))+' AND consumed_at IS NULL AND expires_at>now();');
     const nid=transfer.kind==='nid';
     const side=url.searchParams.get('side')==='back'?'back':'front';
-    if(nid && request.method==='GET' && side==='front' && transfer.photo && !transfer.back) return redirect(response,phone+'&side=back');
-    if(nid && request.method==='GET' && transfer.back) return send(response,200,render('<p>NID-এর দুই পাশ পৌঁছেছে। কম্পিউটারে নিবন্ধনের ফরম দেখুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
-    if (transfer.uploading || (nid ? (side==='back' ? !transfer.photo || transfer.back : transfer.photo) : transfer.photo))
+    if(nid && request.method==='GET' && side==='front' && transfer.hasPhoto && !transfer.hasBack) return redirect(response,phone+'&side=back');
+    if(nid && request.method==='GET' && transfer.hasBack) return send(response,200,render('<p>NID-এর দুই পাশ পৌঁছেছে। কম্পিউটারে নিবন্ধনের ফরম দেখুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
+    if (nid ? (side==='back' ? !transfer.hasPhoto || transfer.hasBack : transfer.hasPhoto) : transfer.hasPhoto)
       return send(response,409,render('<p>এই ধাপের ছবি ইতিমধ্যে পাঠানো হয়েছে অথবা আগের ধাপ বাকি।</p><p><a href="'+phone+'">আবার চেষ্টা করুন</a> · <a href="/office">অফিসে ফিরুন</a></p>'));
     const uploadRoute=phone+(nid && side==='back'?'&amp;side=back':'');
     if (request.method==='GET') return send(response,200,phonePhotoPage(nid,side,uploadRoute));
     if (!sameOrigin(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p><p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a></p>'));
-    transfer.uploading=true;
-    try {
-      const {photo,type,status}=await readProfilePhoto(request,nid?4000000:500000);
-      if (status) return send(response,status,render('<p>'+(nid?'৪ মেগাবাইট':'৫০০ কিলোবাইট')+' এর মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a>'));
-      if (transfer.expires<=Date.now() || photoTransfers.get(key)!==transfer || !(await officerAccess(transfer.session))?.photoSync) return send(response,409,render('<p>QR সিঙ্ক এখন পাওয়া যাচ্ছে না।</p><p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a> · <a href="/office">অফিসে ফিরুন</a></p>'));
-      if(nid && side==='back'){transfer.back=photo;transfer.backType=type;}
-      else {transfer.photo=photo;transfer.type=type;}
-      extendPhotoTransfer(key,transfer);
-      if(nid && side==='front') return redirect(response,phone+'&side=back');
-      transfer.thumbToken=randomBytes(12).toString('hex');
-      const thumb='<img class="phone-thumb" src="/photo-transfer/image?key='+key+'&amp;thumb='+transfer.thumbToken+'" alt="পাঠানো ছবি" width="160">';
-      return send(response,200,render(thumb+(nid?'<p>NID-এর দুই পাশ পাঠানো হয়েছে। অফিসের কম্পিউটারে ফিরে পূর্বরূপ দেখে “তথ্য পড়ুন” চাপুন।</p>':'<p>ছবি পাঠানো হয়েছে। অফিসের কম্পিউটারে ফিরে পূর্বরূপ দেখে সংরক্ষণ করুন।</p>')));
-    } finally { transfer.uploading=false; }
+    const {photo,type,status}=await readProfilePhoto(request,nid?4000000:500000);
+    if (status) return send(response,status,render('<p>'+(nid?'৪ মেগাবাইট':'৫০০ কিলোবাইট')+' এর মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a>'));
+    // The upload may have taken a while: recheck permission, scope and
+    // expiry, then store the side with one atomic update. The photo-null
+    // condition makes a duplicate or concurrent upload lose with 409,
+    // and each successful side buys five more minutes (capped at ten
+    // from now) so the officer is never rushed to the confirm step.
+    const uploadAccess=await officerAccess(transfer.session);
+    if (!uploadAccess?.photoSync || uploadAccess.temporary ||
+        !(await photoTransferScope(transfer.session,transfer.kind,transfer.id,uploadAccess)))
+      return send(response,409,render('<p>QR সিঙ্ক এখন পাওয়া যাচ্ছে না।</p><p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a> · <a href="/office">অফিসে ফিরুন</a></p>'));
+    const finalSide=!nid || side==='back';
+    const thumbToken=finalSide?randomBytes(32).toString('hex'):'';
+    const bytes="decode('"+photo.toString('base64')+"','base64')";
+    const extend="phone_seen_at=coalesce(phone_seen_at,now()),expires_at=least(now()+interval '10 minutes',expires_at+interval '5 minutes')";
+    const stored=await query('UPDATE vidyanidhi.photo_transfers SET '+
+      (nid && side==='back'
+        ? 'back_bytes='+bytes+',back_type='+sqlText(type)+',thumb_token_hash='+sqlText(photoTransferKeyHash(thumbToken))+','
+        : 'photo_bytes='+bytes+',photo_type='+sqlText(type)+(finalSide?',thumb_token_hash='+sqlText(photoTransferKeyHash(thumbToken)):'')+',')+
+      extend+' WHERE token_hash='+sqlText(photoTransferKeyHash(key))+
+      ' AND consumed_at IS NULL AND expires_at>now() AND '+
+      (nid && side==='back' ? "kind='nid' AND photo_bytes IS NOT NULL AND back_bytes IS NULL"
+                            : 'photo_bytes IS NULL')+
+      ' RETURNING token_hash;', {timeout:8000});
+    if (!stored) return send(response,409,render('<p>এই ধাপের ছবি ইতিমধ্যে পাঠানো হয়েছে অথবা আগের ধাপ বাকি।</p><p><a href="'+phone+'">আবার চেষ্টা করুন</a> · <a href="/office">অফিসে ফিরুন</a></p>'));
+    if(nid && side==='front') return redirect(response,phone+'&side=back');
+    const thumb='<img class="phone-thumb" src="/photo-transfer/image?key='+key+'&amp;thumb='+thumbToken+'" alt="পাঠানো ছবি" width="160">';
+    return send(response,200,render(thumb+(nid?'<p>NID-এর দুই পাশ পাঠানো হয়েছে। অফিসের কম্পিউটারে ফিরে পূর্বরূপ দেখে “তথ্য পড়ুন” চাপুন।</p>':'<p>ছবি পাঠানো হয়েছে। অফিসের কম্পিউটারে ফিরে পূর্বরূপ দেখে সংরক্ষণ করুন।</p>')));
   }
-  const thumbOk = url.pathname==='/photo-transfer/image' && transfer.thumbToken &&
-    url.searchParams.get('thumb')===transfer.thumbToken;
-  if (transfer.session!==session && !thumbOk) return send(response,403,render('<p>যে অফিস সেশন থেকে QR খুলেছেন, সেখানে ফিরে যান।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
+  // Desktop, status and image belong to the exact office session that
+  // opened the QR (same officer, same session token); the phone's
+  // thumbnail link is the one exception, as before.
+  const thumbHash=photoTransferKeyHash(url.searchParams.get('thumb'));
+  const thumbOk = url.pathname==='/photo-transfer/image' && Boolean(transfer.thumbTokenHash) &&
+    Boolean(thumbHash) && timingSafeEqual(Buffer.from(thumbHash),Buffer.from(transfer.thumbTokenHash));
+  const ownSession = session && String(session.accountId)===transfer.staffId &&
+    session.tokenHash===transfer.sessionTokenHash;
+  if (!ownSession && !thumbOk) return send(response,403,render('<p>যে অফিস সেশন থেকে QR খুলেছেন, সেখানে ফিরে যান।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
   if (url.pathname==='/photo-transfer/status') {
     const isNid=transfer.kind==='nid';
-    const hasFront=Boolean(transfer.photo);
-    const hasBack=Boolean(transfer.back);
-    return send(response,200,JSON.stringify({hasFront,hasBack,ready:hasFront && (!isNid || hasBack),
-      phoneSeen:Boolean(transfer.phoneSeen),progress:photoTransferProgress(transfer),
+    return send(response,200,JSON.stringify({hasFront:transfer.hasPhoto,hasBack:transfer.hasBack,
+      ready:transfer.hasPhoto && (!isNid || transfer.hasBack),
+      phoneSeen:transfer.phoneSeen,progress:photoTransferProgress(transfer),
       expiresAt:transfer.expires,remaining:Math.max(0,transfer.expires-Date.now())})/**/,'application/json; charset=utf-8');
   }
   if (url.pathname==='/photo-transfer/image') {
     const back=transfer.kind==='nid' && url.searchParams.get('side')==='back';
-    const photo=back?transfer.back:transfer.photo;
-    return photo?send(response,200,photo,back?transfer.backType:transfer.type):send(response,404,'');
+    const row=await query('SELECT coalesce('+(back?'back_type':'photo_type')+",''),coalesce(encode("+
+      (back?'back_bytes':'photo_bytes')+",'base64'),'') FROM vidyanidhi.photo_transfers "+
+      'WHERE token_hash='+sqlText(photoTransferKeyHash(key))+' AND consumed_at IS NULL AND expires_at>now();',
+      {timeout:8000});
+    const [type,encoded]=(row||'').split('|');
+    return encoded?send(response,200,Buffer.from(encoded,'base64'),type):send(response,404,'');
   }
   if (url.pathname==='/photo-transfer/qr') {
     const origin=publicOrigin();
@@ -2771,7 +3115,6 @@ async function photoTransfer(request,response,url) {
     return send(response,200,png.stdout,'image/png');
   }
   return send(response,200,photoTransferDesktopPage(transfer,key));
-
 }
 
 async function readProfilePhoto(request, maxBytes=500000) {
@@ -2839,12 +3182,21 @@ async function officerProfile(request,response,url) {
       return saved?redirect(response,route):send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি।</p>'));
     }
     if(url.searchParams.has('transfer')&&!access.photoSync)return send(response,403,render('<p>QR ছবি সিঙ্কের অনুমতি নেই।</p>'));
-    const {photo,type,status}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'officer',id)??{status:409}):await readProfilePhoto(request);
-    if (status===409) return send(response,409,render('<p>ছবির লিংকের মেয়াদ শেষ বা ছবি এখনো পৌঁছায়নি। নতুন QR খুলে আবার পাঠান।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
+    if (url.searchParams.has('transfer')) {
+      // Claim and save commit together; a scope failure rolls the claim
+      // back so the upload survives for retry, and a duplicate confirm
+      // can never save twice.
+      const outcome=await claimTransferredPhoto(request,session,'officer',id,
+        'UPDATE vidyanidhi.staff_accounts SET photo_type=claimed_type,photo_bytes=claimed_bytes'+
+        editableScope.slice(0,-1)+' RETURNING id INTO saved_id;');
+      if (outcome==='gone') return send(response,409,render('<p>ছবির লিংকের মেয়াদ শেষ বা ছবি এখনো পৌঁছায়নি। নতুন QR খুলে আবার পাঠান।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
+      if (outcome==='scope') return send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি বা অনুমতি বদলেছে। ছবি মেয়াদের মধ্যে থাকলে অনুমতি ঠিক করে আবার সংরক্ষণ করুন।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
+      return redirect(response,route);
+    }
+    const {photo,type,status}=await readProfilePhoto(request);
     if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
     const saved=await query("UPDATE vidyanidhi.staff_accounts SET photo_type="+sqlText(type)+",photo_bytes=decode('"+photo.toString('base64')+"','base64')"+editableScope.slice(0,-1)+' RETURNING id;');
     if (!saved) return send(response,404,render('<p>কর্মকর্তা পাওয়া যায়নি বা অনুমতি বদলেছে। ছবি মেয়াদের মধ্যে থাকলে অনুমতি ঠিক করে আবার সংরক্ষণ করুন।</p><a href="'+route+'">প্রোফাইলে ফিরুন</a>'));
-    consumeTransferredPhoto(request,session,'officer',id);
     return redirect(response,route);
   }
   const result=await query([
@@ -3352,7 +3704,7 @@ function memberLedgerTable(rows, money) {
   }).join('');
   return '<section class="directory-frame" aria-label="ঋণ ও সঞ্চয় লেনদেন লেজার"><div class="directory-table-wrap"><table class="directory-table ledger-table"><thead><tr>'+
     headers.map(([bn,en])=>'<th scope="col">'+bn+(en?'<small>'+en+'</small>':'')+'</th>').join('')+'</tr></thead><tbody>'+lines+
-    '</tbody></table>'+(lines?'':'<p class="approval-empty">এখনও কোনো লেনদেন নেই।</p>')+'</div></section>';
+    '</tbody></table>'+(lines?'':emptyState('▤','এখনও কোনো লেনদেন নেই।'))+'</div></section>';
 }
 
 async function memberProfile(request,response,url) {
@@ -3464,14 +3816,24 @@ async function memberProfile(request,response,url) {
   if (request.method === 'POST') {
     if (!(access.canEdit || access.canRegister) || !sameOrigin(request)) return send(response,403,render('<p>ছবি বদলানোর অনুমতি নেই।</p>'));
     if(url.searchParams.has('transfer')&&!access.photoSync)return send(response,403,render('<p>QR ছবি সিঙ্কের অনুমতি নেই।</p>'));
-    const {photo,type,status}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'member',id)??{status:409}):await readProfilePhoto(request);
-    if (status===409) return send(response,409,render('<p>ছবির লিংকের মেয়াদ শেষ বা ছবি এখনো পৌঁছায়নি। নতুন QR খুলে আবার পাঠান।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
+    if (url.searchParams.has('transfer')) {
+      // Claim and save commit together; a scope failure rolls the claim
+      // back so the upload survives for retry, and a duplicate confirm
+      // can never save twice.
+      const outcome=await claimTransferredPhoto(request,session,'member',id,
+        'UPDATE vidyanidhi.members SET photo_type=claimed_type,photo_bytes=claimed_bytes '+
+        'WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+
+        ' FOR SHARE OF a) RETURNING id INTO saved_id;');
+      if (outcome==='gone') return send(response,409,render('<p>ছবির লিংকের মেয়াদ শেষ বা ছবি এখনো পৌঁছায়নি। নতুন QR খুলে আবার পাঠান।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
+      if (outcome==='scope') return send(response,404,render('<p>'+photoScopeMessage('member')+' ছবি মেয়াদের মধ্যে থাকলে বরাদ্দ/অনুমতি ঠিক করে আবার সংরক্ষণ করুন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
+      return redirect(response,path);
+    }
+    const {photo,type,status}=await readProfilePhoto(request);
     if (status) return send(response,status,render('<p>৫০০ কিলোবাইটের মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     const result = await query("UPDATE vidyanidhi.members SET photo_type='" + type + "',photo_bytes=decode('" +
       photo.toString('base64') + "','base64') WHERE (society_id,id) IN (SELECT m.society_id,m.id " +
       scope + editPolicy + ' FOR SHARE OF a) RETURNING id;');
     if (!result) return send(response,404,render('<p>'+photoScopeMessage('member')+' ছবি মেয়াদের মধ্যে থাকলে বরাদ্দ/অনুমতি ঠিক করে আবার সংরক্ষণ করুন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
-    consumeTransferredPhoto(request,session,'member',id);
     return redirect(response,path);
   }
   const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,right(m.national_id,4) AS nid_suffix,a.display_name AS operator_name,a.photo_bytes IS NOT NULL AS operator_photo,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
@@ -3597,7 +3959,7 @@ async function memberProfile(request,response,url) {
   }).join('');
   const loanCycles = '<section id="loan-cycles" class="profile-panel profile-cycle-history"><h3>ঋণ চক্রের ইতিহাস</h3>'+(cycles.length ?
     '<div class="table-scroll"><table><thead><tr><th>চক্র</th><th>তারিখ</th><th>আবেদনের পরিমাণ</th><th>উদ্দেশ্য</th><th>অবস্থা</th><th>অবশিষ্ট</th></tr></thead><tbody>'+
-    cycleRows+'</tbody></table></div>':'<p class="profile-empty">ঋণের কোনো আবেদন বা চক্র নেই।</p>')+'</section>';
+    cycleRows+'</tbody></table></div>':emptyState('♧','ঋণের কোনো আবেদন বা চক্র নেই।'))+'</section>';
   const statusForm=access.role==='admin'?'<details class="profile-panel"><summary>সদস্যের অবস্থা বদলান</summary>'+
     '<form action="/members/status?id='+id+'" method="post"><label for="membership-status">সদস্যের অবস্থা</label>'+
     '<select id="membership-status" name="status">'+Object.entries(memberStatuses).map(([value,label])=>
@@ -3624,7 +3986,7 @@ async function memberProfile(request,response,url) {
   const wasEdited=['created','status_saved','basic_saved','identity_saved','contact_saved'].some(key=>url.searchParams.has(key));
   const tab=selectedTab==='cycles'?'cycles':(selectedTab==='documents' || wasEdited) && hasDetails?'documents':'ledger';
   const tabs = [['ledger','লেনদেন'],['cycles','ঋণ চক্র'],...(hasDetails?[['documents','তথ্য ও নথি']]:[])];
-  const profileTabs='<nav class="member-profile-tabs" aria-label="সদস্য প্রোফাইল বিভাগ">'+tabs.map(([key,label])=>
+  const profileTabs='<nav class="member-profile-tabs" data-vt="member-profile-tabs" aria-label="সদস্য প্রোফাইল বিভাগ">'+tabs.map(([key,label])=>
     '<a href="'+path+(key==='ledger'?'':'&amp;tab='+key)+(key==='documents'?'#documents':'')+'"'+(key===tab?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>';
   const meta = access.role==='credit_officer' && !canEdit ? '' :
     '<p>ফোন: '+(member.mobile?escapeHtml(member.mobile.slice(0,5))+'-XXXXXX':'তথ্য বাকি')+'</p>'+
@@ -3632,7 +3994,7 @@ async function memberProfile(request,response,url) {
     '<p>জাতীয় পরিচয়পত্র: '+(member.nid_suffix?'•••• '+escapeHtml(member.nid_suffix):'তথ্য বাকি')+'</p>';
   const previous = '<section class="profile-panel"><h3>পূর্ববর্তী ঋণ চক্র</h3>'+
     (completed.length?'<ul>'+completed.map(cycle=>'<li>'+loanOrdinal(cycle.cycle_no)+' ঋণ ('+moneyLabel(cycle.amount)+
-      ') · সম্পূর্ণ পরিশোধিত '+escapeHtml(memberDate(cycle.settled_on))+'</li>').join('')+'</ul>':'<p class="profile-empty">পরিশোধিত ঋণ চক্র নেই।</p>')+'</section>';
+      ') · সম্পূর্ণ পরিশোধিত '+escapeHtml(memberDate(cycle.settled_on))+'</li>').join('')+'</ul>':emptyState('♧','পরিশোধিত ঋণ চক্র নেই।'))+'</section>';
   const extra = accounts || activeLoan ? '<div class="profile-grid">'+
     (accounts?'<section class="profile-panel"><h3>সঞ্চয় হিসাব</h3><ul>'+accounts+'</ul><a href="/members/savings?id='+id+'&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a></section>':'')+
     (activeLoan?'<section class="profile-panel"><h3>চলমান ঋণ</h3>'+loanSummary+'</section>':'')+'</div>':'';
@@ -3655,9 +4017,32 @@ async function memberProfile(request,response,url) {
     '<p>ID: <bdi>'+escapeHtml(member.member_number)+'</bdi> '+memberStatusBadge(member.status)+'</p>'+meta+
     '<p class="profile-member-qr">সদস্য QR কোড <a href="'+qrPath+'"><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR"></a></p></div></div>'+
     '<div class="profile-overview-main">'+focusPanel+'<dl class="profile-metrics profile-three" aria-label="সদস্যের তিনটি প্রধান সংখ্যা">'+metrics.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+
-      (note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl>'+links+'</div></section>'+
+      (note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl>'+
+    profileRingPanel({paidInstallments:activeLoan?.paid_installments,totalInstallments:activeLoan?.installments,savingsLabel:moneyLabel(savings.savings_total)})+links+'</div></section>'+
     factsPanel+profileTabs+(tab==='cycles'?loanCycles+extra:tab==='documents'?details:ledger+previous)+
     '</div>',{directory:{action:'',breadcrumb},deskSession}));
+}
+
+// M3 profile ring: the installment fraction is real (paid/total from the
+// server loan query). Savings has no denominator, so it is shown as a plain
+// number next to the ring, never as an invented percentage.
+function profileRingPanel({paidInstallments=0,totalInstallments=0,savingsLabel=''}={}) {
+  const bn=new Intl.NumberFormat('bn-BD');
+  const total=Math.max(0,Number(totalInstallments)||0);
+  const paid=Math.min(total,Math.max(0,Number(paidInstallments)||0));
+  const savings='<div class="profile-ring-savings"><small>মোট সঞ্চয়</small><strong>'+escapeHtml(savingsLabel)+'</strong></div>';
+  if (!total) return '<section class="profile-ring-panel" aria-label="কিস্তি ও সঞ্চয়">'+
+    '<p class="profile-ring-none">চলমান ঋণের কিস্তি নেই।</p>'+savings+'</section>';
+  const circumference=2*Math.PI*34;
+  const filled=(circumference*paid/total).toFixed(2);
+  const label='কিস্তি '+bn.format(paid)+'/'+bn.format(total)+' পরিশোধিত';
+  return '<section class="profile-ring-panel" aria-label="কিস্তি ও সঞ্চয়">'+
+    '<figure class="profile-ring" role="img" aria-label="'+label+'। মোট সঞ্চয় '+escapeHtml(savingsLabel)+'">'+
+    '<svg viewBox="0 0 84 84" aria-hidden="true" focusable="false">'+
+    '<circle class="profile-ring-track" cx="42" cy="42" r="34"/>'+
+    '<circle class="profile-ring-value" cx="42" cy="42" r="34" style="--ring-filled:'+filled+';--ring-c:'+circumference.toFixed(2)+'" stroke-dasharray="'+filled+' '+circumference.toFixed(2)+'"/>'+
+    '<text class="profile-ring-count" x="42" y="47" text-anchor="middle">'+bn.format(paid)+'/'+bn.format(total)+'</text></svg>'+
+    '<figcaption>'+label+'</figcaption></figure>'+savings+'</section>';
 }
 
 function memberProfileFocus({status,overdue=0,today=0,missing=[],canCollect=false,canEdit=false}) {
@@ -3731,7 +4116,7 @@ async function memberNid(request,response,url) {
   nidReads++;
   try {
     if(url.searchParams.has('transfer')&&!access.photoSync)return page(403,'<p role="alert">QR ছবি সিঙ্কের অনুমতি নেই।</p>');
-    const {photo,type,status,back,backType}=url.searchParams.has('transfer')?(transferredPhoto(request,session,'nid','')??{status:409}):await readProfilePhoto(request,4000000);
+    const {photo,type,status,back,backType}=url.searchParams.has('transfer')?((await transferredPhoto(request,session,'nid',''))??{status:409}):await readProfilePhoto(request,4000000);
     if (status===409) return page(409,'<p role="alert">ছবির লিংকের মেয়াদ শেষ বা ছবিটি ইতিমধ্যে ব্যবহার হয়েছে। নতুন QR খুলুন।</p>');
     if (status) return page(status,'<p role="alert">৪ মেগাবাইটের মধ্যে JPG বা PNG ছবি দিন।</p>');
     const read=bytes=>new Promise((resolve,reject)=>{
@@ -3761,7 +4146,13 @@ async function memberNid(request,response,url) {
       const address=backText.match(/(?:ঠিকানা|Address)\s*[:：]\s*([^\n]+)/iu)?.[1];
       if(address && memberContactText(address,180)) draft.set('permanent_address',address.trim());
     }
-    consumeTransferredPhoto(request,session,'nid','');
+    // Consume only after a successful read. If a duplicate OCR already
+    // consumed this transfer, discard the draft document and say so
+    // instead of handing out the same NID twice.
+    if (url.searchParams.has('transfer') && !(await consumeTransferredPhoto(request,session,'nid',''))) {
+      if (session.nidDocument?.key===draft.get('nid_document')) delete session.nidDocument;
+      return page(409,'<p role="alert">ছবির লিংকের মেয়াদ শেষ বা ছবিটি ইতিমধ্যে ব্যবহার হয়েছে। নতুন QR খুলুন।</p>');
+    }
     return send(response,200,memberPage([], '',true,'',1,false,access.role,false,false,draft,false,false,false,
       [...draft.keys()].some(key=>key!=='nid_document')?'ছবি থেকে পাওয়া তথ্য মিলিয়ে নিন এবং ফাঁকা ঘর পূরণ করুন।':'ছবির তথ্য পড়া যায়নি। ঘরগুলো হাতে পূরণ করুন।'));
   } catch (error) {
@@ -3836,7 +4227,7 @@ function staffLabel(staff, roleLabel=officeRoles[staff.role] || 'কর্মক
 
 function renderMemberDirectory(rows, access, options) {
   const {role, canRegister, canAssign, canCollect, canEdit} = access;
-  const {page, filters, officers, operator, accountId, qrKey, todayRegistrations = 0, todayNidRegistrations = 0, tabCounts = {}} = options;
+  const {page, filters, officers, operator, accountId, qrReady, todayRegistrations = 0, todayNidRegistrations = 0, tabCounts = {}} = options;
   const number = new Intl.NumberFormat('bn-BD');
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const total = Number(rows[0]?.total_count || 0);
@@ -3849,13 +4240,13 @@ function renderMemberDirectory(rows, access, options) {
     '</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
   const stats = stat('♧','এই তালিকায় মোট সদস্য',number.format(total)+' জন')+
     officers.map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(staffLabel(item)),number.format(item.member_count)+' জন সদস্য')).join('')+
-    stat('▣','আজকের নিবন্ধন ও QR সিঙ্ক',number.format(todayRegistrations)+' জন আজ ('+number.format(todayNidRegistrations)+' NID QR) · '+(qrKey?'সিঙ্ক সক্রিয়':'প্রস্তুত'));
-  const qrLink = qrKey ? '/photo-transfer?key='+qrKey : '';
+    stat('▣','আজকের নিবন্ধন ও QR সিঙ্ক',number.format(todayRegistrations)+' জন আজ ('+number.format(todayNidRegistrations)+' NID QR) · '+(qrReady?'QR প্রস্তুত':'প্রস্তুত'));
+  // Rendering never creates a transfer (the raw key cannot be recovered
+  // from its stored hash); opening a QR is an explicit POST button.
   const qr = canRegister && access.photoSync ? '<details class="directory-qr" open><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
-    (qrKey?'<a href="'+qrLink+'"><img src="/photo-transfer/qr?key='+qrKey+'" alt="NID পাঠানোর QR বড় করে দেখুন"></a>':'')+
     '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
-  const registrationAction = canRegister ? (qrLink?'<a class="directory-primary" href="'+qrLink+'">▦ নতুন সদস্য (QR স্ক্যান করুন)</a>':
-    '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>') : '';
+  const registrationAction = canRegister ?
+    '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>' : '';
   const action=role==='admin'&&!filters.view?'<div class="directory-actions"><a href="'+escapeHtml(quickAssignmentLink({q:filters.q}))+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
   const statusFilters = [['','সবাই','all'],['regular','সক্রিয়/নিয়মিত','regular'],['overdue','বকেয়া/খেলাপি','overdue'],['no_loan','ঋণহীন','no_loan']];
   const tabCount = key => tabCounts[key]==null ? '' : ' <span class="tab-count">'+number.format(Number(tabCounts[key]))+'</span>';
@@ -3886,7 +4277,10 @@ function renderMemberDirectory(rows, access, options) {
     const more = '<details class="directory-action-menu"><summary aria-label="আরও কাজ">⋮</summary><a href="/members/savings?id='+id+'">সঞ্চয় হিসাব</a>'+
       (canAssign && active?'<a href="/members/assignment?id='+id+'">কর্মকর্তা বরাদ্দ</a>':'')+
       (active && (role==='admin'||own)?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</details>';
-    return '<tr data-motion="waterfall" style="--row-i:'+Math.min(rowIndex,14)+'"><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
+    const collectHref = canCollect&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active ? '/members/collection?id='+id : '';
+    return '<tr data-motion="waterfall" style="--row-i:'+Math.min(rowIndex,14)+'" data-member-name="'+escapeHtml(row.full_name)+'" data-member-number="'+escapeHtml(row.member_number)+
+      '" data-member-summary="'+escapeHtml(status+' · '+cycle+' · সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0))+'" data-profile-href="'+profile+'"'+
+      (collectHref?' data-collect-href="'+collectHref+'"':'')+'><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
        '<small>সদস্য নম্বর: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small><span class="member-preview" role="note"><strong>'+escapeHtml(row.full_name)+'</strong><span>সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0)+'</span><span>'+escapeHtml(status)+' · '+escapeHtml(cycle)+'</span><span>'+officer+'</span></span>'+
       (row.officer_name?'<small>'+officer+'</small>':'')+'</div></div></td>'+
       '<td data-label="দায়িত্বপ্রাপ্ত অফিসার"><span class="directory-pill">'+officer+'</span></td><td data-label="ঋণ চক্র">'+cycle+progress+'</td>'+
@@ -3913,7 +4307,7 @@ function renderMemberDirectory(rows, access, options) {
     '<div class="directory-hero'+(qr?'':' no-qr')+'"><div class="member-directory-stats">'+stats+'</div>'+qr+'</div>'+
     '<section class="directory-frame"><div class="directory-filters"><form action="/members" method="get">'+retainedFields+officerSelect+
     '<input type="search" name="q" maxlength="100" aria-label="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন" placeholder="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন…" value="'+escapeHtml(filters.q || '')+'"><button>খুঁজুন</button></form>'+
-    '<nav class="directory-segments liquid-tabs" data-motion="liquid-tab" aria-label="ঋণের অবস্থা">'+tabs+'</nav></div>'+
+    '<nav class="directory-segments liquid-tabs" data-motion="liquid-tab" data-vt="member-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav></div>'+
     (tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map(([bn,en])=>'<th scope="col">'+bn+'<small>'+en+'</small></th>').join('')+
       '</tr></thead><tbody>'+tableRows+'</tbody></table></div>':'')+pagination+'</section>'+
     (misc?'<p class="member-meta">'+misc+'</p>':''), {directory:{action},deskSession,navActive:filters.view?'savings':''});
@@ -4029,7 +4423,7 @@ async function members(request, response, url) {
   ) || '{"today":0,"today_nid":0}');
   return send(response,200,renderMemberDirectory(rows,{...access,canCollect:canCollectFrom(request,access)},{
     page,filters,officers:officerOptions,operator,accountId:String(session.accountId),
-    qrKey:access.canRegister&&access.photoSync?startPhotoTransfer(session,'nid','',true):'',
+    qrReady:access.canRegister&&access.photoSync,
     tabCounts,
     todayRegistrations: Number(regStats.today || 0),
     todayNidRegistrations: Number(regStats.today_nid || 0),
@@ -4346,7 +4740,7 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
     '<div class="amount-presets" role="group" aria-label="দ্রুত পরিমাণ">' +
     (Number(member.installment_due)>0?'<button type="button" data-preset-amount="'+escapeHtml(member.installment_due)+'">কিস্তি ৳'+bnMoney.format(Number(member.installment_due))+'</button><button type="button" data-preset-amount="'+escapeHtml(Number(member.installment_due)*2)+'">২ কিস্তি</button>':'') +
     '<button type="button" data-preset-amount="500">৳৫০০</button><button type="button" data-preset-amount="1000">৳১,০০০</button></div>'+
-    '<span class="aday-vessels" data-motion="money-flow" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:0%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:0%"></i></span></span>'+
+    '<span class="aday-vessels" data-motion="money-flow" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="--fill:0"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="--fill:0"></i></span></span>'+
     '<output class="collection-allocation" id="allocation-preview" aria-live="polite" data-due="'+escapeHtml(member.installment_due??'0')+'"></output>'+
     '<p class="member-meta">টাকার ভাগ: এক রসিদে সর্বোচ্চ একটি পূর্ণ কিস্তি কাটবে — একাধিক কিস্তি বকেয়া থাকলেও বাকি টাকা সঞ্চয়ে যাবে। ' +
     'কিস্তির চেয়ে কম জমা দিলে পুরো টাকাই সঞ্চয়ে যাবে। জমা কিস্তির দ্বিগুণ বা বেশি হলে নিচের ঘরে টিক দিয়ে এই ভাগ নিশ্চিত করুন।</p>' +
@@ -4547,9 +4941,9 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
       '</tr>';
   }).join('');
 
-  const auditTable = '<section class="directory-frame" style="margin-bottom:1.25rem">' +
-    '<div class="directory-filters" style="justify-content:space-between">' +
-    '<form method="get" action="/reports/daily" style="flex:0 1 auto"><label for="report-day" style="margin:0">হিসাবের তারিখ</label>' +
+  const auditTable = '<section class="directory-frame report-audit-frame">' +
+    '<div class="directory-filters report-audit-filters">' +
+    '<form class="report-audit-form" method="get" action="/reports/daily"><label class="report-audit-label" for="report-day">হিসাবের তারিখ</label>' +
     '<input id="report-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
     '<button type="submit">রিপোর্ট দেখুন</button></form>' +
     ((role === 'admin' || role === 'manager') ? '<div class="directory-actions"><a class="directory-primary" href="' + cashbookUrl + '">▣ '+(report.closed?'সমাপনী দেখুন':'নির্বাচিত দিনের সমাপনী')+'</a></div>' : '') +
@@ -4708,7 +5102,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     const receipt = row.receipt_id ? '<a class="collection-receipt" href="/print/receipt?id='+escapeHtml(row.receipt_id)+'">▤ রসিদ দেখুন</a><small>'+source+'</small>' : '';
     const state = entryDay ? dueLabel(row) : row.receipt_cycle ? loanOrdinal(row.receipt_cycle)+' ঋণ' : 'আদায় নেই';
     const vesselTotal=Math.max(1,Number(row.installment_total||0)+Number(row.savings_total||0)+Number(row.fund_total||0));
-    const account = '<span class="aday-vessels" data-motion="money-flow" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:'+Math.round(Number(row.installment_total||0)/vesselTotal*100)+'%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:'+Math.round(Number(row.savings_total||0)/vesselTotal*100)+'%"></i></span></span>'+
+    const account = '<span class="aday-vessels" data-motion="money-flow" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="--fill:'+(Number(row.installment_total||0)/vesselTotal).toFixed(3)+'"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="--fill:'+(Number(row.savings_total||0)/vesselTotal).toFixed(3)+'"></i></span></span>'+
       '<span class="collection-account-line">কিস্তি '+part('installment',row.installment_total)+'</span>'+
       '<span class="collection-account-line">সঞ্চয় '+part('savings',row.savings_total)+'</span>'+
       (Number(row.fund_total||0)>0?'<span class="collection-account-line">আপৎকালীন তহবিল '+part('fund',row.fund_total)+'</span>':'')+
@@ -4717,7 +5111,9 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       ' · ঋণ বাকি '+(row.loan_remaining==null?'নেই':taka(row.loan_remaining))+
       ' · সঞ্চয় '+(row.savings_balance==null?'তথ্য নেই':taka(row.savings_balance))+'</span>';
     const entryState=submit||receipt?'':'<span class="entry-disabled" aria-disabled="true">'+(!row.eligible?'বরাদ্দ নেই · এন্ট্রি বন্ধ':!entryDay?'পুরোনো দিন · এন্ট্রি বন্ধ':!canCollect?'এন্ট্রির অনুমতি নেই':'অন্য অফিসারের বরাদ্দ · এন্ট্রি বন্ধ')+'</span>';
-    return '<tr><td data-label="সদস্য">'+person(row)+'</td><td data-label="অবস্থা">'+escapeHtml(state)+'</td>'+
+    return '<tr data-member-name="'+escapeHtml(row.full_name)+'" data-member-number="'+escapeHtml(row.member_number)+
+      '" data-member-summary="'+escapeHtml(state+' · বকেয়া '+(Number(row.arrears_count)>0?bn.format(Number(row.arrears_count))+' কিস্তি':'নেই')+' · সঞ্চয় '+(row.savings_balance==null?'তথ্য নেই':taka(row.savings_balance)))+
+      '" data-profile-href="/members/profile?id='+id+'"'+(submit?' data-collect-href="/members/collection?id='+id+'"':'')+'><td data-label="সদস্য">'+person(row)+'</td><td data-label="অবস্থা">'+escapeHtml(state)+'</td>'+
       '<td data-label="আজকের হিসাব">'+account+'</td><td data-label="কাজ">'+submit+receipt+entryState+'</td></tr>';
   }).join('');
   const hasEntry = entryDay && report.rows.some(row=>canEnterForRow(row) && row.eligible);
@@ -5158,8 +5554,7 @@ async function termDepositPolicy(request,response,url) {
     "SELECT coalesce(json_agg(p ORDER BY p.id DESC),'[]'::json) FROM (SELECT p.id,p.annual_rate::text,p.term_months,p.early_mode,p.early_note,"+
     "to_char(p.recorded_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI') AS recorded, a.username AS admin FROM vidyanidhi.term_deposit_policies p "+
     'JOIN vidyanidhi.staff_accounts a ON (a.society_id,a.id)=(p.society_id,p.recorded_by) WHERE p.society_id='+singleSociety+
-    ' AND p.kind='+sqlText(kind)+' ORDER BY p.id DESC LIMIT 20) p;'
-  ));
+    ' AND p.kind='+sqlText(kind)+' ORDER BY p.id DESC LIMIT 20) p;',reportQueryOptions));
   const latest=history[0];
   const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const form=access.role==='admin'?'<h2>নতুন সংস্করণ সংরক্ষণ</h2><form method="post" action="'+path+'"><label>বার্ষিক লাভের হার (%)'+
@@ -5243,13 +5638,13 @@ async function termDepositRegister(request, response, url) {
     'FROM vidyanidhi.term_deposit_contracts t JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) ' +
     'LEFT JOIN vidyanidhi.term_deposit_policies policy ON policy.id=t.policy_id AND policy.society_id=t.society_id ' +
     'LEFT JOIN vidyanidhi.fdr_deposit_postings funding ON (funding.society_id,funding.contract_id)=(t.society_id,t.id) ' +
-    'WHERE t.society_id='+singleSociety+' AND t.kind='+sqlText(kind)+' ORDER BY t.id DESC LIMIT 51 OFFSET '+((page-1)*50)+') r;'
-  ));
+    'WHERE t.society_id='+singleSociety+' AND t.kind='+sqlText(kind)+' ORDER BY t.id DESC LIMIT 51 OFFSET '+((page-1)*50)+') r;',
+    reportQueryOptions));
   const format = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const latest = access.role === 'admin' ? JSON.parse(await query(
     "SELECT coalesce((SELECT row_to_json(p)::text FROM (SELECT id::text, annual_rate::text, term_months FROM vidyanidhi.term_deposit_policies WHERE society_id=" +
-    singleSociety + " AND kind=" + sqlText(kind) + " ORDER BY id DESC LIMIT 1) p),'null');"
-  )) : null;
+    singleSociety + " AND kind=" + sqlText(kind) + " ORDER BY id DESC LIMIT 1) p),'null');",
+    reportQueryOptions)) : null;
   const adminForm = policy => '<details'+(error?' open':'')+'><summary>'+(policy?'নতুন ':'পুরোনো ')+label+' চুক্তি যোগ করুন</summary><form method="post" action="'+route+'?kind='+kind+'">'+
     (policy?'<input type="hidden" name="policy" value="'+escapeHtml(policy.id)+'"><p>সংস্করণ '+format.format(policy.id)+' · '+format.format(policy.annual_rate)+'% বার্ষিক · '+format.format(policy.term_months)+' মাস</p>':'')+
     '<label>সদস্য নম্বর<input name="member" maxlength="32" required></label><label>চুক্তি নম্বর<input name="reference" maxlength="60" required></label>'+
@@ -5389,8 +5784,7 @@ async function termDepositSettlement(request,response,url) {
     'LEFT JOIN vidyanidhi.term_deposit_policies p ON (p.society_id,p.kind,p.id)=(t.society_id,t.kind,t.policy_id) '+
     'LEFT JOIN vidyanidhi.fdr_deposit_postings f ON (f.society_id,f.contract_id)=(t.society_id,t.id) '+
     'LEFT JOIN vidyanidhi.term_deposit_settlements s ON (s.society_id,s.contract_id)=(t.society_id,t.id) '+
-    'WHERE t.society_id='+singleSociety+' AND t.id='+id+') r;'
-  ) || 'null');
+    'WHERE t.society_id='+singleSociety+' AND t.id='+id+') r;',reportQueryOptions) || 'null');
   let row=await loadRow();
   if (!row) return send(response,404,render('<p>চুক্তি পাওয়া যায়নি।</p>'));
   let error='';
@@ -5783,6 +6177,20 @@ function renderAllocationPreview() {
 
   const digits = text => text.replace(/[০-৯]/g,digit=>String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
   const groupedAmount = /^[1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3}(?:\.[0-9]{1,2})?$/;
+  // M4 gate: while the >=2x warning is showing, nothing may submit until
+  // its tick is given — real submit, drag knob, hold and keypad alike.
+  // Server validation is unchanged; this only mirrors it in the UI.
+  function syncGate(field) {
+    const { warning, checkbox } = confirmations.get(field);
+    const gated = !warning.hidden && !checkbox.checked;
+    field.form.dataset.allocationGated = gated ? '1' : '';
+    for (const btn of field.form.querySelectorAll(
+      'button[type="submit"],button:not([type]),.drag-confirm-knob,.hold-confirm')) {
+      btn.disabled = gated;
+      if (gated) btn.setAttribute('aria-disabled','true');
+      else btn.removeAttribute('aria-disabled');
+    }
+  }
   function update(field, reset = false) {
     const value = digits(field.value.trim());
     const text = groupedAmount.test(value) ? value.replaceAll(',','') : value;
@@ -5797,7 +6205,8 @@ function renderAllocationPreview() {
     if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(text) || Number(text)<=0) {
       if (output) output.textContent='';
       for (const part of parts) part.textContent=part.dataset.original || taka(0);
-      for (const fill of container.querySelectorAll('[data-vessel]')) fill.style.height='0%';
+      for (const fill of container.querySelectorAll('[data-vessel]')) fill.style.setProperty('--fill','0');
+      syncGate(field);
       return;
     }
     const total = Math.round(Number(text)*100);
@@ -5808,7 +6217,7 @@ function renderAllocationPreview() {
     for (const part of parts) part.textContent=part.dataset.collectionPart==='fund'?(part.dataset.original||taka(0)):taka(part.dataset.collectionPart==='installment'?installment:savings);
     for (const fill of container.querySelectorAll('[data-vessel]')) {
       const val=fill.dataset.vessel==='installment'?installment:savings;
-      fill.style.height=(total?Math.round(val/total*100):0)+'%';
+      fill.style.setProperty('--fill', total ? (val/total).toFixed(3) : '0');
     }
     if (output) output.textContent=fund?'সম্ভাব্য ভাগ · আপৎকালীন তহবিল '+taka(total):
       'সম্ভাব্য ভাগ · কিস্তি '+taka(installment)+' · সঞ্চয় '+taka(savings);
@@ -5818,6 +6227,7 @@ function renderAllocationPreview() {
       checkbox.disabled = false;
       checkbox.required = true;
     }
+    syncGate(field);
   }
 
   function showSelectedMember() {
@@ -5868,6 +6278,7 @@ function renderAllocationPreview() {
     if (submit) submit.before(warning);
     else field.form.append(warning);
     confirmations.set(field,{warning,summary,checkbox});
+    checkbox.addEventListener('change',()=>syncGate(field));
     field.addEventListener('input',()=>update(field,true));
     field.addEventListener('focus',()=>{
       if (groupedAmount.test(digits(field.value))) {
@@ -5902,7 +6313,7 @@ function renderAllocationPreview() {
       btn.setAttribute('aria-label', key==='⌫' ? 'শেষ অঙ্ক মুছুন' : key==='✓' ? 'জমা দিন' : key);
       btn.addEventListener('click',()=>{
         if (key==='⌫') field.value=field.value.slice(0,-1);
-        else if (key==='✓') { field.form.requestSubmit(); return; }
+        else if (key==='✓') { if (!field.form.dataset.allocationGated) field.form.requestSubmit(); return; }
         else field.value+=key;
         field.dispatchEvent(new Event('input',{bubbles:true})); field.focus();
       });
@@ -5913,7 +6324,7 @@ function renderAllocationPreview() {
     hold.textContent = reduced ? 'জমা দিন' : 'চেপে ধরে জমা দিন';
     hold.setAttribute('aria-label', reduced ? 'জমা দিন' : 'চেপে ধরে জমা দিন। কীবোর্ডে Enter বা Space চাপলেও জমা হবে');
     let timer;
-    const confirm = () => field.form.requestSubmit();
+    const confirm = () => { if (field.form.dataset.allocationGated) return; field.form.requestSubmit(); };
     const start = event => {
       if (reduced || (event.pointerType === 'mouse' && event.button !== 0)) return;
       hold.classList.add('holding');
@@ -6261,8 +6672,8 @@ async function closingOverview(request,response,url) {
     "SELECT json_build_object('today',count(*) FILTER (WHERE business_day=" + sqlText(today) + "::date)," +
     "'month',count(*) FILTER (WHERE business_day >= " + sqlText(month.start) + "::date AND business_day < " + sqlText(month.end) + "::date)," +
     "'year',count(*) FILTER (WHERE business_day >= " + sqlText(year.start) + "::date AND business_day < " + sqlText(year.end) + "::date)," +
-    "'latest',max(business_day)) FROM vidyanidhi.cash_closings WHERE society_id=" + singleSociety + ';'
-  ));
+    "'latest',max(business_day)) FROM vidyanidhi.cash_closings WHERE society_id=" + singleSociety + ';',
+    reportQueryOptions));
   const number=new Intl.NumberFormat('bn-BD');
   const date=new Intl.DateTimeFormat('bn-BD',{dateStyle:'long',timeZone:'Asia/Dhaka'});
   const showDay=value=>date.format(new Date(value+'T00:00:00Z'));
@@ -6272,8 +6683,8 @@ async function closingOverview(request,response,url) {
     "SELECT json_build_object('month',EXISTS(SELECT 1 FROM vidyanidhi.account_period_closings WHERE society_id="+singleSociety+
     " AND period_kind='month' AND starts_on="+sqlText(month.start)+"::date),'year',EXISTS(SELECT 1 FROM vidyanidhi.account_period_closings WHERE society_id="+singleSociety+
     " AND period_kind='year' AND starts_on="+sqlText(year.start)+"::date),'closed_months',(SELECT count(*) FROM vidyanidhi.account_period_closings WHERE society_id="+singleSociety+
-    " AND period_kind='month' AND starts_on >= "+sqlText(year.start)+"::date AND starts_on < "+sqlText(year.end)+"::date));"
-  ));
+    " AND period_kind='month' AND starts_on >= "+sqlText(year.start)+"::date AND starts_on < "+sqlText(year.end)+"::date));",
+    reportQueryOptions));
   const finalize=(period,label,available)=>available && access.role==='admin' && !periods[period]?
     '<details><summary>'+label+' চূড়ান্ত করুন</summary><form method="post" action="'+path+'"><label><input name="reviewed" value="yes" type="checkbox" required> হিসাব যাচাই করেছি</label>'+
     '<button name="period" value="'+period+'">'+label+' বন্ধ করুন</button></form></details>':'';
@@ -6337,7 +6748,7 @@ function cashbookPage(date, report, role, notice = '', countedInput = '') {
          '<p class="scale-formula scale-formula-small">আগের বইয়ের নগদ ' + money(report.opening) +
          ' + প্রাপ্তি ' + money(report.received) + ' − প্রদান ' + money(report.paid) +
          ' = বইয়ের নগদ ' + money(report.closing) + '</p>' +
-         '<div class="scale-beam" style="transform:rotate(' + tilt.toFixed(2) + 'deg)">' +
+         '<div class="scale-beam" style="--tilt:' + tilt.toFixed(2) + 'deg">' +
          '<span class="scale-pan scale-in">বইয়ের নগদ<br><strong>' + money(report.closing) + '</strong>' +
          '<small>খাতা অনুযায়ী দিনশেষের নগদ</small></span>' +
          '<span class="scale-post" aria-hidden="true">⚖</span>' +
@@ -7009,7 +7420,7 @@ const auditLabels = {
   collection_recorded: 'আদায় নথিভুক্ত', savings_posted: 'সঞ্চয় পোস্ট',
   loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
   loan_second_approved: 'ঋণের দ্বিতীয় অনুমোদন', loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
-  staff_signed_in:'লগইন', staff_signed_out:'লগ আউট', staff_locked:'নিষ্ক্রিয়তায় লক', officer_created:'অফিসার অ্যাকাউন্ট তৈরি', permission_changed:'পারমিশন পরিবর্তন', officer_password_reset:'অফিসারের পাসওয়ার্ড রিসেট', officer_disabled:'অফিসার নিষ্ক্রিয়', officer_enabled:'অফিসার সক্রিয়', pin_set:'PIN সেট', pin_reset:'PIN রিসেট', pin_login_failed:'ভুল PIN',
+  staff_signed_in:'লগইন', staff_signed_out:'লগ আউট', staff_locked:'নিষ্ক্রিয়তায় লক', officer_switch:'অফিসার বদল', officer_created:'অফিসার অ্যাকাউন্ট তৈরি', permission_changed:'পারমিশন পরিবর্তন', officer_password_reset:'অফিসারের পাসওয়ার্ড রিসেট', officer_disabled:'অফিসার নিষ্ক্রিয়', officer_enabled:'অফিসার সক্রিয়', pin_set:'PIN সেট', pin_reset:'PIN রিসেট', pin_login_failed:'ভুল PIN',
   settlement_proposed:'নিষ্পত্তির প্রস্তাব', settlement_approved:'নিষ্পত্তি অনুমোদন', settlement_rejected:'নিষ্পত্তি নাকচ',
 };
 
@@ -7438,12 +7849,18 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       const nextEmail=validEmail(nextEmailRaw)?nextEmailRaw:'';
       const session = activeSession(request);
       if((nextRole||nextEmail)&&session&&!(await officerAccess(session))?.sharedPc)return redirect(response,'/office');
-      if (session) {
-        for (const [key,transfer] of photoTransfers) {
-          if (transfer.session === session) photoTransfers.delete(key);
-        }
-      }
-      if(session){try{await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+sqlText('staff_signed_out')+','+sqlText('logout')+' FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+' AND society_id='+singleSociety+';');}catch{}}
+      // Deleting the staff session below cascades its photo transfers.
+      if(session){try{
+        // Shared-PC officer switch (name card, no PIN): record who handed
+        // over to whom, "A → B", instead of a plain sign-out.
+        if(nextEmail) await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) '+
+          'SELECT a.society_id,a.id,'+sqlText('officer_switch')+','+
+          "coalesce(nullif(btrim(a.display_name),''),a.username)||' → '||coalesce(nullif(btrim(b.display_name),''),"+sqlText(nextEmail)+') '+
+          'FROM vidyanidhi.staff_accounts a LEFT JOIN vidyanidhi.staff_accounts b '+
+          'ON b.society_id=a.society_id AND b.username='+sqlText(nextEmail)+
+          ' WHERE a.id='+session.accountId+' AND a.society_id='+singleSociety+';');
+        else await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+sqlText('staff_signed_out')+','+sqlText('logout')+' FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+' AND society_id='+singleSociety+';');
+      }catch{}}
       await revokeOfficeSession(request);
       response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
       return redirect(response, loginPath(nextRole,'',nextEmail));
@@ -7461,9 +7878,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
         return send(response,403,JSON.stringify({error:'not-shared'}),'application/json; charset=utf-8');
       await loadOfficerIdentity(request,response,lockSession);
       const lockEmail = response.officeIdentity?.email || '';
-      for (const [key,transfer] of photoTransfers) {
-        if (transfer.session === lockSession) photoTransfers.delete(key);
-      }
+      // Deleting the staff session below cascades its photo transfers.
       try{await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+sqlText('staff_locked')+','+sqlText('idle-lock')+' FROM vidyanidhi.staff_accounts WHERE id='+lockSession.accountId+' AND society_id='+singleSociety+';');}catch{}
       await revokeOfficeSession(request);
       response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
@@ -7550,8 +7965,8 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (access.role==='admin') return redirect(response,adminDashboardPath);
       const date = localReportDate.format(new Date());
       const summary=await officeSummary(session,date);
-      const qrKey=access.canRegister && access.photoSync ? startPhotoTransfer(session,'nid','',true) : '';
-      return send(response,200,officeDashboard(access.role,date,summary,session.accountId,qrKey,access.sharedPc));
+      return send(response,200,officeDashboard(access.role,date,summary,session.accountId,
+        access.canRegister && access.photoSync,access.sharedPc));
     }
     return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
   } catch (error) {
@@ -7579,4 +7994,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .catch(error => { console.error(error.message); process.exit(1); });
 }
 
-export { assertUtf8Encoding, phonePhotoPage, photoTransferDesktopPage, readProfilePhoto, officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberMissingGroups, photoTransferProgress, extendPhotoTransfer, securityHeaders, adminMasterPage, loginPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
+export { assertUtf8Encoding, phonePhotoPage, photoTransferDesktopPage, readProfilePhoto, officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberMissingGroups, photoTransferProgress, securityHeaders, adminMasterPage, loginPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, profileRingPanel, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, claimTransferredPhoto, loadPhotoTransfer, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };

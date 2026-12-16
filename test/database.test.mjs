@@ -56,6 +56,37 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(continued.status,200);
     assert.ok((await continued.json()).remaining>1700000);
     assert.match(continued.headers.get('set-cookie'),/Max-Age=1800/);
+    // B2: four correct logins at once must all succeed (the concurrency
+    // gate counts failures, never valid officers), each with its own
+    // cookie/session.
+    const concurrent = await Promise.all([1,2,3,4].map(() => fetch(running.origin+'/login',{
+      method:'POST',redirect:'manual',headers:{origin:running.origin,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({email:'session@example.test',password}),
+    })));
+    assert.deepEqual(concurrent.map(r=>r.status),[303,303,303,303]);
+    const concurrentCookies = concurrent.map(r=>r.headers.get('set-cookie').split(';',1)[0]);
+    assert.equal(new Set(concurrentCookies).size,4,'each concurrent login gets its own session cookie');
+    assert.equal(sql('SELECT count(DISTINCT token_hash) FROM vidyanidhi.staff_sessions;'),'5');
+    for (const concurrentCookie of concurrentCookies) {
+      const out = await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',
+        headers:{cookie:concurrentCookie,origin:running.origin,'x-office-account':account}});
+      assert.equal(out.status,303);
+      await out.arrayBuffer();
+    }
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'1');
+    // M7: shared-PC handover logout records officer_switch "A → B".
+    const handoverLogin = await fetch(running.origin+'/login',{method:'POST',redirect:'manual',
+      headers:{origin:running.origin,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({email:'session@example.test',password})});
+    assert.equal(handoverLogin.status,303);
+    const handoverCookie = handoverLogin.headers.get('set-cookie').split(';',1)[0];
+    const handover = await fetch(running.origin+'/logout?next_email=officer%40example.test',
+      {method:'POST',redirect:'manual',headers:{cookie:handoverCookie,origin:running.origin,'x-office-account':account}});
+    assert.equal(handover.status,303);
+    await handover.arrayBuffer();
+    assert.match(sql("SELECT target FROM vidyanidhi.audit_events WHERE event_type='officer_switch' ORDER BY id DESC LIMIT 1;"),
+      / → officer@example\.test$/);
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'1');
     if (process.env.VIDYANIDHI_BENCHMARK) {
       for (const path of ['/reports/annual','/reports/cashbook']) {
         const start=performance.now();
@@ -72,11 +103,13 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const dashboard=await fetch(running.origin+'/office/admin-dashboard',{headers,redirect:'manual'});
     assert.equal(dashboard.status,200);
     const dashboardHtml=await dashboard.text();
-    assert.match(dashboardHtml,/অফিস সেটআপ/);
+    assert.match(dashboardHtml,/সেটআপ অগ্রগতি/);
+    assert.match(dashboardHtml,/০ \/ ৬ ধাপ সম্পূর্ণ/);
     assert.match(dashboardHtml,/১ জন অফিসারের নাম বাকি/);
     assert.match(dashboardHtml,/১ জন সদস্য বরাদ্দের অপেক্ষায়/);
     assert.match(dashboardHtml,/১ জন সদস্যের তথ্য বাকি/);
-    assert.match(dashboardHtml,/প্রারম্ভিক স্থিতি যাচাই ও পোস্ট করুন/);
+    assert.match(dashboardHtml,/প্রারম্ভিক হিসাব/);
+    assert.match(dashboardHtml,/মোট স্থিতি → সদস্য মিল → খসড়া → পোস্ট/);
     if (!process.env.VIDYANIDHI_BENCHMARK) {
       const cashbook=await fetch(running.origin+'/reports/cashbook',{headers,redirect:'manual'});
       assert.equal(cashbook.status,200);
@@ -140,6 +173,12 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const settleMember=sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name) VALUES ("+societyId+",'SET-1','Settlement member') RETURNING id;");
     const policyId=sql("INSERT INTO vidyanidhi.term_deposit_policies(society_id,recorded_by,kind,annual_rate,term_months,early_mode,early_note) VALUES ("+societyId+","+account+",'fdr',10,12,'manual','manual profit within cap') RETURNING id;");
     sql("INSERT INTO vidyanidhi.ledger_accounts(society_id,code,label,account_kind) VALUES ("+societyId+",'cash_on_hand','cash','asset'),("+societyId+",'fdr_payable','fdr','liability'),("+societyId+",'term_deposit_profit_expense','profit','expense') ON CONFLICT (society_id,code) DO NOTHING;");
+    // Opening cash so principal+profit can actually be paid out; the
+    // deposit alone (100000) cannot cover 100000 principal + 9000 profit.
+    sql("INSERT INTO vidyanidhi.ledger_accounts(society_id,code,label,account_kind) VALUES ("+societyId+",'opening_equity','equity','equity') ON CONFLICT (society_id,code) DO NOTHING;");
+    const openingJournal=sql("INSERT INTO vidyanidhi.journal_entries(society_id,entry_day,memo,created_by) VALUES ("+societyId+",(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-400,'opening cash',"+account+") RETURNING id;");
+    sql("INSERT INTO vidyanidhi.journal_lines VALUES ("+societyId+","+openingJournal+",1,'cash_on_hand','debit',50000),("+societyId+","+openingJournal+",2,'opening_equity','credit',50000);");
+    sql("UPDATE vidyanidhi.journal_entries SET posted_at=clock_timestamp() WHERE society_id="+societyId+" AND id="+openingJournal+";");
     const makeContract=(reference)=>{
       const contract=sql("INSERT INTO vidyanidhi.term_deposit_contracts(society_id,member_id,kind,reference,opened_on,matures_on,contract_amount,recorded_by,policy_id) VALUES ("+societyId+","+settleMember+",'fdr','"+reference+"',(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-400,(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-35,100000,"+account+","+policyId+") RETURNING id;");
       const journal=sql("INSERT INTO vidyanidhi.journal_entries(society_id,entry_day,memo,created_by) VALUES ("+societyId+",(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-365,'fdr deposit',"+account+") RETURNING id;");

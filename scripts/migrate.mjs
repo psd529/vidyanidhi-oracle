@@ -11,6 +11,15 @@ export function migrationChecksum(content) {
   return createHash('sha256').update(content).digest('hex');
 }
 
+// Version 65 is reserved by the D1 arrears-allocation branch, which has
+// not been applied to the live database. The photo-transfer migration
+// therefore ships as 066 without reusing 65, and the sequence check
+// below skips only this reserved version while its file is absent. Any
+// other gap is still an error, and once the 065 file lands it takes its
+// normal place in the sequence (applying before 066 on databases that
+// have not seen it, guarded as already-applied on those that have).
+export const RESERVED_MIGRATION_VERSIONS = new Set([65]);
+
 export function validateMigrationFiles(entries) {
   const problems = [];
   const migrations = [];
@@ -42,12 +51,17 @@ export function validateMigrationFiles(entries) {
     migrations.push({ name, version, content, checksum: migrationChecksum(content) });
   }
   migrations.sort((a, b) => a.version - b.version);
-  migrations.forEach((migration, index) => {
-    if (migration.version !== index + 1) {
-      problems.push('migration sequence has a gap: expected version ' + (index + 1) +
+  let expected = 1;
+  for (const migration of migrations) {
+    while (RESERVED_MIGRATION_VERSIONS.has(expected) && migration.version !== expected) {
+      expected++;
+    }
+    if (migration.version !== expected) {
+      problems.push('migration sequence has a gap: expected version ' + expected +
         ', found ' + migration.version + ' (' + migration.name + ')');
     }
-  });
+    expected = migration.version + 1;
+  }
   if (problems.length) {
     throw new Error('Migration files are inconsistent:\n- ' + problems.join('\n- '));
   }
@@ -75,8 +89,9 @@ export function checkAppliedMigrations(migrations, applied) {
 }
 
 function psql(database, args, input, cwd) {
-  return execFileSync('psql', ['-X', '-w', '-q', '-v', 'ON_ERROR_STOP=1',
+  return execFileSync(process.env.VIDYANIDHI_PSQL_BIN || 'psql', ['-X', '-w', '-q', '-v', 'ON_ERROR_STOP=1',
     '-h', process.env.VIDYANIDHI_DB_HOST || '/var/run/postgresql',
+    ...(process.env.VIDYANIDHI_DB_PORT ? ['-p', process.env.VIDYANIDHI_DB_PORT] : []),
     '-U', process.env.VIDYANIDHI_DB_USER || 'vidyanidhi', '-d', database, ...args],
   {
     input,

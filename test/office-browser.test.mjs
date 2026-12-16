@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { adminMasterPage, cashbookPage, collectionDeskPage, collectionPage, extendPhotoTransfer, loginPage, logoBytes, officeDashboard, phonePhotoPage, photoTransferDesktopPage, photoTransferProgress, readProfilePhoto, renderMemberDirectory, workspaceSecurityPolicy } from '../server.mjs';
+import { adminMasterPage, cashbookPage, collectionDeskPage, collectionPage, loginPage, logoBytes, officeDashboard, phonePhotoPage, photoTransferDesktopPage, photoTransferProgress, readProfilePhoto, renderMemberDirectory, renderWorkspace, profileRingPanel, workspaceSecurityPolicy } from '../server.mjs';
 
 test('collection form keeps its draft across expiry and requires allocation confirmation', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
   const { chromium } = await import('playwright');
@@ -33,7 +33,7 @@ test('collection form keeps its draft across expiry and requires allocation conf
     if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
     if (request.method === 'POST') {
       submissions++;
-      return response.end('Saved');
+      return response.end('<!doctype html><style>@view-transition{navigation:auto}</style>Saved');
     }
     response.writeHead(200,{
       'content-type':'text/html; charset=utf-8',
@@ -64,10 +64,14 @@ test('collection form keeps its draft across expiry and requires allocation conf
       }
       await page.setViewportSize({width:360,height:800});
     }
-    await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).click();
+    // M4 gate: warning tick missing -> submit and drag knob stay disabled.
+    assert.equal(await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).isDisabled(),true);
+    assert.equal(await page.locator('.drag-confirm-knob').isDisabled(),true);
     assert.equal(submissions,0);
     assert.equal(await confirm.evaluate(box=>box.validity.valueMissing),true);
     await confirm.check();
+    assert.equal(await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).isDisabled(),false);
+    assert.equal(await page.locator('.drag-confirm-knob').isDisabled(),false);
     await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).click();
     await page.getByRole('link',{name:'নতুন ট্যাবে লগইন করুন'}).waitFor();
     assert.equal(await amount.inputValue(),'১,২৫০');
@@ -170,7 +174,7 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
     if (request.method === 'POST') {
       submissions++;
-      return response.end('Saved');
+      return response.end('<!doctype html><style>@view-transition{navigation:auto}</style>Saved');
     }
     response.writeHead(200,{
       'content-type':'text/html; charset=utf-8',
@@ -211,7 +215,7 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     assert.equal(await page.locator('[data-collection-part="savings"]').textContent(),'৳০');
     // Clearing the amount resets the vessel fill to zero.
     await field.fill('');
-    assert.equal(await page.locator('[data-vessel="installment"]').evaluate(node=>node.style.height),'0%');
+    assert.equal(await page.locator('[data-vessel="installment"]').evaluate(node=>node.style.getPropertyValue('--fill')),'0');
     await field.fill('৫০০');
     await page.getByRole('checkbox',{name:'আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি'}).check();
     // pointercancel cancels the hold; keyboard Enter confirms at once.
@@ -323,7 +327,7 @@ test('signature motion: magnetic, tilt, waterfall, flip, drag-confirm, reduced a
     paid_installments:3,late_installments:0,savings_balance:'1000',registered_by:'7'});
   const members = session(renderMemberDirectory([memberRow(1),memberRow(2)],
     {role:'credit_officer',canRegister:false,canAssign:false,canCollect:true,canEdit:false,sharedPc:false,photoSync:false},
-    {page:1,filters:{},officers:[],operator:{},accountId:'7',qrKey:'',
+    {page:1,filters:{},officers:[],operator:{},accountId:'7',qrReady:false,
      tabCounts:{all:2,regular:2,overdue:0,no_loan:0,incomplete:0}}));
   const profile = manager.replace('</main>',
     '<div class="member-identity" data-motion="flip-target"><span class="member-photo">স</span><div><h2>সদস্য 1</h2></div></div></main>');
@@ -345,7 +349,7 @@ test('signature motion: magnetic, tilt, waterfall, flip, drag-confirm, reduced a
     }
     const asset = assets.get(path);
     if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
-    if (request.method === 'POST') { submissions++; return response.end('Saved'); }
+    if (request.method === 'POST') { submissions++; return response.end('<!doctype html><style>@view-transition{navigation:auto}</style>Saved'); }
     response.writeHead(200,{'content-type':'text/html; charset=utf-8',
       'content-security-policy':workspaceSecurityPolicy()}).end(pages.get(path) || manager);
   });
@@ -543,11 +547,11 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
       if (status) return response.writeHead(status,{'content-type':'text/html; charset=utf-8'})
         .end('<p>৫০০ কিলোবাইট এর মধ্যে JPG বা PNG ছবি দিন।</p><a href="/photo-transfer/phone?key=test">আবার চেষ্টা করুন</a>');
       transfer.photo = photo; transfer.type = type;
-      extendPhotoTransfer('test', transfer);
+      transfer.expires = Math.min(Date.now() + 600000, transfer.expires + 300000);
       return html('<img class="phone-thumb" src="/photo-transfer/image?key=test" alt="পাঠানো ছবি" width="160"><p>ছবি পাঠানো হয়েছে।</p>');
     }
     if (path === '/qr') return html(session(photoTransferDesktopPage(transfer,'test'),'7',true));
-    if (request.method === 'POST') return response.end('Saved');
+    if (request.method === 'POST') return response.end('<!doctype html><style>@view-transition{navigation:auto}</style>Saved');
     if (path === '/desk-lock') return html(desk.replace('data-lock-idle-ms="300000"','data-lock-idle-ms="600"'));
     return html(path==='/dashboard'?dashboard:path==='/desk'?desk:path==='/profile'?profile
       :path==='/cashbook'?cashbook:dashboard);
@@ -624,7 +628,7 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     await page.goto(origin+'/cashbook');
     await page.locator('#counted-cash').fill('৯০০');
     assert.match(await page.locator('[data-scale-diff]').textContent(), /পার্থক্য ৳১০০ · গোনা নগদ কম/);
-    assert.match(await page.locator('.scale-beam').evaluate(node=>node.style.transform), /rotate\(-0\.8/);
+    assert.match(await page.locator('.scale-beam').evaluate(node=>node.style.getPropertyValue('--tilt')), /^-0\.8/);
     await page.locator('#counted-cash').fill('১০০০');
     assert.match(await page.locator('[data-scale-diff]').textContent(), /মিলেছে · পার্থক্য ৳০/);
 
@@ -700,4 +704,107 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     assert.deepEqual(errors, []);
     await page.close();
   } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
+});
+
+test('M3 ring + tab VT names and M8 swipe sheet (keyboard, touch-drag, reduced, no-JS, CSP)', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
+  const { chromium } = await import('playwright');
+  const session = html => html.replace('name="office-session" content=""','name="office-session" content="7:1800000"');
+  const row = id => ({id:String(id),total_count:2,has_photo:false,full_name:'সদস্য '+id,
+    member_number:'TEST-'+id,mobile_prefix:'',officer_name:'পরীক্ষা অফিসার',officer_role:'credit_officer',
+    officer_id:'7',status:'active',loan_state:'regular',loan_cycles:1,installments:12,
+    paid_installments:3,late_installments:0,savings_balance:'1000',registered_by:'7'});
+  const members = session(renderMemberDirectory([row(1),row(2)],
+    {role:'credit_officer',canRegister:false,canAssign:false,canCollect:true,canEdit:false,sharedPc:false,photoSync:false},
+    {page:1,filters:{},officers:[],operator:{},accountId:'7',qrReady:false,
+     tabCounts:{all:2,regular:2,overdue:0,no_loan:0,incomplete:0}}));
+  const profile = session(renderWorkspace('সদস্য প্রোফাইল','members','credit_officer',
+    profileRingPanel({paidInstallments:3,totalInstallments:12,savingsLabel:'৳১,০০০'})+
+    '<nav class="member-profile-tabs" data-vt="member-profile-tabs"><a href="/members/profile" aria-current="page">লেনদেন</a><a href="/members/profile?tab=cycles">ঋণ চক্র</a></nav>',
+    {directory:{action:''}}));
+  const pages = new Map([['/members',members],['/members/profile',profile]]);
+  const assets = new Map([
+    ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
+    ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
+    ['/assets/vidyanidhi-seal.png',['image/png',logoBytes]],
+  ]);
+  const host = createServer((request,response) => {
+    const path = new URL(request.url,'http://localhost').pathname;
+    if (path === '/office/session' || path === '/office/alert-counts')
+      return response.writeHead(200,{'content-type':'application/json'}).end('{"remaining":1800000}');
+    const asset = assets.get(path);
+    if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
+    response.writeHead(200,{'content-type':'text/html; charset=utf-8',
+      'content-security-policy':workspaceSecurityPolicy()}).end(pages.get(path) || members);
+  });
+  const browser = await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME||undefined});
+  host.listen(0,'127.0.0.1'); await once(host,'listening');
+  const origin='http://127.0.0.1:'+host.address().port;
+  try {
+    const errors=[];
+    const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
+    page.on('pageerror', e => errors.push(String(e)));
+    page.on('console', m => { if (m.type()==='error' && /Content Security Policy/i.test(m.text())) errors.push(m.text()); });
+    await page.goto(origin+'/members/profile');
+    assert.equal(await page.locator('.profile-ring').getAttribute('aria-label'),
+      'কিস্তি ৩/১২ পরিশোধিত। মোট সঞ্চয় ৳১,০০০');
+    assert.equal(await page.locator('.profile-ring-value').evaluate(n=>getComputedStyle(n).animationName),
+      'profile-ring-fill');
+    assert.equal(await page.locator('[data-vt="member-profile-tabs"] a[aria-current]')
+      .evaluate(n=>getComputedStyle(n).viewTransitionName), 'member-profile-tab-pill');
+    await page.goto(origin+'/members');
+    const names = await page.evaluate(() => [...document.querySelectorAll('*')]
+      .map(n=>getComputedStyle(n).viewTransitionName).filter(n=>n && n!=='none'));
+    assert.equal(new Set(names).size, names.length, 'duplicate view-transition-name: '+names);
+    assert.ok(names.includes('member-tab-pill'));
+    // Keyboard path: the sheet button is a real 44px button.
+    const openBtn = page.locator('.collect-sheet-open').first();
+    const btnBox = await openBtn.boundingBox();
+    assert.ok(btnBox.height >= 44 && btnBox.width >= 44);
+    await openBtn.focus(); await page.keyboard.press('Enter');
+    await page.locator('.collect-sheet[open]').waitFor();
+    assert.match(await page.locator('.collect-sheet-go').getAttribute('href'), /\/members\/collection\?id=1/);
+    assert.equal(await page.locator('.collect-sheet form').count(), 0, 'money form must not be cloned');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.collect-sheet').open);
+    // Swipe right on the row: green reveal follows, release opens the sheet.
+    const cell = page.locator('tr[data-collect-href] td').first();
+    await cell.evaluate(n => n.scrollIntoView({block:'center'}));
+    await page.waitForTimeout(300);
+    const box = await cell.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type,x,y) => cdp.send('Input.dispatchTouchEvent',
+      {type, touchPoints: type==='touchEnd' ? [] : [{x,y,id:1}]});
+    await touch('touchStart', box.x+20, box.y+box.height/2);
+    await touch('touchMove', box.x+70, box.y+box.height/2);
+    assert.equal(await page.locator('.swipe-reveal').count(), 1);
+    await touch('touchMove', box.x+130, box.y+box.height/2);
+    await touch('touchEnd', box.x+130, box.y+box.height/2);
+    await page.locator('.collect-sheet[open]').waitFor();
+    // Drag the sheet down to dismiss.
+    const sheetBox = await page.locator('.collect-sheet').boundingBox();
+    await touch('touchStart', sheetBox.x+sheetBox.width/2, sheetBox.y+24);
+    await touch('touchMove', sheetBox.x+sheetBox.width/2, sheetBox.y+120);
+    await touch('touchMove', sheetBox.x+sheetBox.width/2, sheetBox.y+200);
+    await touch('touchEnd', sheetBox.x+sheetBox.width/2, sheetBox.y+200);
+    await page.waitForFunction(() => !document.querySelector('.collect-sheet').open);
+    assert.deepEqual(errors, []);
+    // Reduced motion: no ring/sheet animation, sheet still opens.
+    const reduced = await browser.newContext({reducedMotion:'reduce', viewport:{width:390,height:844}});
+    const rp = await reduced.newPage();
+    await rp.goto(origin+'/members/profile');
+    assert.equal(await rp.locator('.profile-ring-value').evaluate(n=>getComputedStyle(n).animationName), 'none');
+    assert.equal(await rp.locator('[data-vt="member-profile-tabs"] a[aria-current]')
+      .evaluate(n=>getComputedStyle(n).viewTransitionName), 'none');
+    await rp.goto(origin+'/members');
+    await rp.locator('.collect-sheet-open').first().click();
+    await rp.locator('.collect-sheet[open]').waitFor();
+    assert.equal(await rp.locator('.collect-sheet').evaluate(n=>getComputedStyle(n).animationName), 'none');
+    await reduced.close();
+    // No JS: the plain entry link is still there.
+    const noJs = await browser.newContext({javaScriptEnabled:false, viewport:{width:390,height:844}});
+    const np = await noJs.newPage();
+    await np.goto(origin+'/members');
+    assert.match(await np.locator('a[href="/members/collection?id=1"]').first().getAttribute('href'), /collection/);
+    await noJs.close();
+  } finally { await browser.close(); host.close(); }
 });

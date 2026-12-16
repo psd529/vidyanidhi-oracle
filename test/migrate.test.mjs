@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkAppliedMigrations, migrationChecksum, validateMigrationFiles } from '../scripts/migrate.mjs';
+import { checkAppliedMigrations, migrationChecksum, RESERVED_MIGRATION_VERSIONS, validateMigrationFiles } from '../scripts/migrate.mjs';
 
 const file = (version, body = '') => ({
   name: String(version).padStart(3, '0') + '_step.sql',
@@ -26,6 +26,17 @@ test('migration runner rejects drift instead of silently succeeding', () => {
   ]), /duplicate migration version 1/);
   // Gap in the sequence.
   assert.throws(() => validateMigrationFiles([file(1), file(3)]), /gap: expected version 2/);
+  // Version 65 is reserved by the unapplied D1 branch: 066 may ship
+  // without it, but no other gap is forgiven, and 065 takes its normal
+  // place once its file lands.
+  assert.deepEqual([...RESERVED_MIGRATION_VERSIONS], [65]);
+  const upTo64 = Array.from({length:64}, (_,index) => file(index + 1));
+  assert.equal(validateMigrationFiles([...upTo64, file(66)]).length, 65);
+  assert.equal(validateMigrationFiles([...upTo64, file(65), file(66)]).length, 66);
+  assert.throws(() => validateMigrationFiles([...upTo64, file(67)]),
+    /gap: expected version 66/);
+  assert.throws(() => validateMigrationFiles([...upTo64.slice(0, 63), file(66)]),
+    /gap: expected version 64/);
   // A stray .sql file that is not a numbered migration is not ignored.
   assert.throws(() => validateMigrationFiles([file(1), { name: 'fix.sql', content: '' }]),
     /filename must look like/);
@@ -57,7 +68,13 @@ test('shipped migrations are a consistent sequence including checksums', () => {
     name,
     content: name.endsWith('.sql') ? readFileSync(new URL(name, directory), 'utf8') : '',
   })));
-  assert.equal(migrations[migrations.length - 1].version, migrations.length);
+  // 001-064 plus 066-067; 065 stays reserved for the D1 branch.
+  assert.equal(migrations[migrations.length - 1].version, 67);
+  assert.equal(migrations.length, 66);
+  assert.equal(migrations.some(migration => migration.version === 65), false);
+  const photoTransfers = migrations.find(migration => migration.version === 66);
+  assert.match(photoTransfers.content, /CREATE TABLE vidyanidhi\.photo_transfers/);
+  assert.match(photoTransfers.content, /REFERENCES vidyanidhi\.staff_sessions\(token_hash\) ON DELETE CASCADE/);
   const checksumMigration = migrations.find(migration => migration.version === 63);
   assert.match(checksumMigration.content, /ADD COLUMN IF NOT EXISTS checksum text/);
   const runner = readFileSync(new URL('../scripts/migrate.mjs', import.meta.url), 'utf8');

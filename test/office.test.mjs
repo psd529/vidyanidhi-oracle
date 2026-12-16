@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberMissingGroups, photoTransferProgress, extendPhotoTransfer, securityHeaders, loginPage, adminMasterPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
+import { officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberMissingGroups, photoTransferProgress, securityHeaders, loginPage, adminMasterPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, profileRingPanel, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -226,7 +226,7 @@ test('setup sequence is one senior order with progress', () => {
   const seq=setupSequence({unnamed:3,unassigned:154,incomplete:154,opening_posted:false,dps_policy:false,fdr_policy:false,holidays:0},
     {managers:2,credit_officers:1,active_members:154});
   assert.deepEqual(seq.steps.map(step=>step.title),
-    ['অফিসারের নাম','সদস্য বরাদ্দ','সদস্যের প্রোফাইল','প্রারম্ভিক হিসাব','DPS/FDR নীতিমালা','বন্ধের দিন']);
+    ['অফিসারের নাম','সদস্য বরাদ্দ','সদস্যের প্রোফাইল','প্রারম্ভিক হিসাব','ডিপিএস/এফডিআর নীতিমালা','বন্ধের দিন']);
   assert.equal(seq.done,0); assert.equal(seq.total,6); assert.equal(seq.next.title,'অফিসারের নাম');
   const later=setupSequence({unnamed:0,unassigned:0,incomplete:0,opening_posted:true,dps_policy:true,fdr_policy:false,holidays:0},
     {managers:1,credit_officers:1,active_members:10});
@@ -262,7 +262,11 @@ test('verification gaps: login history decoupled, QR expiry, permissions, office
   assert.match(source, /id="qr-sync-status" role="status"/);
   assert.match(source,/qrAllowed=panel\.settings\.mobile_photo_sync&&device\.allow_photo_sync&&device\.allow_mobile_collection/);
   assert.match(source,/মোবাইল লগইন QR তৈরি করা হয়নি/);
-  assert.match(dashboardInsight([0,0],[]),/সর্বোচ্চ ৳০/);
+  const emptyChart=dashboardInsight([0,0],[]);
+  assert.match(emptyChart,/empty-state/);
+  assert.match(emptyChart,/প্রারম্ভিক জের যোগ করুন/);
+  assert.doesNotMatch(emptyChart,/insight-line/);
+  assert.match(dashboardInsight([100,200],[]),/insight-tracer[\s\S]*animateMotion dur="0\.9s"/);
   const panel=officerPanel({accounts:[{id:'9',email:'m@example.com',display_name:'ম্যানেজার এক',role:'manager',enabled:true,password_change_required:false,member_count:0,can_register_members:true,can_manage_assignments:false,can_collect_members:true,can_edit_members:true,can_delete_members:false,allow_desktop_collection:true,allow_mobile_collection:false,allow_photo_sync:true,supervising_manager_id:null}],settings:{mobile_photo_sync:true},edit:'9',accountId:'1',operator:{}});
   for (const label of ['ডেস্কটপ এন্ট্রি','মোবাইল কালেকশন','ঋণ অনুমোদন','সদস্য সম্পাদনা','বরাদ্দকৃত সদস্যের আদায়','সদস্য নিবন্ধন','সদস্য বরাদ্দ','স্থায়ীভাবে মুছা']) assert.match(panel,new RegExp(label));
   assert.match(panel,/নিজের জমা দেওয়া আবেদনে নয়[\s\S]*বরাদ্দ না থাকলে আদায় এন্ট্রি বন্ধ/);
@@ -284,7 +288,10 @@ test('live bug pass: alerts counts, calendar nav, login show/forgot, permission 
   assert.match(source,/password-toggle[\s\S]*পাসওয়ার্ড ভুলে গেছেন/);
   assert.match(source,/permission-state/); assert.match(source,/সুইচ বদলালেই সঙ্গে সঙ্গে সংরক্ষিত/);
   assert.match(source,/এই তালিকায় জমা বাকি/);
-  assert.match(source,/জন সক্রিয় অফিসার/);
+  assert.match(source,/জন প্রস্তুত অফিসার \(পাসওয়ার্ড বদলানো\)/);
+  assert.match(source,/enabled AND NOT password_change_required AND role='manager'/);
+  // An officer disabled after collecting today keeps their row + total.
+  assert.match(source,/s\.enabled OR d\.officer_id IS NOT NULL/);
   assert.doesNotMatch(source,/মোবাইল থেকে আদায় \(CO\)/);
   const panel=officerPanel({accounts:[{id:'9',email:'m@example.com',display_name:'ম্যানেজার',role:'manager',enabled:true,password_change_required:false,member_count:0,can_register_members:false,can_manage_assignments:false,can_collect_members:false,can_edit_members:false,can_delete_members:false,allow_desktop_collection:false,allow_mobile_collection:false,allow_photo_sync:false,supervising_manager_id:null}],settings:{mobile_photo_sync:false},edit:'9',accountId:'1',operator:{}});
   assert.doesNotMatch(panel,/মোবাইল লগইন QR<\/a>/);
@@ -349,7 +356,7 @@ test('brief fixes: emergency column, allocation tick, denial reasons, tab counts
     /বরাদ্দ হয়নি/);
 
   const directory = renderMemberDirectory([], {role:'credit_officer',canRegister:false,canAssign:false,canCollect:true,canEdit:false,sharedPc:false},
-    {page:1,filters:{},officers:[],operator:{},accountId:'7',qrKey:'',
+    {page:1,filters:{},officers:[],operator:{},accountId:'7',qrReady:false,
      tabCounts:{all:154,regular:132,overdue:12,no_loan:10,incomplete:9}});
   assert.match(directory, /সবাই <span class="tab-count">১৫৪<\/span>[\s\S]*সক্রিয়\/নিয়মিত <span class="tab-count">১৩২<\/span>[\s\S]*বকেয়া\/খেলাপি <span class="tab-count">১২<\/span>[\s\S]*অসম্পূর্ণ <span class="tab-count">৯<\/span>/);
   assert.match(directory, /href="\/members\?incomplete=1"/);
@@ -477,7 +484,7 @@ test('officer account actions, temporary notice, sidebar card and closing anchor
   for (const event of ['officer_password_reset','officer_disabled','officer_enabled']) assert.match(migration,new RegExp(event));
 });
 
-test('permission switch shows stored value, QR photo survives failed save, dead links fixed', () => {
+test('permission switch shows stored value, QR photo survives failed save, dead links fixed', async () => {
   // Stored ON + master OFF: editor switch must read ON and offer allowed=0,
   // otherwise the permission can never be turned off.
   const account={id:'9',email:'m@example.com',display_name:'ম্যানেজার',role:'manager',enabled:true,
@@ -512,27 +519,41 @@ test('permission switch shows stored value, QR photo survives failed save, dead 
     {today:'2026-12-15',officer:'',term:'',device:'desktop',notice:''});
   assert.match(adminDesk,/href="\/members\/quick-assignment"/);
 
-  // Transferred photo is peeked, not consumed, until the caller saved it:
-  // a failed save leaves the upload available for retry within its expiry.
-  const session={accountId:'7'};
-  const key=startPhotoTransfer(session,'member','5');
-  const transfer=photoTransfers.get(key);
-  transfer.photo=Buffer.from([255,216,255,217]); transfer.type='image/jpeg';
-  const request={url:'/members/profile?id=5&transfer='+key};
-  assert.equal(transferredPhoto(request,session,'member','5').type,'image/jpeg');
-  assert.equal(transferredPhoto(request,session,'member','5').type,'image/jpeg','peek must not consume');
-  consumeTransferredPhoto(request,session,'member','5');
-  assert.equal(transferredPhoto(request,session,'member','5'),null,'consumed after save');
+  // Photo transfers are database rows keyed by hash, never process
+  // memory: peek/consume/start are async DB operations (their behaviour
+  // against a real database is covered by photo-transfer-db.test.mjs).
+  assert.equal(startPhotoTransfer.constructor.name,'AsyncFunction');
+  assert.equal(transferredPhoto.constructor.name,'AsyncFunction');
+  assert.equal(consumeTransferredPhoto.constructor.name,'AsyncFunction');
+  assert.equal(await startPhotoTransfer({accountId:'7'},'member','5'),'',
+    'no staff-session hash, no transfer');
+  assert.equal(await transferredPhoto({url:'/members/profile?id=5&transfer='+'a'.repeat(64)},
+    {accountId:'7'},'member','5'),null,'peek without a session hash finds nothing');
+  assert.equal(await consumeTransferredPhoto({url:'/members/profile?id=5&transfer=bad'},
+    {accountId:'7',tokenHash:'b'.repeat(64)},'member','5'),false,'malformed key consumes nothing');
 
   const source=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  assert.doesNotMatch(source,/photoTransfers = new Map|photoTransfers\.get|photoTransfers\.delete/,
+    'transfers must not live in process memory');
+  assert.match(source,/randomBytes\(32\)\.toString\('hex'\)[\s\S]{0,600}photoTransferKeyHash/,
+    'bearer key is 32 bytes and only its hash is stored');
+  assert.match(source,/tokenHash:hash/, 'session carries its staff-session hash');
+  assert.doesNotMatch(source,/startPhotoTransfer\(session,'nid','',true\)/,
+    'GET renders never create a transfer');
+  assert.match(source,/photo_bytes IS NULL[\s\S]{0,120}RETURNING token_hash/,
+    'upload is one atomic photo-null update');
+  assert.match(source,/least\(now\(\)\+interval '10 minutes',expires_at\+interval '5 minutes'\)/,
+    'upload extends expiry by five minutes capped at ten');
   // QR start and every transfer request enforce the confirm-step scope.
   assert.match(source,/await photoTransferScope\(session,kind,id,access\)/);
   assert.match(source,/await photoTransferScope\(transfer\.session,transfer\.kind,transfer\.id,transferAccess\)/);
   assert.match(source,/async function photoTransferScope[\s\S]{0,2400}managedMember/);
-  assert.doesNotMatch(source,/transferAccess\?\.photoSync[\s\S]{0,400}photoTransfers\.delete\(key\)/,
+  assert.doesNotMatch(source,/transferAccess\?\.photoSync[\s\S]{0,400}DELETE FROM vidyanidhi\.photo_transfers/,
     'permission failure must not destroy the uploaded photo');
-  // Consume happens after save in all three confirm paths.
-  assert.equal((source.match(/consumeTransferredPhoto\(request,session,'(officer|member|nid)'/g)||[]).length,3);
+  // Profile confirms claim+save atomically; NID consumes only after a
+  // successful read and checks that the consume actually won.
+  assert.equal((source.match(/claimTransferredPhoto\(request,session,'(officer|member)'/g)||[]).length,2);
+  assert.match(source,/!\(await consumeTransferredPhoto\(request,session,'nid',''\)\)/);
   // Alt+O works off-dashboard via the sidebar switch link.
   assert.match(source,/sidebar-officer-switch[\s\S]{0,200}officer-switch/);
   // Empty search explains itself instead of a blank page.
@@ -710,7 +731,7 @@ test('review batch: bn format, login queue, officer panel, setup truth, release,
   assert.match(cashbookPage('2026-12-15', {...report,counted:'1000.00'}, 'admin'), /মিলেছে ✓[\s\S]*পার্থক্য ৳০/);
   const mismatch = cashbookPage('2026-12-15', {...report,counted:'900.00'}, 'admin', '', '900');
   assert.match(mismatch, /মেলেনি[\s\S]*পার্থক্য ৳১০০/);
-  assert.match(mismatch, /rotate\(-0\.80deg\)/);
+  assert.match(mismatch, /--tilt:-0.80deg/);
   assert.match(cashbookPage('2026-12-15', {...report,counted:null,pending:0}, 'admin', 'পার্থক্য ৳১০০', '900'),
     /id="counted-cash"[^>]*value="900"/);
   const future = cashbookPage('2999-01-01', {...report,counted:null}, 'admin');
@@ -728,14 +749,8 @@ test('review batch: bn format, login queue, officer panel, setup truth, release,
   assert.equal(photoTransferProgress({kind:'member',phoneSeen:true}), 50);
   assert.equal(photoTransferProgress({kind:'member',phoneSeen:true,photo:Buffer.alloc(1)}), 100);
   assert.equal(photoTransferProgress({kind:'nid',phoneSeen:true,photo:Buffer.alloc(1)}), 67);
-  const session = {expiresAt: Date.now() + 3600000};
-  const key = startPhotoTransfer(session, 'member', '5');
-  const transfer = photoTransfers.get(key);
-  const before = transfer.expires;
-  extendPhotoTransfer(key, transfer);
-  assert.ok(transfer.expires >= before + 4 * 60000, 'upload buys five more minutes');
-  assert.ok(transfer.expires <= Date.now() + 10 * 60000 + 1000, 'extension is capped');
-  clearTimeout(transfer.timer); photoTransfers.delete(key);
+  assert.equal(photoTransferProgress({kind:'nid',phoneSeen:true,hasPhoto:true,hasBack:true}), 100);
+  assert.equal(photoTransferProgress({kind:'member',phoneSeen:true,hasPhoto:true}), 100);
 
   // Security headers on every response kind
   assert.equal(securityHeaders['X-Frame-Options'], 'DENY');
@@ -804,4 +819,32 @@ test('UTF-8 encoding startup check and four concurrent check slots', async () =>
   assert.throws(() => assertUtf8Encoding('SQL_ASCII'), /UTF8/);
   const work = async () => { const ok = await acquireCheckSlot(); await new Promise(r => setTimeout(r, 10)); if (ok) releaseCheckSlot(); return ok; };
   assert.deepEqual(await Promise.all([work(), work(), work(), work()]), [true, true, true, true]);
+});
+
+test('M3 profile ring uses real paid/total, savings stays a number, tab VT scoped', () => {
+  const ring = profileRingPanel({paidInstallments:3,totalInstallments:12,savingsLabel:'৳১,০০০'});
+  assert.match(ring, /aria-label="কিস্তি ৩\/১২ পরিশোধিত। মোট সঞ্চয় ৳১,০০০"/);
+  assert.match(ring, /<figcaption>কিস্তি ৩\/১২ পরিশোধিত<\/figcaption>/);
+  assert.match(ring, /stroke-dasharray="53\.41 213\.63"/);
+  assert.doesNotMatch(ring, /%/);
+  const none = profileRingPanel({paidInstallments:0,totalInstallments:0,savingsLabel:'৳৫০০'});
+  assert.match(none, /চলমান ঋণের কিস্তি নেই/);
+  assert.doesNotMatch(none, /profile-ring-value/);
+  const css = readFileSync(new URL('../assets/app.css', import.meta.url), 'utf8');
+  assert.match(css, /@view-transition\{navigation:auto\}/);
+  assert.match(css, /\[data-vt="member-tabs"\] a\[aria-current\]\{view-transition-name:member-tab-pill\}/);
+  assert.match(css, /\[data-vt="member-profile-tabs"\] a\[aria-current\]\{view-transition-name:member-profile-tab-pill\}/);
+  assert.match(css, /::view-transition-old\(root\),::view-transition-new\(root\)\{animation:none!important\}/);
+  assert.match(css, /profile-ring-fill 700ms/);
+});
+
+test('M1 login error sits under the password field with aria-describedby', () => {
+  const html = loginPage('ইমেইল বা পাসওয়ার্ড মেলেনি।', '', '', 'officer@example.com');
+  assert.match(html, /id="password"[^>]*aria-invalid="true" aria-describedby="password-error"/);
+  const fieldAt = html.indexOf('class="password-field"');
+  const errorAt = html.indexOf('id="password-error"');
+  const hintAt = html.indexOf('class="password-hint"');
+  assert.ok(fieldAt < errorAt && errorAt < hintAt, 'error must be under the password field');
+  assert.match(html, /value="officer@example\.com"/);
+  assert.doesNotMatch(loginPage(), /password-error/);
 });
