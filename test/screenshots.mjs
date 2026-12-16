@@ -7,8 +7,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import {
-  cashbookPage, collectionDeskPage, logoBytes, officeDashboard,
-  photoTransferDesktopPage, renderMemberDirectory, workspaceSecurityPolicy,
+  cashbookPage, collectionDeskPage, collectionPage, loginPage, logoBytes,
+  officeDashboard, photoTransferDesktopPage, profileRingPanel,
+  renderMemberDirectory, renderWorkspace, workspaceSecurityPolicy,
 } from '../server.mjs';
 
 const output = process.argv[2] || join(homedir(), 'workspace/your_files/vidyanidhi-review');
@@ -30,6 +31,8 @@ const dashboard = session(officeDashboard('manager', '2026-12-15', {
   cash: null, bank: null, pending: 2, new_members: 1, loans: 1, arrears_count: 3,
   unassigned: 0, opening_posted: true, incomplete: 4, officers: [], recent: [],
   weekly: [{ day: '2026-12-14', amount: 10000 }, { day: '2026-12-15', amount: 12500 }],
+  monthly: [42000, 51000, 48000, 63000, 58000, 72000]
+    .map((total, i) => ({ month: '2026-' + String(7 + i).padStart(2, '0') + '-01', total })),
   roster,
 }, '9', '', true));
 const memberRow = id => ({
@@ -41,7 +44,7 @@ const memberRow = id => ({
 });
 const members = session(renderMemberDirectory([memberRow(1), memberRow(2), memberRow(3)],
   { role: 'manager', canRegister: true, canAssign: true, canCollect: true, canEdit: true, sharedPc: true, photoSync: true },
-  { page: 1, filters: {}, officers: [], operator: {}, accountId: '9', qrKey: '',
+  { page: 1, filters: {}, officers: [], operator: {}, accountId: '9', qrReady: true,
     tabCounts: { all: 3, regular: 3, overdue: 0, no_loan: 0, incomplete: 0 } }));
 const deskRow = (id, name) => ({
   id, assignment_id: String(Number(id) + 10), officer_id: '7', officer_role: 'credit_officer',
@@ -65,9 +68,24 @@ const qr = session(photoTransferDesktopPage(
   { kind: 'member', id: '11', expires: Date.now() + 300000, phoneSeen: true }, 'synthetic'),
   '7', true, 'officer@example.com');
 
+const profile = session(renderWorkspace('সদস্য প্রোফাইল — TEST-1', 'members', 'manager',
+  '<div class="member-profile"><section class="member-profile-overview">' +
+  '<div class="member-identity"><span class="member-photo" aria-hidden="true">প</span>' +
+  '<div><h2>পরীক্ষার সদস্য এক</h2><p>ID: <bdi>TEST-1</bdi></p></div></div>' +
+  '<div class="profile-overview-main">' +
+  profileRingPanel({ paidInstallments: 3, totalInstallments: 12, savingsLabel: '৳১,০০০' }) +
+  '<nav class="member-profile-tabs" data-vt="member-profile-tabs" aria-label="সদস্য প্রোফাইল বিভাগ">' +
+  '<a href="/profile" aria-current="page">লেনদেন</a><a href="/profile?tab=cycles">ঋণ চক্র</a></nav>' +
+  '</div></section></div>', { directory: { action: '' } }));
+const collection = session(collectionPage(
+  { id: '11', assignment_id: '21', full_name: 'পরীক্ষার সদস্য এক', member_number: 'TEST-11',
+    installment_due: '500', fund_due: false, arrears_count: 1,
+    loan_remaining: '4500', savings_balance: '1000' }));
+const login = loginPage('ইমেইল বা পাসওয়ার্ড মেলেনি। আবার চেষ্টা করুন।', '', '', 'manager@example.com');
 const pages = new Map([
   ['/dashboard', dashboard], ['/members', members], ['/desk', desk],
-  ['/cashbook', cashbook], ['/qr', qr],
+  ['/cashbook', cashbook], ['/qr', qr], ['/profile', profile],
+  ['/collection', collection], ['/login', login],
 ]);
 const assets = new Map([
   ['/assets/app.css', ['text/css', await readFile(new URL('../assets/app.css', import.meta.url))]],
@@ -78,6 +96,9 @@ const assets = new Map([
 ]);
 const host = createServer((request, response) => {
   const path = new URL(request.url, 'http://localhost').pathname;
+  if (path === '/office/alert-counts') {
+    return response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+  }
   if (path === '/office/session') {
     return response.writeHead(200, { 'content-type': 'application/json' }).end('{"remaining":1800000}');
   }
@@ -99,19 +120,35 @@ const origin = 'http://127.0.0.1:' + host.address().port;
 const browser = await chromium.launch({ executablePath: process.env.VIDYANIDHI_CHROME || undefined });
 try {
   const shots = [
-    ['desktop-1366-dashboard.png', '/dashboard', 1366, 900],
+    ['desktop-1366-dashboard-chart.png', '/dashboard', 1366, 900],
     ['desktop-1366-member.png', '/members', 1366, 900],
+    ['desktop-1366-profile-ring.png', '/profile', 1366, 900],
+    ['desktop-1366-collection.png', '/collection', 1366, 900],
+    ['desktop-1366-login.png', '/login', 1366, 900],
     ['desktop-1366-cashbook.png', '/cashbook', 1366, 900],
     ['desktop-1366-officer-switch.png', '/dashboard#officer-switch', 1366, 900],
+    ['mobile-360-dashboard-chart.png', '/dashboard', 360, 800],
     ['mobile-360-member.png', '/members', 360, 800],
+    ['mobile-360-profile-ring.png', '/profile', 360, 800],
+    ['mobile-360-login.png', '/login', 360, 800],
     ['mobile-390-collection-desk.png', '/desk', 390, 844],
+    ['mobile-390-member-sheet.png', '/members', 390, 844],
+    ['mobile-390-collection.png', '/collection', 390, 844],
+    ['mobile-390-profile-ring.png', '/profile', 390, 844],
+    ['mobile-430-dashboard-chart.png', '/dashboard', 430, 932],
     ['mobile-430-more-menu.png', '/dashboard', 430, 932],
+    ['mobile-430-collection.png', '/collection', 430, 932],
+    ['mobile-430-login.png', '/login', 430, 932],
     ['mobile-390-qr-waiting.png', '/qr', 390, 844],
   ];
   for (const [file, path, width, height] of shots) {
     const page = await browser.newPage({ viewport: { width, height } });
     await page.goto(origin + path);
     await page.waitForTimeout(700);
+    if (file.includes('dashboard-chart')) {
+      await page.locator('.insight-chart').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(1000); // tracer rides 900ms
+    }
     if (file.includes('officer-switch')) {
       await page.locator('#officer-switch').scrollIntoViewIfNeeded();
       await page.waitForTimeout(400);
@@ -119,6 +156,14 @@ try {
     if (file.includes('more-menu')) {
       await page.locator('.mobile-more > summary').click();
       await page.waitForTimeout(400);
+    }
+    if (file.includes('member-sheet')) {
+      await page.locator('.collect-sheet-open').first().click();
+      await page.waitForTimeout(500);
+    }
+    if (file.includes('collection') && !file.includes('desk')) {
+      await page.locator('#amount').fill('১২৫০');
+      await page.waitForTimeout(500);
     }
     if (file.includes('collection-desk')) {
       await page.locator('[data-collection-total]').first().focus();

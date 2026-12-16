@@ -1,0 +1,337 @@
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash, randomBytes, scryptSync } from 'node:crypto';
+import { once } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+// QR photo-transfer persistence against a real, disposable PostgreSQL
+// database (migration 066). Run with e.g.
+//   VIDYANIDHI_QR_TEST_DB=vidyanidhi_test_qr PGHOST=127.0.0.1 PGPORT=55433 \
+//   PGUSER=postgres VIDYANIDHI_PSQL_BIN=/path/to/psql \
+//   node --test test/photo-transfer-db.test.mjs
+// A separate env name from VIDYANIDHI_TEST_DB keeps this from racing
+// database.test.mjs over the same fresh database under `npm test`.
+const database = process.env.VIDYANIDHI_QR_TEST_DB;
+const migrations = new URL('../db/migrations/', import.meta.url);
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+const jpeg = label => Buffer.concat([
+  Buffer.from([255, 216, 255, 224]), Buffer.from(label), Buffer.from([255, 217]),
+]);
+
+test('QR photo transfers persist in the database across app restarts', {skip:!database}, async () => {
+  assert.match(database, /^vidyanidhi_test_[a-z0-9_]+$/, 'Use a disposable test database');
+  const sql = input => execFileSync(process.env.VIDYANIDHI_PSQL_BIN || 'psql',
+    ['-X', '-w', '-Atq', '-v', 'ON_ERROR_STOP=1', '-d', database],
+    { input, encoding:'utf8', timeout:30000 }).trim();
+  assert.equal(sql("SELECT to_regnamespace('vidyanidhi') IS NULL;"), 't', 'Test database must be empty');
+  const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
+  for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
+  assert.equal(Number(sql('SELECT count(*) FROM vidyanidhi.schema_migrations;')), files.length);
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '67');
+  assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
+    '065 stays reserved for the D1 branch');
+
+  const password = 'qr-test-password';
+  const salt = randomBytes(16);
+  const digest = scryptSync(password, salt, 64, {N:32768, r:8, p:3, maxmem:64*1024*1024});
+  const passwordHash = 'scrypt$32768$8$3$' + salt.toString('hex') + '$' + digest.toString('hex');
+  sql("INSERT INTO vidyanidhi.societies(name) VALUES ('QR test');" +
+    "INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) " +
+    "SELECT id,'admin@example.test','" + passwordHash + "','admin',true,false FROM vidyanidhi.societies;" +
+    "INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required,can_register_members,can_edit_members) " +
+    "SELECT id,'manager@example.test','" + passwordHash + "','manager',true,false,true,true FROM vidyanidhi.societies;" +
+    "INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) " +
+    "SELECT id,'officer@example.test','" + passwordHash + "','credit_officer',true,false FROM vidyanidhi.societies;");
+  const adminId = sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='admin@example.test';");
+  const managerId = sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='manager@example.test';");
+  const officerId = sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='officer@example.test';");
+  sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name,registered_by) " +
+    "SELECT id,'QR-1','QR Member One'," + adminId + " FROM vidyanidhi.societies;" +
+    "INSERT INTO vidyanidhi.members(society_id,member_number,full_name,registered_by) " +
+    "SELECT id,'QR-2','QR Member Two'," + managerId + " FROM vidyanidhi.societies;");
+  const memberId = sql("SELECT id FROM vidyanidhi.members WHERE member_number='QR-1';");
+  const managerMemberId = sql("SELECT id FROM vidyanidhi.members WHERE member_number='QR-2';");
+
+  async function startApp() {
+    const app = spawn(process.execPath, ['--input-type=module', '-e',
+      'import {server} from "./server.mjs"; server.listen(0,"127.0.0.1",()=>console.log(server.address().port));'],
+    {cwd:new URL('../', import.meta.url),
+     env:{...process.env, VIDYANIDHI_DB_NAME:database,
+       VIDYANIDHI_DB_HOST:process.env.VIDYANIDHI_DB_HOST || process.env.PGHOST || '127.0.0.1',
+       VIDYANIDHI_DB_USER:process.env.VIDYANIDHI_DB_USER || process.env.PGUSER || 'postgres',
+       VIDYANIDHI_DB_PORT:process.env.VIDYANIDHI_DB_PORT || process.env.PGPORT || '',
+       VIDYANIDHI_PUBLIC_ORIGIN:'https://example.test'},
+     stdio:['ignore', 'pipe', 'inherit']});
+    const port = await Promise.race([
+      once(app.stdout, 'data').then(([data]) => Number(data)),
+      once(app, 'exit').then(() => { throw Error('Test app exited before listening'); }),
+    ]);
+    return {app, origin:'http://127.0.0.1:' + port};
+  }
+  async function stopApp(running) {
+    const done = once(running.app, 'exit');
+    running.app.kill();
+    await done;
+  }
+  let running = await startApp();
+  try {
+    const login = async email => {
+      const response = await fetch(running.origin + '/login', {
+        method:'POST', redirect:'manual',
+        headers:{origin:running.origin, 'content-type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams({email, password}),
+      });
+      await response.arrayBuffer();
+      assert.equal(response.status, 303, 'login ' + email);
+      return response.headers.get('set-cookie').split(';', 1)[0];
+    };
+    const admin = await login('admin@example.test');
+    const manager = await login('manager@example.test');
+    const officer = await login('officer@example.test');
+    const get = (path, cookie) => fetch(running.origin + path,
+      {redirect:'manual', headers:cookie ? {cookie} : {}});
+    const postForm = (path, fields, cookie) => fetch(running.origin + path, {
+      method:'POST', redirect:'manual',
+      headers:{origin:running.origin, 'content-type':'application/x-www-form-urlencoded',
+        ...(cookie ? {cookie} : {})},
+      body:new URLSearchParams(fields),
+    });
+    const startTransfer = async (cookie, kind, id) => {
+      const response = await postForm('/photo-transfer/start', {kind, id}, cookie);
+      await response.arrayBuffer();
+      assert.equal(response.status, 303, 'start ' + kind);
+      const key = new URL(response.headers.get('location'), running.origin).searchParams.get('key');
+      assert.match(key, /^[a-f0-9]{64}$/, 'bearer key is 32 bytes');
+      return key;
+    };
+    const upload = async (key, bytes, side = '') => {
+      const form = new FormData();
+      form.append('photo', new Blob([bytes], {type:'image/jpeg'}), 'photo.jpg');
+      return fetch(running.origin + '/photo-transfer/phone?key=' + key + side, {
+        method:'POST', redirect:'manual', headers:{origin:running.origin}, body:form,
+      });
+    };
+    const status = async (key, cookie) => {
+      const response = await get('/photo-transfer/status?key=' + key, cookie);
+      return {code:response.status, body:response.status === 200 ? await response.json() : await response.text()};
+    };
+    const transferCount = () => Number(sql('SELECT count(*) FROM vidyanidhi.photo_transfers;'));
+
+    // Rendering a page never creates a transfer; opening a QR is a POST.
+    const beforeRender = transferCount();
+    const directory = await get('/members', admin);
+    assert.equal(directory.status, 200);
+    const directoryHtml = await directory.text();
+    assert.match(directoryHtml, /action="\/photo-transfer\/start"/);
+    assert.doesNotMatch(directoryHtml, /\/photo-transfer\?key=/);
+    const dashboard = await get('/office', manager);
+    assert.equal(dashboard.status, 200);
+    const dashboardHtml = await dashboard.text();
+    assert.match(dashboardHtml, /action="\/photo-transfer\/start"/);
+    assert.doesNotMatch(dashboardHtml, /\/photo-transfer\?key=/);
+    assert.equal(transferCount(), beforeRender, 'GET render created no transfer');
+
+    // Member photo: start, phone seen, restart, upload, confirm.
+    const key = await startTransfer(admin, 'member', memberId);
+    assert.equal(sql("SELECT token_hash FROM vidyanidhi.photo_transfers WHERE staff_id=" + adminId + ';'),
+      sha256(key), 'only the key hash is stored');
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.photo_transfers WHERE token_hash='" + key +
+      "' OR thumb_token_hash='" + key + "';"), '0', 'raw key is nowhere in the row');
+    let seen = await status(key, admin);
+    assert.deepEqual([seen.body.phoneSeen, seen.body.progress, seen.body.ready], [false, 0, false]);
+    const phonePage = await get('/photo-transfer/phone?key=' + key);
+    assert.equal(phonePage.status, 200);
+    await phonePage.text();
+    seen = await status(key, admin);
+    assert.deepEqual([seen.body.phoneSeen, seen.body.progress], [true, 50]);
+
+    await stopApp(running);
+    running = await startApp();
+    seen = await status(key, admin);
+    assert.equal(seen.code, 200, 'same cookie still owns the transfer after restart');
+    assert.equal(seen.body.phoneSeen, true, 'phone-seen survived the restart');
+    const desktop = await get('/photo-transfer?key=' + key, admin);
+    assert.equal(desktop.status, 200);
+    assert.match(await desktop.text(), /qr-code/);
+
+    const photo = jpeg('member-one');
+    const expiresBefore = Number(sql('SELECT extract(epoch from expires_at) FROM vidyanidhi.photo_transfers;'));
+    const uploaded = await upload(key, photo);
+    assert.equal(uploaded.status, 200);
+    const uploadedHtml = await uploaded.text();
+    const thumb = /thumb=([a-f0-9]{64})/.exec(uploadedHtml)?.[1];
+    assert.ok(thumb, 'phone gets a thumbnail token');
+    assert.equal(sql('SELECT thumb_token_hash FROM vidyanidhi.photo_transfers;'), sha256(thumb),
+      'only the thumbnail hash is stored');
+    const expiresAfter = Number(sql('SELECT extract(epoch from expires_at) FROM vidyanidhi.photo_transfers;'));
+    assert.ok(expiresAfter > expiresBefore + 240, 'upload bought about five more minutes');
+    assert.ok(expiresAfter <= Date.now() / 1000 + 601, 'extension capped at ten minutes from now');
+
+    const duplicateUpload = await upload(key, jpeg('member-duplicate'));
+    assert.equal(duplicateUpload.status, 409, 'duplicate upload refused');
+    await duplicateUpload.text();
+
+    // Thumbnail exception without a cookie; other officers are refused.
+    const thumbImage = await get('/photo-transfer/image?key=' + key + '&thumb=' + thumb);
+    assert.equal(thumbImage.status, 200);
+    assert.deepEqual(Buffer.from(await thumbImage.arrayBuffer()), photo);
+    assert.equal((await status(key, officer)).code, 403, 'other officer cannot read status');
+    const otherImage = await get('/photo-transfer/image?key=' + key, officer);
+    assert.equal(otherImage.status, 403, 'other officer cannot read the image');
+    await otherImage.text();
+    const ownImage = await get('/photo-transfer/image?key=' + key, admin);
+    assert.equal(ownImage.status, 200);
+    assert.deepEqual(Buffer.from(await ownImage.arrayBuffer()), photo);
+
+    // photoSync off: every route refuses, the row and photo stay intact.
+    sql('UPDATE vidyanidhi.societies SET mobile_photo_sync=false;');
+    assert.equal((await status(key, admin)).code, 403);
+    const phoneOff = await get('/photo-transfer/phone?key=' + key);
+    assert.equal(phoneOff.status, 403);
+    await phoneOff.text();
+    const confirmOff = await postForm('/members/profile?id=' + memberId + '&transfer=' + key, {}, admin);
+    assert.equal(confirmOff.status, 403);
+    await confirmOff.text();
+    assert.equal(sql('SELECT photo_bytes IS NOT NULL AND consumed_at IS NULL FROM vidyanidhi.photo_transfers;'),
+      't', 'photo intact while QR sync is off');
+    sql('UPDATE vidyanidhi.societies SET mobile_photo_sync=true;');
+    assert.equal((await status(key, admin)).code, 200, 'sync back on, transfer usable again');
+
+    // Concurrent duplicate confirms: exactly one saves.
+    const confirms = await Promise.all([
+      postForm('/members/profile?id=' + memberId + '&transfer=' + key, {}, admin),
+      postForm('/members/profile?id=' + memberId + '&transfer=' + key, {}, admin),
+    ]);
+    for (const response of confirms) await response.text();
+    assert.deepEqual(confirms.map(response => response.status).sort(), [303, 409],
+      'one confirm saves, the duplicate is refused');
+    assert.equal(sql("SELECT encode(photo_bytes,'base64') FROM vidyanidhi.members WHERE id=" + memberId + ';'),
+      photo.toString('base64'), 'saved photo is the uploaded photo, saved once');
+    assert.equal(sql('SELECT consumed_at IS NOT NULL AND photo_bytes IS NULL AND thumb_token_hash IS NULL ' +
+      'FROM vidyanidhi.photo_transfers;'), 't', 'consume destroyed the stored bytes');
+    const third = await postForm('/members/profile?id=' + memberId + '&transfer=' + key, {}, admin);
+    assert.equal(third.status, 409, 'consumed transfer cannot confirm again');
+    await third.text();
+
+    // Officer photo confirm through the same atomic claim.
+    const officerKey = await startTransfer(admin, 'officer', officerId);
+    assert.equal((await upload(officerKey, jpeg('officer-photo'))).status, 200);
+    const officerConfirm = await postForm('/admin/officer?id=' + officerId + '&transfer=' + officerKey, {}, admin);
+    assert.equal(officerConfirm.status, 303);
+    await officerConfirm.text();
+    assert.equal(sql('SELECT photo_bytes IS NOT NULL FROM vidyanidhi.staff_accounts WHERE id=' + officerId + ';'), 't');
+    const officerAgain = await postForm('/admin/officer?id=' + officerId + '&transfer=' + officerKey, {}, admin);
+    assert.equal(officerAgain.status, 409);
+    await officerAgain.text();
+
+    // Scope failure at confirm rolls the claim back: the upload remains
+    // available, and confirming after the scope is fixed succeeds.
+    const managerKey = await startTransfer(manager, 'member', managerMemberId);
+    assert.equal((await upload(managerKey, jpeg('manager-member'))).status, 200);
+    sql('INSERT INTO vidyanidhi.member_assignments(society_id,member_id,officer_id) ' +
+      'SELECT id,' + managerMemberId + ',' + officerId + ' FROM vidyanidhi.societies;');
+    const scopedOut = await postForm('/members/profile?id=' + managerMemberId + '&transfer=' + managerKey, {}, manager);
+    assert.equal(scopedOut.status, 404, 'scope changed, confirm refused');
+    await scopedOut.text();
+    assert.equal(sql("SELECT consumed_at IS NULL AND photo_bytes IS NOT NULL FROM vidyanidhi.photo_transfers " +
+      "WHERE token_hash='" + sha256(managerKey) + "';"), 't', 'claim rolled back, upload kept for retry');
+    sql('DELETE FROM vidyanidhi.member_assignments WHERE member_id=' + managerMemberId + ';');
+    const retried = await postForm('/members/profile?id=' + managerMemberId + '&transfer=' + managerKey, {}, manager);
+    assert.equal(retried.status, 303, 'retry after scope fix saves');
+    await retried.text();
+
+    // NID two sides, duplicate sides refused, restart keeps readiness.
+    const nidKey = await startTransfer(admin, 'nid', '');
+    const front = await upload(nidKey, jpeg('nid-front'));
+    assert.equal(front.status, 303, 'front upload moves to the back side');
+    await front.text();
+    const frontAgain = await upload(nidKey, jpeg('nid-front-again'));
+    assert.equal(frontAgain.status, 409, 'duplicate front refused');
+    await frontAgain.text();
+    const back = await upload(nidKey, jpeg('nid-back'), '&side=back');
+    assert.equal(back.status, 200);
+    await back.text();
+    const backAgain = await upload(nidKey, jpeg('nid-back-again'), '&side=back');
+    assert.equal(backAgain.status, 409, 'duplicate back refused');
+    await backAgain.text();
+    await stopApp(running);
+    running = await startApp();
+    const nidStatus = await status(nidKey, admin);
+    assert.deepEqual([nidStatus.body.hasFront, nidStatus.body.hasBack, nidStatus.body.ready,
+      nidStatus.body.progress], [true, true, true, 100]);
+    const nidDesktop = await get('/photo-transfer?key=' + nidKey, admin);
+    assert.equal(nidDesktop.status, 200);
+    assert.match(await nidDesktop.text(), /তথ্য পড়ুন/);
+    // OCR: with tesseract present the read consumes exactly once; without
+    // it the 503 must leave the transfer unconsumed for retry.
+    const ocr = await postForm('/members/nid?transfer=' + nidKey, {}, admin);
+    await ocr.text();
+    if (ocr.status === 200) {
+      assert.equal(sql("SELECT consumed_at IS NOT NULL FROM vidyanidhi.photo_transfers WHERE token_hash='" +
+        sha256(nidKey) + "';"), 't', 'successful OCR consumed the transfer');
+      const ocrAgain = await postForm('/members/nid?transfer=' + nidKey, {}, admin);
+      assert.equal(ocrAgain.status, 409, 'duplicate OCR refused');
+      await ocrAgain.text();
+    } else {
+      assert.equal(ocr.status, 503, 'only a missing OCR engine may fail here');
+      assert.equal(sql("SELECT consumed_at IS NULL AND photo_bytes IS NOT NULL AND back_bytes IS NOT NULL " +
+        "FROM vidyanidhi.photo_transfers WHERE token_hash='" + sha256(nidKey) + "';"), 't',
+        'failed OCR kept both sides for retry');
+    }
+
+    // One live transfer per session: a new QR replaces the old key.
+    const firstKey = await startTransfer(admin, 'nid', '');
+    const secondKey = await startTransfer(admin, 'nid', '');
+    assert.equal((await status(firstKey, admin)).code, 404, 'replaced key is dead');
+    assert.equal((await status(secondKey, admin)).code, 200);
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.photo_transfers WHERE consumed_at IS NULL AND staff_id=' +
+      adminId + ';'), '1', 'one live transfer for the session');
+
+    // Expiry: backdated transfer is dead everywhere and cleaned on start.
+    sql("UPDATE vidyanidhi.photo_transfers SET created_at=now()-interval '10 minutes', " +
+      "expires_at=now()-interval '1 minute' WHERE token_hash='" +
+      sha256(secondKey) + "';");
+    assert.equal((await status(secondKey, admin)).code, 404, 'expired status refused');
+    const expiredPhone = await get('/photo-transfer/phone?key=' + secondKey);
+    assert.equal(expiredPhone.status, 404, 'expired phone link refused');
+    await expiredPhone.text();
+    await startTransfer(admin, 'nid', '');
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.photo_transfers WHERE token_hash='" +
+      sha256(secondKey) + "';"), '0', 'expired row cleaned up on next start');
+
+    // Cap: 100 live transfers refuse a new start with 429.
+    sql('INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary) ' +
+      "SELECT lpad(to_hex(i),64,'0'),(SELECT id FROM vidyanidhi.societies)," + adminId +
+      ",now()+interval '1 hour',false FROM generate_series(1,100) i;" +
+      'INSERT INTO vidyanidhi.photo_transfers(token_hash,society_id,staff_id,session_token_hash,kind,expires_at) ' +
+      "SELECT lpad(to_hex(1000+i),64,'0'),(SELECT id FROM vidyanidhi.societies)," + adminId +
+      ",lpad(to_hex(i),64,'0'),'nid',now()+interval '5 minutes' FROM generate_series(1,100) i;");
+    const capped = await postForm('/photo-transfer/start', {kind:'member', id:memberId}, admin);
+    assert.equal(capped.status, 429, 'cap of 100 live transfers');
+    await capped.text();
+    sql("DELETE FROM vidyanidhi.staff_sessions WHERE token_hash IN " +
+      "(SELECT lpad(to_hex(i),64,'0') FROM generate_series(1,100) i);");
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.photo_transfers WHERE token_hash IN " +
+      "(SELECT lpad(to_hex(1000+i),64,'0') FROM generate_series(1,100) i);"), '0',
+      'deleting sessions cascades their transfers');
+
+    // Logout and idle lock cascade the session's transfer away.
+    const logoutKey = await startTransfer(admin, 'member', memberId);
+    const logout = await postForm('/logout', {}, admin);
+    assert.equal(logout.status, 303);
+    await logout.text();
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.photo_transfers WHERE token_hash='" +
+      sha256(logoutKey) + "';"), '0', 'logout cascaded the transfer');
+    assert.equal((await status(logoutKey, admin)).code, 404);
+    const lockKey = await startTransfer(manager, 'nid', '');
+    const lock = await fetch(running.origin + '/office/lock',
+      {method:'POST', headers:{origin:running.origin, cookie:manager}});
+    assert.equal(lock.status, 200);
+    await lock.text();
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.photo_transfers WHERE token_hash='" +
+      sha256(lockKey) + "';"), '0', 'idle lock cascaded the transfer');
+  } finally {
+    await stopApp(running);
+  }
+});

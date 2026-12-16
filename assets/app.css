@@ -2294,3 +2294,100 @@ body.screenshot-shell{background:#f4f6f1!important;color:#14201a}
   p[role=status].toast-note{position:fixed;z-index:30;top:1rem;right:1rem;max-width:min(24rem,90vw);padding:.8rem 1rem;border-radius:1rem;background:#07392c;color:#eafff3;box-shadow:var(--shadow-3)}
 }
 @media print{p[role=status].toast-note{position:static;box-shadow:none}}
+
+/* M3 profile ring + scoped tab view transitions. Row-to-profile keeps the
+   FLIP (see enhanceSignatureMotion): naming every row would duplicate
+   view-transition-names and break the transition, so rows get no VT name. */
+@media screen{
+.profile-ring-panel{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.6rem;margin:.9rem 0;padding:.9rem 1rem;border:1px solid #d7e5dc;border-top:3px solid #d8b45f;border-radius:1rem;background:linear-gradient(160deg,#fff,#f2f8f3)}
+.profile-ring{margin:0;display:grid;justify-items:center;gap:.35rem}
+.profile-ring svg{width:6.2rem;height:6.2rem;transform:rotate(-90deg)}
+.profile-ring-track{fill:none;stroke:#d7e5dd;stroke-width:9}
+.profile-ring-value{fill:none;stroke:#0a8a68;stroke-width:9;stroke-linecap:round}
+.profile-ring-count{transform:rotate(90deg);transform-origin:42px 42px;font-size:1.05rem;font-weight:950;fill:#07392c}
+.profile-ring figcaption{font-weight:800;color:#07392c;text-align:center}
+.profile-ring-savings small{display:block;color:#5b6b62;font-weight:750}
+.profile-ring-savings strong{font-size:1.55rem;color:#07392c;font-variant-numeric:tabular-nums}
+.profile-ring-none{margin:0;font-weight:750;color:#5b6b62}
+}
+/* Opt-in must be top-level; reduced-motion gets no named elements and the
+   root animation is none, so navigation stays instant there. */
+@view-transition{navigation:auto}
+@media screen and (prefers-reduced-motion:no-preference){
+[data-vt="member-tabs"] a[aria-current]{view-transition-name:member-tab-pill}
+[data-vt="member-profile-tabs"] a[aria-current]{view-transition-name:member-profile-tab-pill}
+::view-transition-group(member-tab-pill),::view-transition-group(member-profile-tab-pill){animation-duration:380ms;animation-timing-function:cubic-bezier(.2,1.25,.3,1)}
+.profile-ring-value{animation:profile-ring-fill 700ms cubic-bezier(.2,.9,.25,1) both}
+@keyframes profile-ring-fill{from{stroke-dasharray:0 var(--ring-c)}to{stroke-dasharray:var(--ring-filled) var(--ring-c)}}
+}
+
+/* M8 swipe reveal + collection sheet (summary + link, form stays put) */
+@media screen{
+.swipe-reveal{position:fixed;z-index:40;display:grid;place-items:center;overflow:hidden;border-radius:.8rem;background:linear-gradient(100deg,#0a5c46,#0d8a68);color:#fff;font-weight:950;pointer-events:none;white-space:nowrap}
+.swipe-reveal.is-ready{background:linear-gradient(100deg,#0d8a68,#12a37c)}
+.collect-sheet{border:0;border-radius:1.4rem 1.4rem 0 0;padding:1rem 1.2rem 1.4rem;width:min(32rem,100vw);max-width:100vw;margin:auto auto 0;background:#fff;color:#07392c;box-shadow:0 -18px 50px #042a2140}
+.collect-sheet::backdrop{background:#042a2166;backdrop-filter:blur(6px)}
+.collect-sheet-handle{width:3rem;height:.35rem;border-radius:999px;background:#c3dfd1;margin:.1rem auto .8rem}
+.collect-sheet-close{position:absolute;top:.6rem;inset-inline-end:.8rem;min-width:44px;min-height:44px;border-radius:50%;background:#eef6f1;color:#07392c;font-size:1.3rem}
+.collect-sheet h2{margin:.2rem 0}
+.collect-sheet-number,.collect-sheet-summary{color:#5b6b62;font-weight:700}
+.collect-sheet-go{display:grid;place-items:center;min-height:56px;border-radius:1rem;background:linear-gradient(100deg,#0a5c46,#0d8a68);color:#fff;font-weight:950;font-size:1.1rem;text-decoration:none;margin-top:1rem}
+.collect-sheet-profile{display:grid;place-items:center;min-height:48px;font-weight:800}
+.collect-sheet-open{display:none;min-height:44px;min-width:44px;margin-top:.45rem;border-radius:.7rem;background:#e7f6ee;color:#0a5c46;font-weight:900}
+@media(max-width:720px){.collect-sheet-open{display:inline-flex;align-items:center;justify-content:center;padding:.5rem .9rem}}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+.collect-sheet[open]{animation:collect-sheet-in 420ms cubic-bezier(.2,1.3,.3,1) both}
+@keyframes collect-sheet-in{from{opacity:0;transform:translateY(60%)}to{opacity:1;transform:none}}
+}
+@media screen{tr[data-collect-href]{touch-action:pan-y}.collect-sheet{touch-action:none}}
+
+/* M2 chart tracer: gold dot rides the polyline (animateMotion 900ms) */
+@media screen{.insight-tracer{fill:#d8b45f;stroke:#fff;stroke-width:2;filter:drop-shadow(0 0 6px #d8b45f)}}
+@media screen and (prefers-reduced-motion:no-preference){.insight-line{animation:vn-draw 900ms ease both}}
+@media screen and (prefers-reduced-motion:reduce){.insight-tracer{display:none}.insight-line{animation:none}}
+
+/* M9 loading spinner, empty-state fade, inline-style classes */
+@media screen{
+button.is-busy{position:relative;opacity:.75;cursor:wait}
+button.is-busy::after{content:"";display:inline-block;width:.95em;height:.95em;margin-inline-start:.55em;vertical-align:-.15em;border:2px solid currentColor;border-top-color:transparent;border-radius:50%}
+.desk-chart-fill{height:var(--bar,0%)}
+.admin-icon-spaced{margin-bottom:.4rem}
+.qr-code{display:block;max-width:100%;height:auto;background:#fff}
+.report-audit-frame{margin-bottom:1.25rem}
+.report-audit-filters{justify-content:space-between}
+.report-audit-form{flex:0 1 auto}
+.report-audit-label{margin:0}
+.scale-beam{transform:rotate(var(--tilt,0deg))}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+button.is-busy::after{animation:busy-spin 700ms linear infinite}
+@keyframes busy-spin{to{transform:rotate(360deg)}}
+.empty-state{animation:sheet-in var(--t-base) var(--ease-out) both}
+}
+
+/* M0 odometer columns + reduced-motion: signature animation only under
+   no-preference; the static design stays, infinite loops stop. */
+@media screen{
+.odometer{display:inline-flex;align-items:baseline}
+.odo-digit{display:inline-block;height:1em;overflow:hidden;line-height:1;min-width:.58em;text-align:center}
+.odo-strip{display:block;white-space:pre;line-height:1;transition:transform 900ms cubic-bezier(.2,.9,.25,1)}
+}
+@media screen and (prefers-reduced-motion:reduce){
+*,*::before,*::after{animation:none!important;transition:none!important}
+}
+@media print{*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* M4 vessels fill by scaleY; allocation layout groups without DOM reorder */
+@media screen{
+.vessel i{height:100%;transform:scaleY(var(--fill,0));transform-origin:bottom;transition:transform 400ms cubic-bezier(.2,1.3,.3,1)}
+@media(min-width:900px){
+form:has(> #amount){display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);column-gap:1.4rem;align-items:start;max-width:56rem}
+form:has(> #amount) > :is(label[for="amount"],#amount,.amount-presets,.keypad-wrap){grid-column:1}
+form:has(> #amount) > :is(.aday-vessels,#allocation-preview){grid-column:2}
+form:has(> #amount) > .aday-vessels{grid-row:2}
+form:has(> #amount) > #allocation-preview{grid-row:3}
+form:has(> #amount) > :is(.member-meta,.allocation-confirm,.allocation-warning,.drag-confirm,button[type="submit"]){grid-column:1/-1}
+}
+}
+@media screen and (prefers-reduced-motion:reduce){.vessel i{transition:none}}
