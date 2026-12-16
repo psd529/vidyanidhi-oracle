@@ -295,6 +295,27 @@ function renderAuth(content) {
       header::before { content:''; position:absolute; z-index:-1; inset:-20%; background:radial-gradient(ellipse at 30% 10%,var(--brand-500),transparent 58%); opacity:.24; animation:login-light 12s var(--ease-out) alternate infinite; }
       @keyframes login-light { from { transform:translateX(-8%); } to { transform:translateX(10%); } }
     }
+    @property --login-angle { syntax:'<angle>'; inherits:false; initial-value:0deg; }
+    @media screen and (prefers-reduced-motion:no-preference) {
+      main { position:relative; animation:login-rise 700ms cubic-bezier(.16,1,.3,1) both; }
+      main::before { content:''; position:absolute; inset:0; z-index:2; padding:1.5px; border-radius:inherit; pointer-events:none;
+        background:conic-gradient(from var(--login-angle),transparent 0 70%,#f4d58e 82%,#c9a14a 88%,transparent 96%);
+        -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude;
+        animation:login-border 6s linear infinite; }
+      .mark { animation:login-seal 900ms 150ms cubic-bezier(.34,1.56,.64,1) both; }
+      section > * { animation:login-rise 560ms cubic-bezier(.16,1,.3,1) both; }
+      section > :nth-child(2) { animation-delay:60ms; } section > :nth-child(3) { animation-delay:120ms; } section > :nth-child(n+4) { animation-delay:180ms; }
+      button { transition:transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease; }
+      button:hover { transform:translateY(-1px); box-shadow:0 .5rem 1.4rem #0c624d55; }
+      button:active { transform:scale(.98); }
+      input { transition:border-color 160ms ease, box-shadow 200ms ease; }
+      input:focus { border-color:#c9a14a; box-shadow:0 0 0 .3rem #c9a14a2e; }
+      p[role="alert"] { animation:login-shake 360ms ease; }
+      @keyframes login-border { to { --login-angle:360deg; } }
+      @keyframes login-rise { from { opacity:0; transform:translateY(.75rem); } to { opacity:1; transform:none; } }
+      @keyframes login-seal { from { opacity:0; transform:scale(.6) rotate(-12deg); } to { opacity:1; transform:none; } }
+      @keyframes login-shake { 25% { transform:translateX(-5px); } 55% { transform:translateX(4px); } 80% { transform:translateX(-2px); } }
+    }
   </style>
 </head>
 <body>
@@ -570,6 +591,80 @@ function protectOfficeForms() {
   tick();
 }
 
+function signatureMotion() {
+  if (!window.matchMedia || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const cards = '.admin-card,.dashboard-kpis > div,.profile-panel,.opening-section,.closing-step,.desk-actions';
+  if (fine) {
+    document.addEventListener('pointermove', event => {
+      const card = event.target.closest && event.target.closest(cards);
+      if (card) {
+        const box = card.getBoundingClientRect();
+        card.style.setProperty('--mx', (event.clientX - box.left) + 'px');
+        card.style.setProperty('--my', (event.clientY - box.top) + 'px');
+      }
+      const button = event.target.closest && event.target.closest('.surface button[type=submit]:not(:disabled)');
+      document.querySelectorAll('.surface button.is-magnetic').forEach(other => {
+        if (other !== button) { other.style.removeProperty('--mag-x'); other.style.removeProperty('--mag-y'); other.classList.remove('is-magnetic'); }
+      });
+      if (button) {
+        const box = button.getBoundingClientRect();
+        const dx = (event.clientX - box.left - box.width / 2) / box.width;
+        const dy = (event.clientY - box.top - box.height / 2) / box.height;
+        button.classList.add('is-magnetic');
+        button.style.setProperty('--mag-x', (dx * 6).toFixed(1) + 'px');
+        button.style.setProperty('--mag-y', (dy * 4).toFixed(1) + 'px');
+      }
+    }, {passive: true});
+  }
+  const digits = '০১২৩৪৫৬৭৮৯';
+  const shape = /^(৳\s?)?[০-৯][০-৯,]*(\.[০-৯]+)?$/;
+  const targets = [];
+  document.querySelectorAll('.admin-kpis dd, .dashboard-kpis dd, .profile-metrics dd, .collection-desk-banner strong').forEach(cell => {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue.trim();
+      if (!shape.test(text) || node.parentElement.closest('[data-rolling]')) continue;
+      const span = document.createElement('span');
+      span.dataset.rolling = '';
+      span.textContent = node.nodeValue;
+      node.replaceWith(span);
+      targets.push(span);
+    }
+  });
+  const toLatin = text => text.replace(/[০-৯]/g, d => digits.indexOf(d));
+  const toBangla = text => text.replace(/[0-9]/g, d => digits[d]);
+  function roll(span) {
+    const original = span.textContent;
+    const match = /^(\s*৳?\s?)([০-৯,]+)(\.([০-৯]+))?(\s*)$/.exec(original);
+    if (!match) return;
+    const target = Number(toLatin(match[2]).replace(/,/g, '') + (match[4] ? '.' + toLatin(match[4]) : ''));
+    if (!Number.isFinite(target) || target === 0) return;
+    const fraction = match[4] ? match[4].length : 0;
+    const format = new Intl.NumberFormat('en-IN', {minimumFractionDigits: fraction, maximumFractionDigits: fraction, useGrouping: match[2].includes(',')});
+    const width = span.getBoundingClientRect().width;
+    span.style.minWidth = width + 'px';
+    span.classList.add('is-rolling');
+    const start = performance.now(), duration = 900;
+    function frame(now) {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 4);
+      span.textContent = t < 1 ? match[1] + toBangla(format.format(target * eased)) + match[5] : original;
+      if (t < 1) requestAnimationFrame(frame); else span.style.removeProperty('min-width');
+    }
+    requestAnimationFrame(frame);
+  }
+  if (!targets.length) return;
+  if (!('IntersectionObserver' in window)) { targets.forEach(roll); return; }
+  const seen = new IntersectionObserver(entries => entries.forEach(entry => {
+    if (entry.isIntersecting) { seen.unobserve(entry.target); roll(entry.target); }
+  }), {threshold: .6});
+  targets.forEach(span => seen.observe(span));
+}
+
+const signatureMotionScript = inlineFunctionScript(signatureMotion);
+const signatureMotionHash = createHash('sha256').update(signatureMotionScript).digest('base64');
+
 const officeSessionScript = inlineFunctionScript(protectOfficeForms);
 const officeSessionHash = createHash('sha256').update(officeSessionScript).digest('base64');
 
@@ -612,6 +707,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
   <script>${officeSessionScript}</script>
+  ${motion ? '<script>'+signatureMotionScript+'</script>' : ''}
 </body>
 </html>`;
 }
@@ -1005,7 +1101,7 @@ function loginPage(error = '', targetRole = '', next = '') {
 }
 
 function workspaceSecurityPolicy() {
-  return "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "'";
+  return "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "' 'sha256-" + signatureMotionHash + "'";
 }
 
 function send(response, status, body, contentType = 'text/html; charset=utf-8') {

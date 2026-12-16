@@ -77,7 +77,7 @@ test('collection form keeps its draft across expiry and requires allocation conf
     await page.getByText('Saved').waitFor();
     assert.equal(submissions,1);
     await page.goto(origin+'/success');
-    assert.equal(await page.locator('.collection-success-icon').evaluate(node=>getComputedStyle(node).animationName),'receipt-pop');
+    assert.equal(await page.locator('.collection-success-icon').evaluate(node=>getComputedStyle(node).animationName),'receipt-pop, success-ring');
     await page.goto(origin+'/invalid');
     assert.equal(await page.locator('#amount').getAttribute('aria-describedby'),'amount-error');
     assert.equal(await page.locator('#amount').evaluate(node=>getComputedStyle(node).animationName),'field-shake');
