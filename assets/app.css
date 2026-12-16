@@ -2339,11 +2339,12 @@ main.qr-phone-page>h1:nth-of-type(2){font-size:clamp(1.3rem,2.4vw,1.85rem)}
 .qr-phone-page #phone-preview:not([hidden]){display:block;max-width:100%;max-height:42vh;object-fit:contain;border-radius:.8rem;margin:1rem auto}
 @media(prefers-reduced-motion:reduce){.qr-countdown.qr-urgent{animation:none}}
 
-.officer-switch-dialog{inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;padding:0;border:0;background:transparent;color:#f5fbf8}
+body:has(.officer-switch-dialog[open]){overflow:hidden}
+.officer-switch-dialog{position:fixed;inset:0;width:100vw;max-width:none;height:100dvh;max-height:none;overflow:auto;margin:0;padding:0;border:0;background:transparent;color:#f5fbf8}
 .officer-switch-dialog::backdrop{background:#102f28d9;backdrop-filter:blur(10px)}
 .officer-switch-dialog .officer-switch{position:relative;isolation:isolate;max-width:48rem;margin:clamp(2.2rem,8vh,6rem) auto 1.5rem;padding:1rem clamp(.7rem,4vw,2rem);background:transparent;border:0;color:#f5fbf8}
 .officer-switch-dialog h2{font-size:1.05rem;font-weight:650;text-align:center;margin:0 2.2rem 1.1rem;color:#e2f3eb}
-.officer-switch-dialog .officer-roster{display:grid;position:relative;place-items:center;min-height:clamp(12rem,28vh,17rem);width:100%;margin:0;perspective:720px;overflow:visible}
+.officer-switch-dialog .officer-roster{display:grid;grid-template-columns:minmax(0,1fr);position:relative;place-items:center;min-height:clamp(12rem,28vh,17rem);width:100%;margin:0;perspective:720px;overflow:visible}
 .officer-switch-dialog [data-switch-position]{grid-area:1/1;width:clamp(7rem,18vw,11rem);min-height:clamp(9rem,23vh,13rem);margin:0;opacity:0;visibility:hidden;transform:rotateY(75deg) scale(.8);transition:transform .42s cubic-bezier(.2,.7,.2,1),opacity .35s,visibility .35s}
 .officer-switch-dialog [data-switch-position="0"]{opacity:1;visibility:visible;z-index:2;transform:none}
 .officer-switch-dialog [data-switch-position="-1"]{opacity:.72;visibility:visible;transform:translateX(-116%) rotateY(51deg) scale(.88)}

@@ -10,6 +10,8 @@ const migrations = new URL('../db/migrations/', import.meta.url);
 
 test('fresh migrations, receipt accounting, and sessions across app restarts', {skip:!database}, async () => {
   assert.match(database, /^vidyanidhi_test_[a-z0-9_]+$/, 'Use a disposable test database');
+  // Synchronous SQL fixtures can outlast the HTTP server's keep-alive window.
+  const fetch=(url,options={})=>globalThis.fetch(url,{...options,headers:{...options.headers,connection:'close'}});
   const sql = input => execFileSync('psql',['-X','-w','-Atq','-v','ON_ERROR_STOP=1','-d',database],
     { input, encoding:'utf8', timeout:30000 }).trim();
   assert.equal(sql("SELECT to_regnamespace('vidyanidhi') IS NULL;"), 't', 'Test database must be empty');

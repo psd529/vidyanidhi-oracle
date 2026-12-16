@@ -592,6 +592,10 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     await page.keyboard.press('Alt+o');
     assert.equal(await page.locator('.officer-switch-dialog').isVisible(),true);
     assert.equal(await page.evaluate(() => document.activeElement.dataset.switchId), '9');
+    const modal=await page.locator('.officer-switch-dialog').boundingBox();
+    const center=await page.locator('[data-switch-position="0"]').boundingBox();
+    assert.ok(Math.abs(modal.y)<2 && Math.abs(modal.height-900)<2,'picker covers the viewport');
+    assert.ok(Math.abs(center.x+center.width/2-683)<3 && center.y<350,'selected card stays centered near the top');
     if (process.env.VIDYANIDHI_SCREENSHOTS) {
       await mkdir(process.env.VIDYANIDHI_SCREENSHOTS,{recursive:true});
       await page.screenshot({path:join(process.env.VIDYANIDHI_SCREENSHOTS,'officer-switch-test.png'),animations:'disabled'});

@@ -902,7 +902,7 @@ function protectOfficeForms() {
     if (switchPanel?.parentElement instanceof HTMLDialogElement) {
       if(!switchPanel.parentElement.open) {
         switchPanel.parentElement.showModal();
-        switchPanel.querySelector('[data-switch-position="0"][data-officer-switch],[data-switch-position="0"] [data-officer-switch]')?.focus();
+        switchPanel.querySelector('[data-switch-position="0"][data-officer-switch],[data-switch-position="0"] [data-officer-switch]')?.focus({preventScroll:true});
       }
     } else if (switchLink) location.href=switchLink.href;
   };
@@ -932,7 +932,7 @@ function protectOfficeForms() {
         slot.dataset.switchPosition=String(distance);
         slot.inert=Math.abs(distance)>1;
       }
-      if(focus)cards[position].focus();
+      if(focus)cards[position].focus({preventScroll:true});
     };
     place(position);
     for(const [step,button] of [...switchPanel.querySelectorAll('[data-switch-step]')].entries()){
