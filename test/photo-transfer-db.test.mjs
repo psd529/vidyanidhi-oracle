@@ -262,7 +262,10 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
       nidStatus.body.progress], [true, true, true, 100]);
     const nidDesktop = await get('/photo-transfer?key=' + nidKey, admin);
     assert.equal(nidDesktop.status, 200);
-    assert.match(await nidDesktop.text(), /তথ্য পড়ুন/);
+    const preview = await nidDesktop.text();
+    assert.match(preview, /alt="NID-এর সামনের ছবি"/);
+    assert.match(preview, /alt="NID-এর পেছনের ছবি"/);
+    assert.match(preview, /তথ্য পড়ুন/);
     // OCR: with tesseract present the read consumes exactly once; without
     // it the 503 must leave the transfer unconsumed for retry.
     const ocr = await postForm('/members/nid?transfer=' + nidKey, {}, admin);

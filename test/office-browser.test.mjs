@@ -532,7 +532,8 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     if (path === '/photo-transfer/status') {
       if (transfer.expires <= Date.now()) return response.writeHead(404).end('');
       return response.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({
-        hasFront:Boolean(transfer.photo),hasBack:false,ready:Boolean(transfer.photo),
+        hasFront:Boolean(transfer.photo),hasBack:Boolean(transfer.back),
+        ready:Boolean(transfer.photo && (transfer.kind!=='nid' || transfer.back)),
         phoneSeen:transfer.phoneSeen,progress:photoTransferProgress(transfer),
         expiresAt:transfer.expires,remaining:Math.max(0,transfer.expires-Date.now())}));
     }
@@ -665,6 +666,19 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     transfer.photo = null; transfer.phoneSeen = false; transfer.expires = Date.now() - 1000;
     await desktop.goto(origin+'/qr');
     await desktop.waitForFunction(() => /QR আর সক্রিয় নেই|মেয়াদ শেষ/.test(document.getElementById('qr-sync-status')?.textContent||''), null, {timeout:8000});
+    // The desktop NID studio keeps both previews visible before OCR.
+    Object.assign(transfer,{kind:'nid',expires:Date.now()+300000,phoneSeen:false});
+    await desktop.setViewportSize({width:1366,height:900});
+    await desktop.goto(origin+'/qr');
+    await desktop.locator('.screenshot-sidebar [data-simple="qr"][aria-current="page"]').waitFor();
+    await desktop.locator('.qr-phone-camera img').waitFor();
+    Object.assign(transfer,{photo:png,phoneSeen:true});
+    await desktop.getByAltText('NID-এর সামনের ছবি').waitFor();
+    await desktop.getByText('পেছনের ছবির অপেক্ষায়').waitFor();
+    transfer.back=png;
+    await desktop.getByAltText('NID-এর পেছনের ছবি').waitFor();
+    assert.equal(await desktop.locator('.qr-studio-preview .qr-preview img:visible').count(),2);
+    assert.equal(await desktop.getByRole('button',{name:'তথ্য পড়ুন'}).count(),1);
     await phone.close(); await desktop.close();
 
     // Reduced motion: hold becomes a plain click; touch targets are 44px.

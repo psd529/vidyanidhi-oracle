@@ -1421,7 +1421,7 @@ const signatureMotionHash = createHash('sha256').update(signatureMotionScript).d
 const officeSessionScript = inlineFunctionScript(protectOfficeForms);
 const officeSessionHash = createHash('sha256').update(officeSessionScript).digest('base64');
 
-function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = '', navActive = ''} = {}) {
+function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = '', navActive = '', qrSubtitle = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
   const motion = !printable;
@@ -1430,7 +1430,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   const links = simpleNavigation(role, currentNav);
   const pageClasses = [
     dashboard?'office-dashboard':'', directory?'directory-page':'', directory?.admin?'admin-master':'',
-    directory?.permissions?'permissions-page':'', 'aurora-shell', 'screenshot-shell', motion?'motion-workspace':'',
+    directory?.permissions?'permissions-page':'', qrSubtitle?'qr-workspace':'', 'aurora-shell', 'screenshot-shell', motion?'motion-workspace':'',
   ].filter(Boolean).join(' ');
   return `<!doctype html>
 <html lang="bn">
@@ -1456,7 +1456,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     ${mobileWorkspaceNavigation(role,currentNav)}
     <div class="screenshot-main">
       <header class="topbar screenshot-topbar">
-        <div class="topbar-title"><h1>${title}</h1><time>${headerDate}</time></div>
+        <div class="topbar-title"><h1>${title}</h1>${qrSubtitle?'<small>'+escapeHtml(qrSubtitle)+'</small>':'<time>'+headerDate+'</time>'}</div>
         <form class="topbar-search" method="get" action="/office/search"><span aria-hidden="true">⌕</span><input name="q" type="search" maxlength="100" required aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
         <a class="topbar-bell" href="/loans?pending=1" aria-label="সতর্কতা দেখুন">🔔<i aria-hidden="true"></i></a>
         <a class="topbar-officer-switch" href="${role==='admin'?'/office/admin-dashboard':'/office'}#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদল</a>
@@ -2974,40 +2974,47 @@ function phonePhotoPage(nid, side, uploadRoute) {
       '<p id="phone-error" role="alert"></p><script>'+phonePhotoScript+'</script>','qr-phone-page');
 }
 
-function photoTransferDesktopPage(transfer, key) {
+function photoTransferDesktopPage(transfer, key, role = 'admin') {
   const phone='/photo-transfer/phone?key='+key;
+  const qr='/photo-transfer/qr?key='+key;
+  const image='/photo-transfer/image?key='+key;
   const nid=transfer.kind==='nid';
+  const hasFront=Boolean(transfer.photo || transfer.hasPhoto);
+  const hasBack=Boolean(transfer.back || transfer.hasBack);
+  const ready=hasFront && (!nid || hasBack);
   const route=nid?'/members/nid':(transfer.kind==='member'?'/members/profile?id=':'/admin/officer?id=')+transfer.id;
   const confirmRoute=route+(nid?'?':'&amp;')+'transfer='+key;
-  const countdownBox='<div id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+
-    '" data-nid="'+(nid?'1':'0')+'" data-ready="1"><div class="qr-countdown" role="img" '+
-    'aria-label="QR মেয়াদ"><span>০৫:০০</span></div></div>';
-  const retake=photoQrButton(transfer.kind,transfer.id,'আবার তুলুন (নতুন QR)');
-  const body=(transfer.photo||transfer.hasPhoto) && (!nid || transfer.back||transfer.hasBack)?
-    '<div class="qr-preview"><img src="/photo-transfer/image?key='+key+'" alt="'+(nid?'NID-এর সামনের ছবি':'পাঠানো ছবির পূর্বরূপ')+'" width="160">'+
-    (nid?'<img src="/photo-transfer/image?key='+key+'&amp;side=back" alt="NID-এর পেছনের ছবি" width="160">':'')+'</div>'+
-    countdownBox+
-    (nid?'<p role="status">NID-এর দুই পাশ পাওয়া গেছে। পূর্বরূপ দেখে ঠিক থাকলে তথ্য পড়ুন।</p>'+
-       '<form method="post" action="'+confirmRoute+'"><button>তথ্য পড়ুন</button></form>'
-      :'<form method="post" action="'+confirmRoute+'"><button>এই ছবি সংরক্ষণ করুন</button></form>')+
-    retake+'<script>'+qrPollScript+'</script>':
-    '<div class="qr-studio" id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+
-    '" data-nid="'+(nid?'1':'0')+'"'+(transfer.phoneSeen?' data-connected="1"':'')+((transfer.photo||transfer.hasPhoto)?' data-front-shown="1"':'')+'>'+
-    '<section class="qr-studio-scan"><h2>ফোন দিয়ে স্ক্যান করুন</h2><div class="qr-studio-code">'+
-    '<img class="qr-assemble qr-code" src="/photo-transfer/qr?key='+key+'" alt="ফোনে ছবি পাঠানোর QR" width="280" height="280"><img class="qr-studio-seal" src="'+logoPath+'" alt="" aria-hidden="true"></div>'+
-    '<div class="qr-studio-time"><div class="qr-countdown" role="img" aria-label="QR পাঁচ মিনিট কার্যকর"><span>০৫:০০</span></div>'+
-    '<div><strong>স্ক্যান করার সময় বাকি</strong>'+photoQrButton(transfer.kind,transfer.id,'নতুন QR তৈরি করুন')+'</div></div></section>'+
-    '<section class="qr-studio-preview"><h2>ছবির পূর্বরূপ</h2><div class="qr-studio-photos">'+
-    ((transfer.photo||transfer.hasPhoto)?'<img src="/photo-transfer/image?key='+key+'" alt="NID-এর সামনের ছবি" width="160">':
-      '<p class="qr-empty-photo">'+(nid?'সামনের ছবির অপেক্ষায়':'পাঠানো ছবির অপেক্ষায়')+'</p>')+
-    (nid?'<p class="qr-empty-photo">পেছনের ছবির অপেক্ষায়</p>':'')+'</div>'+
-    '<p id="qr-sync-status" role="status">'+((transfer.photo||transfer.hasPhoto)?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ফোনে QR স্ক্যান করে ছবি পাঠান।')+'</p>'+
-    '<div class="qr-progress"><i style="width:'+photoTransferProgress(transfer)+'%"></i></div></section>'+
-    '<aside class="qr-studio-phone"><div class="qr-phone-screen"><span class="qr-phone-camera" aria-hidden="true"></span>'+
-    '<strong data-qr-connection>'+ (transfer.phoneSeen?'ফোন যুক্ত হয়েছে':'ফোনের অপেক্ষায়')+'</strong></div>'+
-    '<ol class="qr-steps"><li>ফোনের ক্যামেরা খুলুন</li><li>QR কোডটি স্ক্যান করুন</li><li>ছবি তুলে পাঠান</li></ol>'+
-    '<a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a></aside></div><script>'+qrPollScript+'</script>';
-  return render('<h1>'+(nid?'মোবাইল থেকে NID ছবি':'মোবাইল থেকে প্রোফাইল ছবি')+'</h1>'+body+'<p><a href="'+route+'">'+(nid?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p>','qr-desktop-page');
+  const caption=nid?'NID ছবি':'প্রোফাইল ছবি';
+  const status=ready?(nid?'NID-এর দুই পাশ পাওয়া গেছে।':'ছবি পাওয়া গেছে।')
+    :hasFront?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ছবির অপেক্ষায়';
+  const photos=hasFront
+    ? '<div class="qr-preview"><figure><img src="'+image+'" alt="'+(nid?'NID-এর সামনের ছবি':'পাঠানো ছবির পূর্বরূপ')+'">'+
+      (nid?'<figcaption>সামনের ছবি</figcaption>':'')+'</figure>'+
+      (nid?(hasBack?'<figure><img src="'+image+'&amp;side=back" alt="NID-এর পেছনের ছবি"><figcaption>পেছনের ছবি</figcaption></figure>'
+        :'<p class="qr-empty-photo">পেছনের ছবির অপেক্ষায়</p>'):'')+'</div>'
+    : '<div class="qr-empty-photo">'+caption+'</div>';
+  const actions=ready?'<form method="post" action="'+confirmRoute+'"><button>'+
+    (nid?'তথ্য পড়ুন':'এই ছবি সংরক্ষণ করুন')+'</button></form>':'';
+  const body='<div class="qr-studio" id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+
+    '" data-nid="'+(nid?'1':'0')+'"'+(transfer.phoneSeen?' data-connected="1"':'')+
+    (hasFront?' data-front-shown="1"':'')+(ready?' data-ready="1"':'')+'>'+
+    '<section class="qr-studio-scan"><h2>ফোন দিয়ে স্ক্যান করুন</h2><p class="qr-scan-note">লগইন ছাড়াই ছবি পাঠানো যাবে</p>'+
+    '<div class="qr-studio-code"><img class="qr-assemble qr-code" src="'+qr+
+    '" alt="ফোনে ছবি পাঠানোর QR" width="280" height="280"><span class="qr-studio-seal" aria-hidden="true">বি</span></div>'+
+    '<div class="qr-studio-time"><div class="qr-countdown" role="img" aria-label="QR মেয়াদ"><span>০৫:০০</span><small>মেয়াদ</small></div>'+
+    '<div class="qr-time-actions"><span class="qr-connection-pill" data-qr-connection>'+
+    (transfer.phoneSeen?'ফোন যুক্ত হয়েছে':'ফোনের অপেক্ষায়…')+'</span>'+
+    photoQrButton(transfer.kind,transfer.id,ready?'আবার তুলুন (নতুন QR)':'নতুন QR তৈরি করুন')+'</div></div></section>'+
+    '<section class="qr-studio-preview"><h2>'+(nid?'সদস্যের প্রোফাইল':'ছবির পূর্বরূপ')+'</h2>'+
+    '<div class="qr-studio-photos">'+photos+'</div>'+
+    '<div class="qr-progress"><i style="width:'+photoTransferProgress(transfer)+'%"></i></div>'+
+    '<p id="qr-sync-status" role="status">'+status+'</p>'+actions+'</section>'+
+    '<aside class="qr-studio-phone"><div class="qr-phone-screen" aria-hidden="true"><div class="qr-phone-camera">'+
+    '<img src="'+qr+'" alt="" width="128" height="128"></div><span>QR কোডটি ফ্রেমে আনুন</span></div>'+
+    (!ready?'<a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a>':'')+'</aside></div>'+
+    '<p class="qr-studio-return"><a href="'+route+'">'+(nid?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p>'+
+    '<script>'+qrPollScript+'</script>';
+  return renderWorkspace('QR দিয়ে ছবি পাঠান','qr',role,body,{qrSubtitle:caption});
 }
 
 async function photoTransfer(request,response,url) {
@@ -3111,10 +3118,10 @@ async function photoTransfer(request,response,url) {
   }
   if (url.pathname==='/photo-transfer/qr') {
     const origin=publicOrigin();
-    const png=await promisify(execFile)('/usr/bin/qrencode',['-l','H','-s','6','-m','4','-o','-',origin+phone],{encoding:'buffer',timeout:2000});
+    const png=await promisify(execFile)('/usr/bin/qrencode',['-l','H','-s','6','-m','4','--foreground=0D2F27','-o','-',origin+phone],{encoding:'buffer',timeout:2000});
     return send(response,200,png.stdout,'image/png');
   }
-  return send(response,200,photoTransferDesktopPage(transfer,key));
+  return send(response,200,photoTransferDesktopPage(transfer,key,transferAccess.role));
 }
 
 async function readProfilePhoto(request, maxBytes=500000) {
