@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -656,7 +656,9 @@ function protectOfficeForms() {
   keep.type = 'button';
   keep.textContent = 'সেশন চালু রাখুন';
   const signIn = document.createElement('a');
-  signIn.href = '/login?' + new URLSearchParams({next:location.pathname+location.search});
+  const recoveryParams=new URLSearchParams({next:location.pathname+location.search});
+  if(document.body.dataset.lockEmail) recoveryParams.set('email',document.body.dataset.lockEmail);
+  signIn.href = '/login?' + recoveryParams;
   signIn.target = '_blank';
   signIn.rel = 'noopener';
   signIn.textContent = 'নতুন ট্যাবে লগইন করুন';
@@ -728,7 +730,7 @@ function protectOfficeForms() {
   }
   keep.addEventListener('click', () => checkSession(true));
   window.addEventListener('focus', () => {
-    if (needsLogin || Date.now() >= deadline - warningTime) checkSession();
+    checkSession();
   });
   document.addEventListener('input', event => {
     if (event.isTrusted && event.target.form?.method === 'post' &&
@@ -884,21 +886,85 @@ function protectOfficeForms() {
     const show=()=>{if(tip)tip.textContent=dot.dataset.label;};
     dot.addEventListener('pointerover',show); dot.addEventListener('focus',show); dot.addEventListener('click',show);
   }
+  const switchPanel=document.getElementById('officer-switch');
+  const switchLink=document.querySelector('.sidebar-officer-switch,.topbar-officer-switch,.mobile-officer-switch');
+  const dirtyForms=new Set();
+  document.addEventListener('input',event=>{
+    if(event.isTrusted && event.target.form?.method==='post') dirtyForms.add(event.target.form);
+  });
+  const openSwitch = () => {
+    // Keep a dirty form in its original tab. The session guard still
+    // requires its original officer before it can be submitted.
+    if (switchLink && dirtyForms.size) {
+      window.open(switchLink.href,'_blank','noopener');
+      return;
+    }
+    if (switchPanel?.parentElement instanceof HTMLDialogElement) {
+      if(!switchPanel.parentElement.open) {
+        switchPanel.parentElement.showModal();
+        switchPanel.querySelector('[data-switch-position="0"][data-officer-switch],[data-switch-position="0"] [data-officer-switch]')?.focus();
+      }
+    } else if (switchLink) location.href=switchLink.href;
+  };
+  if(switchPanel?.querySelector('.officer-roster') && typeof HTMLDialogElement!=='undefined') {
+    const dialog=document.createElement('dialog');
+    dialog.className='officer-switch-dialog';
+    dialog.setAttribute('aria-label','এক পিসিতে অফিসার বদল');
+    const opener=document.createElement('button');
+    opener.type='button';
+    opener.className='officer-switch-trigger';
+    opener.textContent='⇄ অফিসার বদলুন';
+    switchPanel.before(opener);
+    document.body.append(dialog);
+    dialog.append(switchPanel);
+    opener.addEventListener('click',openSwitch);
+    switchPanel.querySelector('[data-switch-close]').hidden=false;
+    switchPanel.querySelector('[data-switch-close]').addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
+    const cards=[...switchPanel.querySelectorAll('[data-officer-switch]')];
+    let position=Math.max(0,cards.findIndex(card=>card.hasAttribute('aria-current')));
+    const place=(index, focus=false)=>{
+      position=(index+cards.length)%cards.length;
+      for(const [i,card] of cards.entries()){
+        let distance=(i-position+cards.length)%cards.length;
+        if(distance>cards.length/2) distance-=cards.length;
+        const slot=card.closest('.officer-switch-form')||card;
+        slot.dataset.switchPosition=String(distance);
+        slot.inert=Math.abs(distance)>1;
+      }
+      if(focus)cards[position].focus();
+    };
+    place(position);
+    for(const [step,button] of [...switchPanel.querySelectorAll('[data-switch-step]')].entries()){
+      button.hidden=cards.length<2;
+      button.addEventListener('click',()=>place(position+(step?1:-1),true));
+    }
+    dialog.addEventListener('keydown',event=>{
+      if(!['ArrowLeft','ArrowRight'].includes(event.key))return;
+      event.preventDefault();
+      place(position+(event.key==='ArrowLeft'?-1:1),true);
+    });
+    cards.forEach((card,index)=>card.addEventListener('click',event=>{
+      if(index===position)return;
+      event.preventDefault();
+      place(index,true);
+    }));
+  }
+  for(const link of document.querySelectorAll('.sidebar-officer-switch,.topbar-officer-switch,.mobile-officer-switch')){
+    link.addEventListener('click',event=>{
+      if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      event.preventDefault();
+      openSwitch();
+    });
+  }
+  if(location.hash==='#officer-switch' && switchPanel?.parentElement instanceof HTMLDialogElement)openSwitch();
   document.addEventListener('keydown',event=>{
     if(!event.altKey||event.key.toLowerCase()!=='o')return;
     // Never hijack typing: Alt+O inside a field belongs to the field.
     if(event.target.closest?.('input,textarea,select,[contenteditable]'))return;
     event.preventDefault();
-    const panel=document.getElementById('officer-switch');
-    if(panel){
-      panel.scrollIntoView({block:'center'});
-      // Focus the first *other* officer, not the current card or logout.
-      const other=panel.querySelector('[data-officer-switch]:not([aria-current])');
-      (other||panel.querySelector('[data-officer-switch],a,button'))?.focus();
-    }else{
-      const link=document.querySelector('.sidebar-officer-switch,.topbar-officer-switch');
-      if(link)location.href=link.href;
-    }
+    if(switchPanel && !(switchPanel.parentElement instanceof HTMLDialogElement))switchPanel.scrollIntoView({block:'center'});
+    else openSwitch();
   });
   // Dynamic island success (mobile + desktop): mirrors collection success, dismissible.
   const success=document.querySelector('.collection-success');
@@ -946,21 +1012,17 @@ function protectOfficeForms() {
   }
 
   // --- Shared-PC officer isolation -------------------------------------
-  // Drafts are keyed per officer+member, so a different officer on the same
-  // browser can never restore (or even see) the previous officer's amount.
-  // Switching, logging out or idle-locking wipes every vn-* key; a plain
-  // session expiry does not, so the same officer gets the draft back after
-  // signing in again.
-  const clearVnStorage = () => {
+  const draftPrefix='vn-sealed-draft:';
+  const clearVnStorage = (keepDrafts = false) => {
     try {
       for (const key of Object.keys(sessionStorage)) {
-        if (key.startsWith('vn-')) sessionStorage.removeItem(key);
+        if (key.startsWith('vn-') && !(keepDrafts && key.startsWith(draftPrefix))) sessionStorage.removeItem(key);
       }
     } catch {}
   };
   try {
     const previousOfficer = sessionStorage.getItem('vn-officer');
-    if (previousOfficer && previousOfficer !== account) clearVnStorage();
+    if (previousOfficer && previousOfficer !== account) clearVnStorage(true);
     sessionStorage.setItem('vn-officer', account);
   } catch {}
   const draftMemberId = field => {
@@ -970,23 +1032,57 @@ function protectOfficeForms() {
     return new URLSearchParams(action.split('?')[1] || '').get('id') ||
       new URLSearchParams(location.search).get('id') || '';
   };
+  const draftSecret=document.querySelector('meta[name="office-draft-key"]')?.content;
+  const draftKey=draftSecret && window.crypto?.subtle
+    ? crypto.subtle.importKey('raw',Uint8Array.from(atob(draftSecret),ch=>ch.charCodeAt(0)),
+      'AES-GCM',false,['encrypt','decrypt']).catch(()=>null)
+    : null;
+  const encoder=new TextEncoder();
   for (const field of document.querySelectorAll('[data-collection-total],#amount')) {
     const memberId = draftMemberId(field);
     if (!memberId) continue;
-    const key = 'vn-draft:' + account + ':' + memberId;
-    try {
-      const saved = sessionStorage.getItem(key);
-      if (saved && !field.value) {
-        field.value = saved;
-        field.dispatchEvent(new Event('input',{bubbles:true}));
-      }
-    } catch {}
-    field.addEventListener('input', () => {
+    const legacyKey='vn-draft:'+account+':'+memberId;
+    const key=draftPrefix+account+':'+memberId;
+    const additionalData=encoder.encode(key);
+    let revision=0;
+    const savedOnThisPage=field.value;
+    field.addEventListener('input', async () => {
+      const current=++revision;
+      const value=field.value;
       try {
-        if (field.value.trim()) sessionStorage.setItem(key, field.value);
-        else sessionStorage.removeItem(key);
+        if(!value.trim()){
+          sessionStorage.removeItem(key);
+          sessionStorage.removeItem(legacyKey);
+          return;
+        }
+        const secret=await draftKey;
+        if(!secret)return;
+        const iv=crypto.getRandomValues(new Uint8Array(12));
+        const bytes=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData},secret,encoder.encode(value)));
+        if(current!==revision)return;
+        sessionStorage.setItem(key,btoa(String.fromCharCode(...iv,...bytes)));
+        sessionStorage.removeItem(legacyKey);
       } catch {}
     });
+    if (!savedOnThisPage && !document.querySelector('.collection-success')) {
+      (async()=>{
+        try {
+          const sealed=sessionStorage.getItem(key);
+          const secret=await draftKey;
+          if(!secret)return;
+          let saved=sessionStorage.getItem(legacyKey);
+          if(sealed){
+            const bytes=Uint8Array.from(atob(sealed),ch=>ch.charCodeAt(0));
+            saved=new TextDecoder().decode(await crypto.subtle.decrypt(
+              {name:'AES-GCM',iv:bytes.subarray(0,12),additionalData},secret,bytes.subarray(12)));
+          }
+          if(saved && !revision && !field.value){
+            field.value=saved;
+            field.dispatchEvent(new Event('input',{bubbles:true}));
+          }
+        } catch {}
+      })();
+    }
   }
   if (document.querySelector('.collection-success')) {
     // The money is saved; that member's draft must not reappear next time.
@@ -999,22 +1095,19 @@ function protectOfficeForms() {
       const id = new URLSearchParams(href.split('?')[1] || '').get('id');
       if (id) done.add(id);
     }
-    try { for (const id of done) sessionStorage.removeItem('vn-draft:' + account + ':' + id); } catch {}
+    try {
+      for (const id of done) {
+        sessionStorage.removeItem(draftPrefix+account+':'+id);
+        sessionStorage.removeItem('vn-draft:'+account+':'+id);
+      }
+    } catch {}
   }
   document.addEventListener('submit', event => {
     const form = event.target;
     const action = form.getAttribute?.('action') || '';
     if (!action.startsWith('/logout')) return;
     const switching = action.includes('next_email=') || action.includes('next_role=');
-    if (switching) {
-      let hasDraft = false;
-      try { hasDraft = Object.keys(sessionStorage).some(key => key.startsWith('vn-draft:')); } catch {}
-      if (hasDraft && !window.confirm('অফিসার বদলালে এই পিসিতে রাখা আদায়ের খসড়া মুছে যাবে। বদলাবেন?')) {
-        event.preventDefault();
-        return;
-      }
-    }
-    clearVnStorage();
+    if (!switching) clearVnStorage();
   }, true);
 
   // --- Shared-PC idle lock ----------------------------------------------
@@ -1028,7 +1121,7 @@ function protectOfficeForms() {
     const lock = async () => {
       if (locking) return;
       locking = true;
-      clearVnStorage();
+      clearVnStorage(true);
       const overlay = document.createElement('div');
       overlay.className = 'idle-lock';
       overlay.setAttribute('role', 'alertdialog');
@@ -1828,7 +1921,7 @@ async function adminMaster(request,response,url) {
 // included) gets a card; tapping another person logs out and lands on the
 // login form with their email prefilled. Password only, never a PIN.
 function officerSwitchPanel(roster, accountId, sharedPc) {
-  const head = '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>';
+  const head = '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>এক পিসিতে অফিসার বদল</h2>';
   if (!sharedPc) return head + '<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p></section>';
   const cards = (roster || []).map(person => {
     const name = person.name || person.display_name || person.email || 'অফিসার';
@@ -1836,7 +1929,7 @@ function officerSwitchPanel(roster, accountId, sharedPc) {
     const initial = new Intl.Segmenter('bn').segment(name)[Symbol.iterator]().next().value?.segment || '●';
     const avatar = person.has_photo
       ? '<img class="officer-avatar officer-avatar-photo" src="/admin/officer/photo?id=' + escapeHtml(person.id) + '" alt="">'
-      : '<span class="officer-avatar" aria-hidden="true">' + escapeHtml(initial) + '</span>';
+      : '<span class="officer-avatar" data-avatar-role="'+escapeHtml(person.role || '')+'" aria-hidden="true">' + escapeHtml(initial) + '</span>';
     const inner = avatar + '<strong>' + escapeHtml(name) + '</strong><small>' +
       escapeHtml(officeRoles[person.role] || 'কর্মকর্তা') + '</small><small class="officer-email">' +
       escapeHtml(person.email || '') + '</small>' +
@@ -1848,8 +1941,10 @@ function officerSwitchPanel(roster, accountId, sharedPc) {
       encodeURIComponent(person.email || '') + '"><button class="officer-card" data-officer-switch data-switch-id="' +
       escapeHtml(person.id) + '" aria-label="' + escapeHtml(name) + ' হিসেবে লগইন করুন">' + inner + '</button></form>';
   }).join('');
-  return head + '<div class="desk-modes officer-carousel officer-roster">' + cards + '</div>' +
-    '<p>কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে তাঁর ইমেইল বসানো থাকবে, শুধু পাসওয়ার্ড দিতে হবে। বদলালে এই পিসিতে রাখা আদায়ের খসড়া মুছে যাবে।</p></section>';
+  return head + '<button type="button" class="officer-switch-close" data-switch-close aria-label="বন্ধ করুন" hidden>×</button>'+
+    '<div class="desk-modes officer-carousel officer-roster">' + cards + '</div>'+
+    '<div class="officer-switch-controls"><button type="button" data-switch-step aria-label="আগের অফিসার" hidden>‹</button>'+
+    '<p>অফিসার বেছে তাঁর পাসওয়ার্ড দিন</p><button type="button" data-switch-step aria-label="পরের অফিসার" hidden>›</button></div></section>';
 }
 
 function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true) {
@@ -2063,6 +2158,11 @@ function loginPath(role = '', next = '', email = '') {
   return '/login'+(params.size?'?'+params:'');
 }
 
+function switchLoginPath(role, next, email = '') {
+  const path=loginPath(role,next,email);
+  return path+(path.includes('?')?'&':'?')+'switch=1';
+}
+
 function togglePasswordVisibility() {
   const form=document.querySelector('form[method="post"]');
   let sending=false;
@@ -2094,16 +2194,18 @@ function togglePasswordVisibility() {
 const authScript=inlineFunctionScript(togglePasswordVisibility);
 const authScriptHash=createHash('sha256').update(authScript).digest('base64');
 
-function loginPage(error = '', targetRole = '', next = '', email = '') {
-  return renderAuth('<h2 id="auth-heading">স্বাগতম</h2><p>আপনার অ্যাকাউন্টে প্রবেশ করুন</p>' +
+function loginPage(error = '', targetRole = '', next = '', email = '', switching = false) {
+  return renderAuth('<h2 id="auth-heading">'+(switching?'অফিসার বদলুন':'স্বাগতম')+'</h2><p>'+
+    (switching?'নির্বাচিত অফিসারের পাসওয়ার্ড দিন।':'আপনার অ্যাকাউন্টে প্রবেশ করুন')+'</p>' +
     (targetRole ? '<p>'+officeRoles[targetRole]+' হিসেবে সাইন ইন করুন।</p>' : '') +
-    '<form method="post" action="'+escapeHtml(loginPath(targetRole,next))+'">' +
+    '<form method="post" action="'+escapeHtml(switching?switchLoginPath(targetRole,next):loginPath(targetRole,next))+'">' +
     '<label for="email">অফিসের ইমেইল</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required value="'+escapeHtml(email)+'">' +
     '<label for="password">পাসওয়ার্ড</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required'+
     (error?' aria-invalid="true" aria-describedby="password-error"':'')+'>' +
     '<button type="button" class="password-toggle" aria-controls="password" aria-pressed="false">দেখান</button></div>' +
     (error ? '<p class="field-error" id="password-error" role="alert">' + error + '</p>' : '') +
     '<p class="password-hint">৫-৬ অঙ্কের পাসওয়ার্ড হলেও চলবে।</p><label class="remember-row"><input type="checkbox" name="remember" checked> এই পিসিতে মনে রাখুন</label><button type="submit" data-motion="magnetic"><span>লগইন করুন</span></button><p class="lock-note">🔒 এনক্রিপ্ট করা সংযোগ · বারবার ভুল হলে সাময়িক লক</p></form>' +
+    (switching?'<p><a href="/office#officer-switch">বাতিল করে অফিসে ফিরুন</a></p>':'')+
     '<div class="forgot-password"><strong>পাসওয়ার্ড ভুলে গেছেন?</strong><p>নিরাপত্তার জন্য পাসওয়ার্ড ইমেইলে পাঠানো হয় না। অ্যাডমিনকে বলুন — তিনি অফিসার প্যানেল থেকে নতুন অস্থায়ী পাসওয়ার্ড দেবেন, প্রথম লগইনে বদলে নিতে হবে।</p></div><script>'+authScript+'</script><script>'+signatureMotionScript+'</script>');
 }
 
@@ -2135,6 +2237,9 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
         .replace(/(<[^>]*data-officer-avatar[^>]*>)[^<]*(<)/g, '$1' + escapeHtml(initial) + '$2')
         .replace('data-shared-pc=""', 'data-shared-pc="' + (identity.sharedPc ? '1' : '0') + '"')
         .replace('data-lock-email=""', 'data-lock-email="' + escapeHtml(identity.email) + '"');
+      if (identity.draftKey && /data-collection-total|id="amount"/.test(body)) {
+        body=body.replace('</head>','<meta name="office-draft-key" content="'+identity.draftKey+'"></head>');
+      }
     }
   }
   response.writeHead(status, {
@@ -2280,15 +2385,16 @@ async function changeTemporaryPassword(request, response) {
 }
 
 
-async function login(request, response, targetRole = '', next = '') {
+async function login(request, response, targetRole = '', next = '', switching = false) {
+  const page = (error, email = '') => loginPage(error,targetRole,next,email,switching);
   if (!isFormPost(request)) {
-    return send(response, 403, loginPage('লগইন পাতাটি আবার খুলে চেষ্টা করুন।',targetRole,next));
+    return send(response, 403, page('লগইন পাতাটি আবার খুলে চেষ্টা করুন।'));
   }
   const source = loginClient(request);
   let submittedEmail = '';
   const limited = seconds => {
     response.setHeader('Retry-After', String(seconds));
-    return send(response, 429, loginPage('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।',targetRole,next,submittedEmail));
+    return send(response, 429, page('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।',submittedEmail));
   };
   const sourceWait=loginLimiter.source(source);
   if (sourceWait) return limited(sourceWait);
@@ -2297,13 +2403,13 @@ async function login(request, response, targetRole = '', next = '') {
   const fields = await readForm(request, 4096, formReadDeadlineMs);
   if (!fields) {
     return request.formTimedOut
-      ? send(response, 408, loginPage(formSlowMessage,targetRole,next))
-      : send(response, 413, loginPage('লগইনের তথ্য অনেক বড়। আবার চেষ্টা করুন।',targetRole,next));
+      ? send(response, 408, page(formSlowMessage))
+      : send(response, 413, page('লগইনের তথ্য অনেক বড়। আবার চেষ্টা করুন।'));
   }
   const email = fields.get('email')?.trim().toLowerCase();
   if (validEmail(email)) submittedEmail = email;
   const password = fields.get('password');
-  if (!validEmail(email) || !password || Buffer.byteLength(password) > maximumPasswordBytes) return send(response, 400, loginPage(loginError,targetRole,next,validEmail(email)?email:''));
+  if (!validEmail(email) || !password || Buffer.byteLength(password) > maximumPasswordBytes) return send(response, 400, page(loginError,submittedEmail));
   if (!(await acquireCheckSlot())) return limited(2);
   try {
     const accountWait=loginLimiter.account(source,email);
@@ -2314,11 +2420,11 @@ async function login(request, response, targetRole = '', next = '') {
     try {
       accountRow=await query("SELECT id, password_hash, password_change_required, role FROM vidyanidhi.staff_accounts WHERE enabled AND society_id = " + singleSociety + " AND username = '" + email + "'" + (targetRole ? ' AND role='+sqlText(targetRole) : '') + ";");
     } catch {
-      return send(response,503,loginPage(databaseUnavailable,targetRole,next,submittedEmail));
+      return send(response,503,page(databaseUnavailable,submittedEmail));
     }
     const [accountId, hash, changeRequired, accountRole] = accountRow.split('|');
     if (!(await verifyPassword(password, hash))) {
-      return send(response, 401, loginPage(loginError,targetRole,next,submittedEmail));
+      return send(response, 401, page(loginError,submittedEmail));
     }
 
     const token = randomBytes(32).toString('hex');
@@ -2327,16 +2433,24 @@ async function login(request, response, targetRole = '', next = '') {
     // token this browser was carrying before (officer switch on a shared PC).
     const previousToken = sessionToken(request);
     const previousHash = previousToken && previousToken !== token ? hashOfficeToken(previousToken) : '';
+    let previousOfficer;
+    if (switching && previousHash) {
+      await loadOfficeSession(request,response,false);
+      previousOfficer=activeSession(request);
+      if (!previousOfficer || !(await officerAccess(previousOfficer))?.sharedPc) {
+        return send(response,403,page('এই পিসিতে অফিসার বদল এখন চালু নেই।',submittedEmail));
+      }
+    }
     let signedIn='';
     try {
       signedIn=await query('WITH eligible AS (SELECT society_id,id FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+
         ' AND enabled AND id='+accountId+' AND password_hash='+sqlText(hash)+' AND password_change_required='+temporary+' FOR SHARE),'+
         ' cleanup AS (DELETE FROM vidyanidhi.staff_sessions WHERE expires_at<=now()' +
-        (previousHash ? ' OR token_hash=' + sqlText(previousHash) : '') + '),' +
+        (previousHash ? ' OR (token_hash=' + sqlText(previousHash)+' AND EXISTS (SELECT 1 FROM eligible))' : '') + '),' +
         ' saved AS (INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary,return_path) SELECT '+
         sqlText(hashOfficeToken(token))+',society_id,id,now()+make_interval(secs=>'+sessionAgeSeconds+'),'+temporary+','+sqlText(temporary?next:'')+' FROM eligible RETURNING staff_id) SELECT staff_id FROM saved;');
     } catch {
-      return send(response,503,loginPage(databaseUnavailable,targetRole,next,submittedEmail));
+      return send(response,503,page(databaseUnavailable,submittedEmail));
     }
     // History/audit are best-effort and must never delay or break a valid sign-in redirect.
     if (signedIn) {
@@ -2344,8 +2458,14 @@ async function login(request, response, targetRole = '', next = '') {
         sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE id='+accountId+' AND society_id='+singleSociety+';').catch(()=>{});
       query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+
         sqlText('staff_signed_in')+','+sqlText(collectionDevice(request))+' FROM vidyanidhi.staff_accounts WHERE id='+accountId+' AND society_id='+singleSociety+';').catch(()=>{});
+      if (previousOfficer && previousOfficer.accountId!==accountId) {
+        query("INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT a.society_id,a.id,'officer_switch',"+
+          "coalesce(nullif(btrim(a.display_name),''),a.username)||' → '||coalesce(nullif(btrim(b.display_name),''),b.username) "+
+          'FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.staff_accounts b USING(society_id) WHERE a.society_id='+singleSociety+
+          ' AND a.id='+previousOfficer.accountId+' AND b.id='+accountId+';').catch(()=>{});
+      }
     }
-    if (!signedIn) return send(response,401,loginPage(loginError,targetRole,next,submittedEmail));
+    if (!signedIn) return send(response,401,page(loginError,submittedEmail));
     if (previousHash) sessionState.delete(previousHash);
     loginLimiter.clearAccount(source,email);
     response.setHeader('Set-Cookie', cookieName + '=' + token + cookieFlags + '; Max-Age=' + sessionAgeSeconds);
@@ -2464,11 +2584,14 @@ async function officerAccess(session) {
 async function loadOfficerIdentity(request, response, session) {
   if (!session.identity || Date.now() - (session.identityAt || 0) > 60000) {
     try {
-      const raw = await query("SELECT json_build_object('name',coalesce(nullif(btrim(a.display_name),''),a.username),'email',a.username,'role',a.role,'has_photo',a.photo_bytes IS NOT NULL,'shared_pc',s.shared_pc_mode) FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id WHERE a.enabled AND NOT a.password_change_required AND a.id=" + session.accountId + ' AND a.society_id=' + singleSociety + ';');
+      const raw = await query("SELECT json_build_object('name',coalesce(nullif(btrim(a.display_name),''),a.username),'email',a.username,'role',a.role,'has_photo',a.photo_bytes IS NOT NULL,'shared_pc',s.shared_pc_mode,'draft_seed',a.password_hash) FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id WHERE a.enabled AND NOT a.password_change_required AND a.id=" + session.accountId + ' AND a.society_id=' + singleSociety + ';');
       if (raw) {
         const parsed = JSON.parse(raw);
         session.identity = { name:parsed.name, email:parsed.email, role:parsed.role,
-          hasPhoto:Boolean(parsed.has_photo), sharedPc:Boolean(parsed.shared_pc) };
+          hasPhoto:Boolean(parsed.has_photo), sharedPc:Boolean(parsed.shared_pc),
+          // Only an authenticated collection page receives this derived key.
+          // A password reset also invalidates the browser's sealed drafts.
+          draftKey:createHmac('sha256',parsed.draft_seed).update('vidyanidhi:collection-draft:'+session.accountId).digest('base64') };
         session.identityAt = Date.now();
       }
     } catch { /* identity is decoration; handlers surface real DB errors */ }
@@ -7832,16 +7955,17 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       const next=officeReturnPath(url.searchParams.get('next'));
       const prefill=(url.searchParams.get('email') ?? '').trim().toLowerCase();
       const email=validEmail(prefill)?prefill:'';
+      const switching=url.searchParams.get('switch')==='1';
       if (request.method === 'GET') {
         try { await loadOfficeSession(request,response,false); } catch {}
         const existing=activeSession(request);
         // An explicit officer-switch/lock email shows the form even with a
         // live session; signing in then revokes the previous browser token.
-        if (existing && !existing.temporary && !targetRole && !email) return redirect(response,next||'/office');
+        if (existing && !existing.temporary && !targetRole && !email && !switching) return redirect(response,next||'/office');
         if (existing?.temporary) return redirect(response,'/password/change');
-        return send(response,200,loginPage('',targetRole,next,email));
+        return send(response,200,loginPage('',targetRole,next,email,switching));
       }
-      if (request.method === 'POST') return await login(request,response,targetRole,next);
+      if (request.method === 'POST') return await login(request,response,targetRole,next,switching);
     }
     const navigation = request.method === 'GET' && request.headers['sec-fetch-mode'] === 'navigate' &&
       request.headers['sec-fetch-site'] !== 'cross-site';
@@ -7855,22 +7979,17 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       const nextEmailRaw=(url.searchParams.get('next_email') ?? '').trim().toLowerCase();
       const nextEmail=validEmail(nextEmailRaw)?nextEmailRaw:'';
       const session = activeSession(request);
-      if((nextRole||nextEmail)&&session&&!(await officerAccess(session))?.sharedPc)return redirect(response,'/office');
+      if (nextRole || nextEmail) {
+        if (session && !(await officerAccess(session))?.sharedPc) return redirect(response,'/office');
+        return redirect(response,session?switchLoginPath(nextRole,'',nextEmail):loginPath(nextRole,'',nextEmail));
+      }
       // Deleting the staff session below cascades its photo transfers.
       if(session){try{
-        // Shared-PC officer switch (name card, no PIN): record who handed
-        // over to whom, "A → B", instead of a plain sign-out.
-        if(nextEmail) await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) '+
-          'SELECT a.society_id,a.id,'+sqlText('officer_switch')+','+
-          "coalesce(nullif(btrim(a.display_name),''),a.username)||' → '||coalesce(nullif(btrim(b.display_name),''),"+sqlText(nextEmail)+') '+
-          'FROM vidyanidhi.staff_accounts a LEFT JOIN vidyanidhi.staff_accounts b '+
-          'ON b.society_id=a.society_id AND b.username='+sqlText(nextEmail)+
-          ' WHERE a.id='+session.accountId+' AND a.society_id='+singleSociety+';');
-        else await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+sqlText('staff_signed_out')+','+sqlText('logout')+' FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+' AND society_id='+singleSociety+';');
+        await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+sqlText('staff_signed_out')+','+sqlText('logout')+' FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+' AND society_id='+singleSociety+';');
       }catch{}}
       await revokeOfficeSession(request);
       response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
-      return redirect(response, loginPath(nextRole,'',nextEmail));
+      return redirect(response, '/login');
     }
     if (url.pathname === '/office/lock') {
       // Shared-PC idle lock: really revoke the session server-side, then the

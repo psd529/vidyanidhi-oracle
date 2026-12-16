@@ -482,6 +482,7 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
   const { chromium } = await import('playwright');
   const session = (html, id='7', shared=false, email='officer@example.com') => html
     .replace('name="office-session" content=""','name="office-session" content="'+id+':1800000"')
+    .replace('</head>','<meta name="office-draft-key" content="'+Buffer.alloc(32,Number(id)).toString('base64')+'"></head>')
     .replace('data-shared-pc=""','data-shared-pc="'+(shared?'1':'0')+'"')
     .replace('data-lock-email=""','data-lock-email="'+email+'"');
   const roster = [
@@ -508,6 +509,8 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
   const profile = session(collectionPage({id:'11',assignment_id:'21',full_name:'পরীক্ষার সদস্য এক',
     member_number:'TEST-11',installment_due:'500',operator_id:'7',operator_name:'অফিসার তিন',operator_photo:false},
     [],undefined,'',false,'credit_officer'),'7',true);
+  const otherDesk=desk.replace('content="7:1800000"','content="9:1800000"')
+    .replace(Buffer.alloc(32,7).toString('base64'),Buffer.alloc(32,9).toString('base64'));
   const cashbook = session(cashbookPage('2026-12-15',{opening:'0.00',received:'1000.00',paid:'0.00',
     closing:'1000.00',counted:null,pending:0,accounts:[],recent:[],more:false,debit:'1000.00',credit:'1000.00'},'admin'),'1',true,'admin@example.com');
   const transfer = {kind:'member',id:'11',expires:Date.now()+300000,phoneSeen:false};
@@ -525,7 +528,10 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     if (path === '/office/session') return response.writeHead(200,{'content-type':'application/json'}).end('{"remaining":1800000}');
     if (path === '/office/lock') { lockHits++; return response.writeHead(200,{'content-type':'application/json'})
       .end(JSON.stringify({login:'/login?email=officer%40example.com'})); }
-    if (path === '/logout') { logoutHits++; return html(loginPage('','','',url.searchParams.get('next_email')||'')); }
+    if (path === '/logout') {
+      logoutHits++;
+      return response.writeHead(303,{location:'/login?email='+encodeURIComponent(url.searchParams.get('next_email')||'')+'&switch=1'}).end();
+    }
     if (path === '/login') return html(loginPage('','','',url.searchParams.get('email')||''));
     const asset = assets.get(path);
     if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
@@ -552,6 +558,7 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
       return html('<img class="phone-thumb" src="/photo-transfer/image?key=test" alt="পাঠানো ছবি" width="160"><p>ছবি পাঠানো হয়েছে।</p>');
     }
     if (path === '/qr') return html(session(photoTransferDesktopPage(transfer,'test'),'7',true));
+    if (path === '/other-desk') return html(otherDesk);
     if (request.method === 'POST') return response.end('<!doctype html><style>@view-transition{navigation:auto}</style>Saved');
     if (path === '/desk-lock') return html(desk.replace('data-lock-idle-ms="300000"','data-lock-idle-ms="600"'));
     return html(path==='/dashboard'?dashboard:path==='/desk'?desk:path==='/profile'?profile
@@ -583,10 +590,18 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     assert.equal(await page.evaluate(() => document.activeElement.id), 'typing', 'Alt+O must not hijack typing');
     await page.locator('h1').first().click();
     await page.keyboard.press('Alt+o');
-    assert.equal(await page.evaluate(() => document.activeElement.dataset.switchId), '1',
-      'Alt+O focuses the first other officer');
+    assert.equal(await page.locator('.officer-switch-dialog').isVisible(),true);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.switchId), '9');
+    if (process.env.VIDYANIDHI_SCREENSHOTS) {
+      await mkdir(process.env.VIDYANIDHI_SCREENSHOTS,{recursive:true});
+      await page.screenshot({path:join(process.env.VIDYANIDHI_SCREENSHOTS,'officer-switch-test.png'),animations:'disabled'});
+    }
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.switchId), '1');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.officer-switch-dialog').isVisible(),false);
 
-    // Draft isolation: officer 7 draft survives reload, dies on switch.
+    // The same member's draft survives reload and a different officer's login.
     await page.setViewportSize({width:390,height:844});
     await page.goto(origin+'/desk');
     const fields = page.locator('[data-collection-total]');
@@ -596,27 +611,31 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     await fields.nth(1).focus();
     assert.equal(await page.locator('.keypad-wrap.is-active').count(), 1);
     assert.equal(await fields.nth(0).getAttribute('inputmode'), 'decimal');
-    assert.equal(await page.evaluate(() => sessionStorage.getItem('vn-draft:7:11')), '৭০০');
+    await page.waitForFunction(() => !!sessionStorage.getItem('vn-sealed-draft:7:11'));
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('vn-draft:7:11')),null);
     await page.reload();
+    await page.waitForFunction(() => document.querySelector('[data-collection-total]').value==='৭০০');
     assert.equal(await fields.nth(0).inputValue(), '৭০০', 'same officer restores draft after reload');
+    await page.goto(origin+'/other-desk');
+    assert.notEqual(await fields.nth(0).inputValue(),'৭০০','another officer cannot restore the amount');
     // Profile collection page has keypad+hold and operator identity.
     await page.goto(origin+'/profile');
     assert.match(await page.locator('.collection-operator').textContent(), /অফিসার তিন/);
     await page.locator('#amount').focus();
     assert.equal(await page.locator('.keypad-wrap.is-active .bn-keypad').isVisible(), true);
     assert.equal(await page.locator('#amount').getAttribute('inputmode'), 'none');
-    // Switch confirm: cancel keeps draft, accept clears every vn-* key.
+    // Closing the picker keeps the session; continuing opens sign-in with the draft retained.
     await page.goto(origin+'/dashboard');
-    await page.evaluate(() => sessionStorage.setItem('vn-draft:9:11','৭০০'));
-    page.once('dialog', dialog => dialog.dismiss());
-    await page.locator('[data-switch-id="1"]').click();
-    await page.waitForTimeout(300);
+    await page.keyboard.press('Alt+o');
+    await page.keyboard.press('Escape');
     assert.equal(logoutHits, 0, 'cancelled switch does not log out');
-    assert.equal(await page.evaluate(() => sessionStorage.getItem('vn-draft:9:11')), '৭০০');
-    page.once('dialog', dialog => dialog.accept());
-    await Promise.all([page.waitForURL(/\/logout/), page.locator('[data-switch-id="1"]').click()]);
+    await page.keyboard.press('Alt+o');
+    await page.keyboard.press('ArrowLeft');
+    await Promise.all([page.waitForURL(/\/login\?.*switch=1/), page.locator('[data-switch-id="1"]').click()]);
     assert.equal(await page.locator('#email').inputValue(), 'admin@example.com', 'switch prefills that officer email');
-    assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(k=>k.startsWith('vn-')).length), 0);
+    assert.ok(await page.evaluate(() => sessionStorage.getItem('vn-sealed-draft:7:11')));
+    await page.goto(origin+'/desk');
+    await page.waitForFunction(() => document.querySelector('[data-collection-total]').value==='৭০০');
 
     // Auto-lock: short idle via data attribute revokes on the server.
     await page.goto(origin+'/desk-lock');

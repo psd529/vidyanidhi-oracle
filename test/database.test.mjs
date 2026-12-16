@@ -74,19 +74,6 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       await out.arrayBuffer();
     }
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'1');
-    // M7: shared-PC handover logout records officer_switch "A → B".
-    const handoverLogin = await fetch(running.origin+'/login',{method:'POST',redirect:'manual',
-      headers:{origin:running.origin,'content-type':'application/x-www-form-urlencoded'},
-      body:new URLSearchParams({email:'session@example.test',password})});
-    assert.equal(handoverLogin.status,303);
-    const handoverCookie = handoverLogin.headers.get('set-cookie').split(';',1)[0];
-    const handover = await fetch(running.origin+'/logout?next_email=officer%40example.test',
-      {method:'POST',redirect:'manual',headers:{cookie:handoverCookie,origin:running.origin,'x-office-account':account}});
-    assert.equal(handover.status,303);
-    await handover.arrayBuffer();
-    assert.match(sql("SELECT target FROM vidyanidhi.audit_events WHERE event_type='officer_switch' ORDER BY id DESC LIMIT 1;"),
-      / → officer@example\.test$/);
-    assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'1');
     if (process.env.VIDYANIDHI_BENCHMARK) {
       for (const path of ['/reports/annual','/reports/cashbook']) {
         const start=performance.now();
@@ -216,5 +203,42 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
     const expired=await fetch(running.origin+'/office/session?continue=1',{method:'POST',headers});
     assert.equal(expired.status,401);
+    // Handover keeps the old session until the destination authenticates.
+    sql("INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) "+
+      "SELECT s.id,v.email,'"+passwordHash+"',v.role,true,false FROM vidyanidhi.societies s CROSS JOIN "+
+      "(VALUES ('switch-manager@example.test','manager'),('switch-co@example.test','credit_officer')) v(email,role);");
+    const handoverLogin = await fetch(running.origin+'/login',{method:'POST',redirect:'manual',
+      headers:{origin:running.origin,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({email:'session@example.test',password})});
+    assert.equal(handoverLogin.status,303);
+    let handoverCookie = handoverLogin.headers.get('set-cookie').split(';',1)[0];
+    let from=account;
+    for (const email of ['switch-manager@example.test','switch-co@example.test','session@example.test']) {
+      const switchHeaders={cookie:handoverCookie,origin:running.origin,'x-office-account':from,
+        'content-type':'application/x-www-form-urlencoded'};
+      const handover=await fetch(running.origin+'/logout?next_email='+encodeURIComponent(email),
+        {method:'POST',redirect:'manual',headers:switchHeaders});
+      assert.equal(handover.status,303);
+      assert.equal(handover.headers.get('set-cookie'),null,'the picker did not revoke the session');
+      assert.match(handover.headers.get('location'),/switch=1/);
+      assert.equal((await fetch(running.origin+'/office/session',{method:'POST',headers:switchHeaders})).status,200);
+      const failed=await fetch(running.origin+'/login?switch=1',{method:'POST',headers:switchHeaders,
+        redirect:'manual',body:new URLSearchParams({email,password:'wrong-password'})});
+      assert.equal(failed.status,401);
+      assert.equal((await fetch(running.origin+'/office/session',{method:'POST',headers:switchHeaders})).status,200);
+      const accepted=await fetch(running.origin+'/login?switch=1',{method:'POST',headers:switchHeaders,
+        redirect:'manual',body:new URLSearchParams({email,password})});
+      assert.equal(accepted.status,303);
+      assert.equal((await fetch(running.origin+'/office/session',{method:'POST',headers:switchHeaders})).status,401);
+      handoverCookie=accepted.headers.get('set-cookie').split(';',1)[0];
+      from=sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='"+email+"';");
+      assert.equal((await fetch(running.origin+'/office/session',{method:'POST',
+        headers:{...switchHeaders,cookie:handoverCookie,'x-office-account':from}})).status,200);
+    }
+    const handoverOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',
+      headers:{cookie:handoverCookie,origin:running.origin}});
+    assert.equal(handoverOut.status,303);
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.audit_events WHERE event_type='officer_switch';"),'3');
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
   } finally { if (running.app.exitCode===null && running.app.signalCode===null) await stop(running.app); }
 });
