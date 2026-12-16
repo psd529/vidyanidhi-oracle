@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, databaseName, tesseractUnavailable, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
+import { adminMasterPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -580,4 +580,58 @@ test('permission audit gaps, required DB name, tesseract language pack', () => {
   assert.match(cli,/INSERT INTO vidyanidhi\.audit_events[\s\S]*'officer_created'[\s\S]*':cli'/);
   assert.match(cli,/HAVING count\(\*\) = 1[\s\S]*ON CONFLICT \(society_id, username\) DO NOTHING/);
   assert.doesNotMatch(cli,/SELECT min\(id\) FROM vidyanidhi\.societies HAVING count\(\*\) = 1;'/);
+});
+
+test('settlement profit cap, proposal page and maker-checker UI', () => {
+  // FDR ৳1,00,000 at 10% held a full year caps at ৳10,000 — the audit's
+  // ৳5,00,000 manual profit on that contract is far above the cap.
+  assert.equal(settlementProfitCap([{amount:100000,days:365}],10),10000);
+  assert.ok(500000>settlementProfitCap([{amount:100000,days:365}],10));
+  // DPS tranches earn cap only for the days each installment was held.
+  assert.equal(settlementProfitCap([{amount:1000,days:365},{amount:1000,days:0}],12),120);
+  // Floor to paisa, never round up past the policy.
+  assert.equal(settlementProfitCap([{amount:1000,days:1}],10),0.27);
+  // 0% policy and early principal-only both cap profit at zero.
+  assert.equal(settlementProfitCap([{amount:100000,days:365}],0),0);
+  assert.equal(settlementProfitCap([{amount:100000,days:365}],10,{early:true,earlyMode:'principal_only'}),0);
+  assert.equal(settlementProfitCap([{amount:100000,days:365}],10,{early:true,earlyMode:'manual'}),10000);
+
+  const row={kind:'fdr',reference:'FDR-1',opened_on:'2025-01-01',matures_on:'2020-01-01',
+    full_name:'পরীক্ষার সদস্য',member_number:'M-1',principal:'100000',funded:true,
+    current_contract:true,early_mode:'manual',early_note:'',annual_rate:'10',term_months:12,
+    cap_amount:'10000',journal_id:null,profit:null,verified_reference:null,pending_proposal:null,last_rejection:null};
+  const route='/reports/term-deposits/settlement?id=7';
+  const propose=termDepositSettlementPage(row,'manager','5',route);
+  assert.match(propose,/সর্বোচ্চ লাভ/);
+  assert.match(propose,/১০,০০০/);
+  assert.match(propose,/নিষ্পত্তির প্রস্তাব দিন/);
+  assert.match(propose,/অন্য অ্যাডমিন বা ম্যানেজার অনুমোদন করলে/);
+  assert.doesNotMatch(propose,/নগদ নিষ্পত্তি পোস্ট করুন/);
+
+  const pending={...row,pending_proposal:{id:'9',profit:'9000',cap_amount:'10000',reference:'DOC-1',proposed_by:'5',proposer:'ম্যানেজার'}};
+  const own=termDepositSettlementPage(pending,'manager','5',route);
+  assert.match(own,/নিজের প্রস্তাব নিজে অনুমোদন করা যাবে না/);
+  assert.doesNotMatch(own,/name="action" value="approve"/);
+  const other=termDepositSettlementPage(pending,'admin','6',route);
+  assert.match(other,/name="action" value="approve"/);
+  assert.match(other,/name="action" value="reject"/);
+  assert.match(other,/অনুমোদন না হওয়া পর্যন্ত খাতায় কোনো পোস্ট হবে না/);
+
+  // Migration 064 enforces the same rules in the database and closes the
+  // one-step posting bypass.
+  const migration=readFileSync(new URL('../db/migrations/064_term_deposit_settlement_approval.sql',import.meta.url),'utf8');
+  assert.match(migration,/profit<=cap_amount/);
+  assert.match(migration,/Profit exceeds the policy cap' USING ERRCODE='P0010'/);
+  assert.match(migration,/proposed_by=p_actor[\s\S]*P0011/);
+  assert.match(migration,/decided_by<>proposed_by/);
+  assert.match(migration,/Settlement needs a proposal and a second approval' USING ERRCODE='P0013'/);
+  for (const event of ['settlement_proposed','settlement_approved','settlement_rejected']) {
+    assert.match(migration,new RegExp(event));
+  }
+  const source=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  assert.doesNotMatch(source,/post_term_deposit_settlement\(/);
+  assert.match(source,/propose_term_deposit_settlement\(/);
+  assert.match(source,/approve_term_deposit_settlement\(/);
+  assert.match(source,/reject_term_deposit_settlement\(/);
+  assert.match(source,/settlement_pending/);
 });

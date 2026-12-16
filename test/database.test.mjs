@@ -132,6 +132,44 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     for (const event of ['officer_created','officer_password_reset','officer_disabled','officer_enabled']) {
       assert.match(auditEvents,new RegExp(event));
     }
+    // DPS/FDR settlement: manual profit under a hard cap, maker-checker post.
+    const societyId=sql('SELECT id FROM vidyanidhi.societies;');
+    const managerId=sql("INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) VALUES ("+societyId+",'manager@example.test','fixture','manager',true,false) RETURNING id;");
+    const settleMember=sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name) VALUES ("+societyId+",'SET-1','Settlement member') RETURNING id;");
+    const policyId=sql("INSERT INTO vidyanidhi.term_deposit_policies(society_id,recorded_by,kind,annual_rate,term_months,early_mode,early_note) VALUES ("+societyId+","+account+",'fdr',10,12,'manual','manual profit within cap') RETURNING id;");
+    sql("INSERT INTO vidyanidhi.ledger_accounts(society_id,code,label,account_kind) VALUES ("+societyId+",'cash_on_hand','cash','asset'),("+societyId+",'fdr_payable','fdr','liability'),("+societyId+",'term_deposit_profit_expense','profit','expense') ON CONFLICT (society_id,code) DO NOTHING;");
+    const makeContract=(reference)=>{
+      const contract=sql("INSERT INTO vidyanidhi.term_deposit_contracts(society_id,member_id,kind,reference,opened_on,matures_on,contract_amount,recorded_by,policy_id) VALUES ("+societyId+","+settleMember+",'fdr','"+reference+"',(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-400,(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-35,100000,"+account+","+policyId+") RETURNING id;");
+      const journal=sql("INSERT INTO vidyanidhi.journal_entries(society_id,entry_day,memo,created_by) VALUES ("+societyId+",(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-365,'fdr deposit',"+account+") RETURNING id;");
+      sql("INSERT INTO vidyanidhi.journal_lines VALUES ("+societyId+","+journal+",1,'cash_on_hand','debit',100000),("+societyId+","+journal+",2,'fdr_payable','credit',100000);");
+      sql("UPDATE vidyanidhi.journal_entries SET posted_at=clock_timestamp() WHERE society_id="+societyId+" AND id="+journal+";");
+      sql("INSERT INTO vidyanidhi.fdr_deposit_postings VALUES ("+societyId+","+contract+","+journal+");");
+      return contract;
+    };
+    const sqlFails=(input,pattern)=>{
+      assert.throws(()=>sql(input),pattern);
+    };
+    const contract1=makeContract('FDR-SET-1');
+    // Cap is 100000 * 10% * 365/365 = 10000; above-cap profit is refused.
+    sqlFails("SELECT vidyanidhi.propose_term_deposit_settlement("+societyId+","+account+","+contract1+",500000,'DOC-X');",/Profit exceeds the policy cap/);
+    sqlFails("SELECT vidyanidhi.propose_term_deposit_settlement("+societyId+","+account+","+contract1+",10000.01,'DOC-X');",/Profit exceeds the policy cap/);
+    // The old one-step posting path cannot bypass cap or second approval.
+    sqlFails("SELECT vidyanidhi.post_term_deposit_settlement("+societyId+","+account+","+contract1+",9000,'DOC-1');",/second approval/);
+    const proposal1=sql("SELECT vidyanidhi.propose_term_deposit_settlement("+societyId+","+account+","+contract1+",9000,'DOC-1');");
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.term_deposit_settlements WHERE contract_id="+contract1+";"),'0','proposal alone posts nothing');
+    sqlFails("SELECT vidyanidhi.approve_term_deposit_settlement("+societyId+","+account+","+proposal1+");",/cannot approve their own/);
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.term_deposit_settlements WHERE contract_id="+contract1+";"),'0','self-approval posts nothing');
+    const settleJournal=sql("SELECT vidyanidhi.approve_term_deposit_settlement("+societyId+","+managerId+","+proposal1+");");
+    assert.ok(Number(settleJournal)>0);
+    assert.equal(sql("SELECT profit::text FROM vidyanidhi.term_deposit_settlements WHERE contract_id="+contract1+";"),'9000.00');
+    assert.equal(sql("SELECT status FROM vidyanidhi.term_deposit_settlement_proposals WHERE id="+proposal1+";"),'approved');
+    const contract2=makeContract('FDR-SET-2');
+    const proposal2=sql("SELECT vidyanidhi.propose_term_deposit_settlement("+societyId+","+managerId+","+contract2+",10000,'DOC-2');");
+    sql("SELECT vidyanidhi.reject_term_deposit_settlement("+societyId+","+account+","+proposal2+",'নথি মেলেনি');");
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.term_deposit_settlements WHERE contract_id="+contract2+";"),'0','rejection posts nothing');
+    assert.equal(sql("SELECT status FROM vidyanidhi.term_deposit_settlement_proposals WHERE id="+proposal2+";"),'rejected');
+    const settlementAudit=sql("SELECT string_agg(event_type,',' ORDER BY id) FROM vidyanidhi.audit_events WHERE event_type LIKE 'settlement_%';");
+    assert.equal(settlementAudit,'settlement_proposed,settlement_approved,settlement_proposed,settlement_rejected');
     const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers});
     assert.equal(loggedOut.status,303);
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');

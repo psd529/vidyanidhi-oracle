@@ -317,6 +317,7 @@ const workspaceSections = [
   {key:'alerts', label:'সতর্কতা', icon:'✦', items:[
     ['alert-pending','/reports/daily?pending=1','রসিদ পোস্ট বাকি — হিসাব মেলাতে দেখুন'],
     ['alert-loans','/loans?pending=1','ঋণ সিদ্ধান্ত বাকি — আবেদন দেখুন'],
+    ['alert-settlement','/reports/term-deposits/settlements','নিষ্পত্তি অনুমোদন বাকি — প্রস্তাব দেখুন',['admin','manager']],
     ['alert-arrears','/reports/loan-arrears','বকেয়া ঋণ — আদায়ে নজর দিন',['admin','manager']],
     ['alert-assignment','/members/quick-assignment','সদস্য বরাদ্দ বাকি — সেটআপ শেষ করুন',['admin']],
     ['alert-opening','/reports/opening-balances','প্রারম্ভিক হিসাব বাকি — শিকড় মেলান',['admin']],
@@ -377,7 +378,7 @@ function simpleNavigation(role, active) {
     ['qr', role==='credit_officer'?'/members':'/members/nid', 'ছবি পাঠানো (QR)', '▣', ['qr']],
     role==='admin'
       ? ['settings', adminSettingsPath, 'সেটিংস', '⚙', ['settings','officers','calendar']]
-      : ['alerts','/loans?pending=1','সতর্কতা','✦',['alert-pending','alert-loans','alert-arrears']],
+      : ['alerts','/loans?pending=1','সতর্কতা','✦',['alert-pending','alert-loans','alert-arrears','alert-settlement']],
   ];
   return items.map(([key,href,label,icon,aliases]) =>
     '<a class="simple-nav-item" data-simple="'+key+'" href="'+href+'"'+
@@ -965,6 +966,7 @@ async function adminDashboardData(session,date) {
     "'officers',(SELECT coalesce(json_agg(o ORDER BY o.total DESC,o.role,o.id),'[]'::json) FROM officers o),",
     "'loan_pending',(SELECT count(*) FROM vidyanidhi.loan_applications l WHERE l.society_id=actor.society_id AND l.decision IS NULL),",
     "'second_pending',(SELECT count(*) FROM vidyanidhi.loan_applications l WHERE l.society_id=actor.society_id AND " + needsSecondLoanApprovalSql + '),',
+    "'settlement_pending',(SELECT count(*) FROM vidyanidhi.term_deposit_settlement_proposals p WHERE p.society_id=actor.society_id AND p.status='pending'),",
     "'member_changes',(SELECT count(*) FROM vidyanidhi.audit_events e WHERE e.society_id=actor.society_id AND e.event_type IN ('member_status_changed','member_deleted')",
     "AND e.event_at>=("+day+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND e.event_at<(("+day+"+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),",
     "'closing_pending',(" + cashClosingPendingSql(day) + "),",
@@ -1062,6 +1064,7 @@ function adminMasterPage(date, data, accountId) {
   const pendingActions=[
     ...(Number(data.second_pending)>0?[{title:'বড় ঋণের অনুমোদন',detail:number.format(data.second_pending)+'টি আবেদন অপেক্ষায়',href:'/loans/second',badge:'অনুমোদন'}]:[]),
     ...(Number(data.loan_pending)>0?[{title:'ঋণ পর্যালোচনা',detail:number.format(data.loan_pending)+'টি আবেদন অপেক্ষায়',href:'/loans?pending=1',badge:'ঋণ'}]:[]),
+    ...(Number(data.settlement_pending)>0?[{title:'নিষ্পত্তি অনুমোদন',detail:number.format(data.settlement_pending)+'টি DPS/FDR প্রস্তাব দ্বিতীয় অনুমোদনের অপেক্ষায়',href:'/reports/term-deposits/settlements',badge:'অনুমোদন'}]:[]),
     ...(!data.closed?[{title:'আজকের ক্যাশ সমাপনী',detail:closingPending?number.format(closingPending)+'টি রসিদ পোস্ট বাকি':'দিনের হিসাব বন্ধ করা বাকি',href:closingLink,badge:'সমাপনী'}]:[]),
     ...(Number(data.member_changes)>0?[{title:'সদস্যের অবস্থা পরিবর্তন দেখুন',detail:number.format(data.member_changes)+'টি পরিবর্তন হয়েছে',href:'/reports/audit?kind=member&amp;day='+date,badge:'অডিট'}]:[]),
   ];
@@ -1259,6 +1262,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
   const tasks = officer ? [['রসিদ পোস্ট বাকি — হিসাব মেলাতে দেখুন', summary.pending, '/reports/daily?pending=1']] : [
     ['আজকের নতুন সদস্য নিবন্ধন', summary.new_members, '/members'],
     ['চলমান ঋণ অনুমোদন', summary.loans, '/loans?pending=1'],
+    ['নিষ্পত্তি অনুমোদন', summary.settlement_pending, '/reports/term-deposits/settlements'],
     ['বকেয়া কিস্তি', summary.arrears_count, '/reports/loan-arrears'],
   ];
   const kpiIcon = (glyph, style='') => '<span class="admin-icon '+style+'" style="margin-bottom:.4rem" aria-hidden="true">'+glyph+'</span>';
@@ -1295,6 +1299,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
       summary.opening_posted===false ? {title:'প্রারম্ভিক হিসাব বাকি',detail:'শিকড়ের স্থিতি পোস্ট না হলে হিসাব সম্পূর্ণ হবে না।',href:'/reports/opening-balances',action:'প্রারম্ভিক হিসাব দেখুন'} :
       Number(summary.incomplete)>0 ? {title:'অসম্পূর্ণ প্রোফাইল',detail:money.format(Number(summary.incomplete))+' জন সদস্যের তথ্য বাকি।',href:'/members?incomplete=1',action:'প্রোফাইল দেখুন'} :
       Number(summary.loans)>0 ? {title:'ঋণ অনুমোদন দেখুন',detail:money.format(Number(summary.loans))+'টি আবেদন সিদ্ধান্তের অপেক্ষায় আছে।',href:'/loans?pending=1',action:'ঋণ দেখুন'} :
+      Number(summary.settlement_pending)>0 ? {title:'নিষ্পত্তি অনুমোদন দেখুন',detail:money.format(Number(summary.settlement_pending))+'টি DPS/FDR প্রস্তাব দ্বিতীয় অনুমোদনের অপেক্ষায় আছে।',href:'/reports/term-deposits/settlements',action:'প্রস্তাব দেখুন'} :
       Number(summary.arrears_count)>0 ? {title:'বকেয়া কিস্তিতে নজর দিন',detail:money.format(Number(summary.arrears_count))+'টি বকেয়া কিস্তি আছে।',href:'/reports/loan-arrears',action:'বকেয়া দেখুন'} :
       Number(summary.new_members)>0 ? {title:'নতুন সদস্য দেখুন',detail:'আজ '+money.format(Number(summary.new_members))+' জন নতুন সদস্য নিবন্ধিত হয়েছেন।',href:'/members',action:'সদস্য দেখুন'} :
       {title:'আজ সব ঠিক আছে',detail:'জরুরি কোনো কাজ বাকি নেই। আজকের আদায় দেখে নিন।',href:'/reports/daily',action:'আজকের রসিদ দেখুন'});
@@ -1402,6 +1407,8 @@ async function officeSummary(session, date) {
     '(SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(pc.society_id,pc.id) AND j.posted_at IS NOT NULL)),',
     "'loans', (SELECT count(*) FROM actor JOIN vidyanidhi.loan_applications l USING (society_id)",
     "WHERE actor.role IN ('admin','manager') AND l.decision IS NULL),",
+    "'settlement_pending', (SELECT count(*) FROM actor JOIN vidyanidhi.term_deposit_settlement_proposals p USING (society_id)",
+    "WHERE actor.role IN ('admin','manager') AND p.status='pending'),",
     "'unassigned',(SELECT count(*) FROM actor JOIN vidyanidhi.members m USING(society_id) WHERE actor.role IN ('admin','manager') AND m.status='active' AND NOT EXISTS(SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id,a.member_id)=(m.society_id,m.id) AND a.released_at IS NULL)),",
     "'opening_posted',EXISTS(SELECT 1 FROM vidyanidhi.office_opening_postings p WHERE p.society_id=(SELECT society_id FROM actor)),",
     "'incomplete', (SELECT count(*) FROM actor JOIN vidyanidhi.members m USING (society_id)",
@@ -1418,6 +1425,7 @@ async function alertCounts(request,response) {
   const counts={
     'alert-pending':Number(summary.pending||0),
     'alert-loans':Number(summary.loans||0),
+    'alert-settlement':Number(summary.settlement_pending||0),
     'alert-arrears':Number(summary.arrears_count||0),
     'alert-assignment':Number(summary.unassigned||0),
     'alert-opening':summary.opening_posted?0:1,
@@ -4721,6 +4729,74 @@ async function termDepositRegister(request, response, url) {
 
 
 
+// Hard cap for manual DPS/FDR settlement profit, mirrored in migration 064:
+// floor to paisa of SUM(tranche * annual_rate/100 * days_held/365) over every
+// posted deposit tranche. Early principal_only or a 0% policy rate caps at 0.
+function settlementProfitCap(tranches = [], annualRate = 0, {early = false, earlyMode = ''} = {}) {
+  if (early && earlyMode === 'principal_only') return 0;
+  const rate = Number(annualRate) || 0;
+  if (rate <= 0) return 0;
+  const total = tranches.reduce((sum, tranche) =>
+    sum + (Number(tranche.amount) || 0) * rate / 100 * Math.max(0, Number(tranche.days) || 0) / 365, 0);
+  return Math.floor(total * 100) / 100;
+}
+
+function termDepositSettlementPage(row, role, accountId, route, error = '', notice = '') {
+  const number = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
+  const early = row.matures_on > localReportDate.format(new Date());
+  const principalOnly = early && row.early_mode === 'principal_only';
+  const ready = row.current_contract && (early ? row.early_mode !== 'blocked' && Number(row.principal) > 0 : row.funded);
+  const cap = Number(row.cap_amount || 0);
+  const statusText = !row.current_contract ? 'পুরোনো চুক্তিতে আগে স্থিতি আমদানি করুন।' :
+    early && row.early_mode === 'blocked' ? 'চুক্তির নিয়ম অনুযায়ী আগাম নিষ্পত্তি করা যাবে না।' :
+    !ready ? (early ? 'আগাম নিষ্পত্তির জন্য খাতায় অন্তত একটি জমা থাকতে হবে।' : 'নিষ্পত্তির আগে সম্পূর্ণ মূল জমা খাতায় যোগ করুন।') :
+    principalOnly ? 'আগাম নিষ্পত্তিতে খাতায় জমা মূল টাকা ফেরত যাবে, লাভ ৳০।' :
+    early ? 'চুক্তির নথিভুক্ত শর্ত মিলিয়ে লাভের প্রস্তাব দিন।' : 'মেয়াদ ও মূল জমা যাচাই হয়েছে। নথির লাভ প্রস্তাব করুন।';
+  const capText = row.current_contract ?
+    '<p>সর্বোচ্চ লাভ <strong>৳' + number.format(cap) + '</strong> · নীতিমালা ' + number.format(row.annual_rate || 0) +
+    '% বার্ষিক। প্রতিটি জমা যতদিন সমিতির কাছে ছিল, সেই দিনের হিসেবে এই সীমা — এর বেশি লাভ বসানো যাবে না।' +
+    (Number(row.annual_rate || 0) <= 0 ? ' নীতিমালায় লাভের হার ০%, তাই লাভ ৳০-এর বেশি হবে না।' : '') + '</p>' : '';
+  const pending = row.pending_proposal;
+  const pendingPanel = pending && !row.journal_id ?
+    '<section class="closing-step"><h2>নিষ্পত্তির প্রস্তাব অনুমোদনের অপেক্ষায়</h2>' +
+    '<p>প্রস্তাবিত লাভ <strong>৳' + number.format(pending.profit) + '</strong> · সীমা ৳' + number.format(pending.cap_amount) +
+    ' · নথি ' + escapeHtml(pending.reference) + ' · প্রস্তাবকারী ' + escapeHtml(pending.proposer || 'অজানা') + '</p>' +
+    '<p>অনুমোদন না হওয়া পর্যন্ত খাতায় কোনো পোস্ট হবে না, নগদও যাবে না।</p>' +
+    (String(pending.proposed_by) === String(accountId) ?
+      '<p role="status">নিজের প্রস্তাব নিজে অনুমোদন করা যাবে না — অন্য অ্যাডমিন বা ম্যানেজারকে সিদ্ধান্ত দিতে বলুন।</p>' :
+      '<form method="post" action="' + route + '"><input type="hidden" name="action" value="approve">' +
+      '<input type="hidden" name="proposal" value="' + escapeHtml(pending.id) + '">' +
+      '<label><input name="reviewed" value="yes" type="checkbox" required> মূল টাকা, লাভ ও নথি যাচাই করেছি</label>' +
+      '<button>অনুমোদন করে নগদ নিষ্পত্তি পোস্ট করুন</button></form>' +
+      '<form method="post" action="' + route + '"><input type="hidden" name="action" value="reject">' +
+      '<input type="hidden" name="proposal" value="' + escapeHtml(pending.id) + '">' +
+      '<label>নাকচের কারণ<input name="note" maxlength="300" required></label>' +
+      '<button>প্রস্তাব নাকচ করুন</button></form>') + '</section>' : '';
+  const form = ready && !row.journal_id && !pending ?
+    '<form method="post" action="' + route + '"><input type="hidden" name="action" value="propose">' +
+    (principalOnly || cap <= 0 ? '<input type="hidden" name="profit" value="0">' :
+      '<label>নথিতে যাচাই করা লাভ (৳) — সর্বোচ্চ ৳' + number.format(cap) +
+      '<input name="profit" inputmode="decimal" required></label>') +
+    '<label>নিষ্পত্তির অনুমোদন বা নথি নম্বর<input name="reference" maxlength="120" required></label>' +
+    '<label><input name="reviewed" value="yes" type="checkbox" required> নগদ পরিশোধ ও লাভের অঙ্ক যাচাই করেছি</label>' +
+    '<button>নিষ্পত্তির প্রস্তাব দিন</button>' +
+    '<p>প্রস্তাব দিলেই পোস্ট হবে না — অন্য অ্যাডমিন বা ম্যানেজার অনুমোদন করলে তবেই খাতায় পোস্ট ও নগদ পরিশোধ হবে।</p></form>' : '';
+  return '<p><a href="/reports/term-deposits?kind=' + row.kind + '">চুক্তির তালিকায় ফিরুন</a> · ' +
+    '<a href="/reports/term-deposits/settlements">অনুমোদন বাকি প্রস্তাব</a></p><h2>' + escapeHtml(row.full_name) + '</h2><p>' +
+    escapeHtml(row.member_number) + ' · ' + escapeHtml(row.reference) + '</p>' +
+    '<dl class="ledger-summary"><div><dt>খাতায় জমা মূল টাকা</dt><dd>৳' + number.format(row.principal) + '</dd></div>' +
+    '<div><dt>মেয়াদপূর্তি</dt><dd>' + escapeHtml(row.matures_on) + '</dd></div>' +
+    '<div><dt>সর্বোচ্চ লাভ (সীমা)</dt><dd>৳' + number.format(cap) + '</dd></div></dl>' +
+    (error ? '<p role="alert">' + escapeHtml(error) + '</p>' : '') +
+    (notice ? '<p role="status">' + escapeHtml(notice) + '</p>' : '') +
+    (row.journal_id ? '<p role="status">নিষ্পত্তি হয়েছে · লাভ ৳' + number.format(row.profit) + ' · নথি ' + escapeHtml(row.verified_reference) +
+       ' · <a href="/print/voucher?id=' + escapeHtml(row.journal_id) + '">ভাউচার দেখুন</a></p>' :
+       '<p>' + statusText + '</p>' + capText +
+       (early && row.early_mode === 'manual' && row.early_note ? '<p>' + escapeHtml(row.early_note) + '</p>' : '') +
+       (row.last_rejection ? '<p>আগের প্রস্তাব নাকচ হয়েছে: ' + escapeHtml(row.last_rejection) + '</p>' : '')) +
+    pendingPanel + form;
+}
+
 async function termDepositSettlement(request,response,url) {
   const session=activeSession(request);
   if (!session) return redirect(response,'/login');
@@ -4731,64 +4807,111 @@ async function termDepositSettlement(request,response,url) {
   const id=url.searchParams.get('id');
   if (!validRecordId(id)) return send(response,404,render('<p>চুক্তি পাওয়া যায়নি।</p>'));
   const route='/reports/term-deposits/settlement?id='+id;
-  let error='';
-  if (request.method==='POST') {
-    if (access.role!=='admin' || !isFormPost(request)) return send(response,403,render('<p>শুধু অ্যাডমিন নিষ্পত্তি পোস্ট করতে পারবেন।</p>'));
-    const form=await readForm(request);
-    if (!form) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
-    const profit=normalizedAmount(form.get('profit'),true);
-    const reference=(form.get('reference')??'').trim();
-    if (profit===null || !reference || reference.length>120 || form.get('reviewed')!=='yes') {
-      error='যাচাই করা লাভ ও হিসাবের নথি নম্বর দিন।';
-    } else {
-      try {
-        const journal=await query('SELECT vidyanidhi.post_term_deposit_settlement('+[singleSociety,session.accountId,id,sqlText(profit)+'::numeric',sqlText(reference)].join(',')+');');
-        return redirect(response,'/print/voucher?id='+journal);
-      } catch (failure) {
-        if (!['23514','22023','42501','P0001','23505'].includes(failure.databaseCode)) throw failure;
-        error='নিষ্পত্তি হয়নি। মেয়াদ, জমা, নগদের স্থিতি ও দিনের সমাপনী যাচাই করুন।';
-      }
-    }
-  }
-  const result=await query(
-    "SELECT row_to_json(r) FROM (SELECT t.kind,t.reference,t.matures_on,m.full_name,m.member_number,"+
+  const loadRow=async()=>JSON.parse(await query(
+    "SELECT row_to_json(r) FROM (SELECT t.kind,t.reference,t.opened_on,t.matures_on,m.full_name,m.member_number,"+
     " CASE WHEN t.kind='fdr' THEN CASE WHEN f.journal_id IS NOT NULL THEN t.contract_amount ELSE 0 END "+
     " ELSE t.contract_amount*(SELECT count(*) FROM vidyanidhi.dps_installment_postings q WHERE (q.society_id,q.contract_id)=(t.society_id,t.id)) END AS principal,"+
     " CASE WHEN t.kind='fdr' THEN f.journal_id IS NOT NULL ELSE "+
     "(SELECT count(*) FROM vidyanidhi.dps_installment_postings q WHERE (q.society_id,q.contract_id)=(t.society_id,t.id))=p.term_months END AS funded,"+
-    " p.id IS NOT NULL AS current_contract,p.early_mode,p.early_note,s.journal_id::text,s.profit::text,s.reference AS verified_reference "+
+    " p.id IS NOT NULL AS current_contract,p.early_mode,p.early_note,p.annual_rate::text,p.term_months,"+
+    " CASE WHEN p.id IS NULL THEN 0 WHEN t.matures_on>(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date AND p.early_mode='principal_only' THEN 0"+
+    " ELSE floor(coalesce((SELECT sum(t.contract_amount*p.annual_rate/100*greatest((clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-j.entry_day,0)/365)"+
+    " FROM (SELECT journal_id FROM vidyanidhi.fdr_deposit_postings WHERE society_id=t.society_id AND contract_id=t.id AND t.kind='fdr'"+
+    " UNION ALL SELECT journal_id FROM vidyanidhi.dps_installment_postings WHERE society_id=t.society_id AND contract_id=t.id AND t.kind='dps') posted"+
+    " JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(t.society_id,posted.journal_id)),0)*100)/100 END AS cap_amount,"+
+    " s.journal_id::text,s.profit::text,s.reference AS verified_reference,"+
+    " (SELECT row_to_json(x) FROM (SELECT pr.id::text,pr.profit::text,pr.cap_amount::text,pr.reference,pr.proposed_by::text,"+
+    " coalesce(st.display_name,st.username) AS proposer FROM vidyanidhi.term_deposit_settlement_proposals pr"+
+    " JOIN vidyanidhi.staff_accounts st ON (st.society_id,st.id)=(pr.society_id,pr.proposed_by)"+
+    " WHERE pr.society_id=t.society_id AND pr.contract_id=t.id AND pr.status='pending') x) AS pending_proposal,"+
+    " (SELECT pr.decision_note FROM vidyanidhi.term_deposit_settlement_proposals pr"+
+    " WHERE pr.society_id=t.society_id AND pr.contract_id=t.id AND pr.status='rejected' ORDER BY pr.id DESC LIMIT 1) AS last_rejection "+
     'FROM vidyanidhi.term_deposit_contracts t JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) '+
     'LEFT JOIN vidyanidhi.term_deposit_policies p ON (p.society_id,p.kind,p.id)=(t.society_id,t.kind,t.policy_id) '+
     'LEFT JOIN vidyanidhi.fdr_deposit_postings f ON (f.society_id,f.contract_id)=(t.society_id,t.id) '+
     'LEFT JOIN vidyanidhi.term_deposit_settlements s ON (s.society_id,s.contract_id)=(t.society_id,t.id) '+
     'WHERE t.society_id='+singleSociety+' AND t.id='+id+') r;'
-  );
-  if (!result) return send(response,404,render('<p>চুক্তি পাওয়া যায়নি।</p>'));
-  const row=JSON.parse(result);
-  const early=row.matures_on>localReportDate.format(new Date());
-  const principalOnly=early && row.early_mode==='principal_only';
-  const ready=row.current_contract && (early ? row.early_mode!=='blocked' && Number(row.principal)>0 : row.funded);
-  const statusText=!row.current_contract?'পুরোনো চুক্তিতে আগে স্থিতি আমদানি করুন।':
-    early && row.early_mode==='blocked'?'চুক্তির নিয়ম অনুযায়ী আগাম নিষ্পত্তি করা যাবে না।':
-    !ready?(early?'আগাম নিষ্পত্তির জন্য খাতায় অন্তত একটি জমা থাকতে হবে।':'নিষ্পত্তির আগে সম্পূর্ণ মূল জমা খাতায় যোগ করুন।'):
-    principalOnly?'আগাম নিষ্পত্তিতে খাতায় জমা মূল টাকা ফেরত যাবে।':
-    early?'চুক্তির নথিভুক্ত শর্ত মিলিয়ে অনুমোদিত লাভ লিখুন।':'মেয়াদ ও মূল জমা যাচাই হয়েছে। অনুমোদিত নথির লাভ ব্যবহার করুন।';
-  const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
-  const form=ready && access.role==='admin' && !row.journal_id?
-    '<form method="post" action="'+route+'">'+(principalOnly?'<input type="hidden" name="profit" value="0">':
-    '<label>নথিতে যাচাই করা লাভ (৳)<input name="profit" inputmode="decimal" required></label>')+
-    '<label>নিষ্পত্তির অনুমোদন বা নথি নম্বর<input name="reference" maxlength="120" required></label>'+
-    '<label><input name="reviewed" value="yes" type="checkbox" required> নগদ পরিশোধ ও লাভের অঙ্ক যাচাই করেছি</label>'+
-    '<button>নগদ নিষ্পত্তি পোস্ট করুন</button></form>':'';
+  ) || 'null');
+  let row=await loadRow();
+  if (!row) return send(response,404,render('<p>চুক্তি পাওয়া যায়নি।</p>'));
+  let error='';
+  if (request.method==='POST') {
+    if (!isFormPost(request)) return send(response,403,render('<p>নিষ্পত্তির প্রস্তাব ও অনুমোদন অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+    const form=await readForm(request);
+    if (!form) return send(response,413,render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    const action=form.get('action') ?? 'propose';
+    const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+    try {
+      if (action==='propose') {
+        const profit=normalizedAmount(form.get('profit'),true);
+        const reference=(form.get('reference')??'').trim();
+        if (profit===null || !reference || reference.length>120 || form.get('reviewed')!=='yes') {
+          error='যাচাই করা লাভ ও হিসাবের নথি নম্বর দিন।';
+        } else if (Number(profit)>Number(row.cap_amount||0)) {
+          error='লাভ সীমার বেশি — এই চুক্তিতে সর্বোচ্চ ৳'+number.format(row.cap_amount||0)+' লাভ দেওয়া যাবে (নীতিমালা '+number.format(row.annual_rate||0)+'% বার্ষিক)।';
+        } else {
+          await query('SELECT vidyanidhi.propose_term_deposit_settlement('+[singleSociety,session.accountId,id,sqlText(profit)+'::numeric',sqlText(reference)].join(',')+');');
+          return redirect(response,route+'&proposed=1');
+        }
+      } else if (action==='approve' || action==='reject') {
+        const proposal=form.get('proposal') ?? '';
+        const note=(form.get('note')??'').trim();
+        if (!validRecordId(proposal) || (action==='approve' && form.get('reviewed')!=='yes') || (action==='reject' && (!note || note.length>300))) {
+          error=action==='reject'?'নাকচের কারণ লিখুন।':'অনুমোদনের আগে যাচাইয়ের ঘরে টিক দিন।';
+        } else if (action==='approve') {
+          const journal=await query('SELECT vidyanidhi.approve_term_deposit_settlement('+[singleSociety,session.accountId,proposal].join(',')+');');
+          return redirect(response,'/print/voucher?id='+journal);
+        } else {
+          await query('SELECT vidyanidhi.reject_term_deposit_settlement('+[singleSociety,session.accountId,proposal,sqlText(note)].join(',')+');');
+          return redirect(response,route+'&rejected=1');
+        }
+      } else {
+        error='সঠিক কাজ বেছে নিন।';
+      }
+    } catch (failure) {
+      if (!['23514','22023','42501','P0001','23505','P0010','P0011','P0012','P0013'].includes(failure.databaseCode)) throw failure;
+      error=failure.databaseCode==='P0010'?'লাভ সীমার বেশি — এই চুক্তিতে সর্বোচ্চ ৳'+number.format(row.cap_amount||0)+' লাভ দেওয়া যাবে।':
+        failure.databaseCode==='P0011'?'নিজের প্রস্তাব নিজে অনুমোদন বা নাকচ করা যাবে না — অন্য অ্যাডমিন বা ম্যানেজার সিদ্ধান্ত দেবেন।':
+        failure.databaseCode==='P0012'?'প্রস্তাবের পর মূল জমা বদলেছে — এই প্রস্তাব নাকচ করে নতুন প্রস্তাব দিন।':
+        failure.databaseCode==='P0001'?'হাতে পর্যাপ্ত নগদ নেই — নগদের স্থিতি ও দিনের সমাপনী যাচাই করুন।':
+        failure.databaseCode==='23505'?'এই চুক্তির একটি প্রস্তাব ইতিমধ্যে অপেক্ষায় আছে, অথবা সিদ্ধান্ত হয়ে গেছে।':
+        'নিষ্পত্তি হয়নি। মেয়াদ, জমা, নীতিমালা ও অনুমতি যাচাই করুন।';
+      row=await loadRow() || row;
+    }
+  }
+  const notice=url.searchParams.get('proposed')==='1'?'প্রস্তাব জমা হয়েছে। অন্য অ্যাডমিন বা ম্যানেজার অনুমোদন করলে তবেই খাতায় পোস্ট হবে।':
+    url.searchParams.get('rejected')==='1'?'প্রস্তাব নাকচ হয়েছে। খাতায় কোনো পোস্ট হয়নি।':'';
   return send(response,error?409:200,renderWorkspace('মেয়াদি সঞ্চয়ের নিষ্পত্তি','deposits',access.role,
-    '<p><a href="/reports/term-deposits?kind='+row.kind+'">চুক্তির তালিকায় ফিরুন</a></p><h2>'+escapeHtml(row.full_name)+'</h2><p>'+
-    escapeHtml(row.member_number)+' · '+escapeHtml(row.reference)+'</p>'+
-    '<dl class="ledger-summary"><div><dt>খাতায় জমা মূল টাকা</dt><dd>৳'+number.format(row.principal)+'</dd></div><div><dt>মেয়াদপূর্তি</dt><dd>'+
-    escapeHtml(row.matures_on)+'</dd></div></dl>'+
-    (error?'<p role="alert">'+error+'</p>':'')+
-    (row.journal_id?'<p role="status">নিষ্পত্তি হয়েছে · লাভ ৳'+number.format(row.profit)+' · নথি '+escapeHtml(row.verified_reference)+
-       ' · <a href="/print/voucher?id='+escapeHtml(row.journal_id)+'">ভাউচার দেখুন</a></p>':
-       '<p>'+statusText+'</p>'+(early && row.early_mode==='manual'?'<p>'+escapeHtml(row.early_note)+'</p>':''))+form));
+    termDepositSettlementPage(row,access.role,session.accountId,route,error,notice)));
+}
+
+async function pendingSettlementProposals(request,response) {
+  const session=activeSession(request);
+  if (!session) return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if (!access) return redirect(response,'/login');
+  if (session.temporary || access.temporary) return redirect(response,'/password/change');
+  if (!['admin','manager'].includes(access.role)) return send(response,403,render('<p>নিষ্পত্তির প্রস্তাব অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+  const rows=JSON.parse(await query(
+    "SELECT coalesce(json_agg(r ORDER BY r.id),'[]'::json) FROM (SELECT pr.id::text,pr.contract_id::text,t.kind,t.reference,"+
+    "m.full_name,m.member_number,pr.principal::text,pr.profit::text,pr.cap_amount::text,pr.reference AS doc,"+
+    "coalesce(st.display_name,st.username) AS proposer,pr.proposed_by::text "+
+    'FROM vidyanidhi.term_deposit_settlement_proposals pr '+
+    'JOIN vidyanidhi.term_deposit_contracts t ON (t.society_id,t.id)=(pr.society_id,pr.contract_id) '+
+    'JOIN vidyanidhi.members m ON (m.society_id,m.id)=(t.society_id,t.member_id) '+
+    'JOIN vidyanidhi.staff_accounts st ON (st.society_id,st.id)=(pr.society_id,pr.proposed_by) '+
+    "WHERE pr.society_id="+singleSociety+" AND pr.status='pending') r;"
+  ));
+  const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const body=rows.length?'<div class="table-scroll"><table><thead><tr><th>সদস্য</th><th>চুক্তি</th><th>মূল টাকা</th><th>প্রস্তাবিত লাভ</th><th>সীমা</th><th>প্রস্তাবকারী</th><th>সিদ্ধান্ত</th></tr></thead><tbody>'+
+    rows.map(row=>'<tr><td>'+escapeHtml(row.full_name)+' · '+escapeHtml(row.member_number)+'</td><td>'+escapeHtml(row.reference)+
+      ' ('+(row.kind==='dps'?'ডিপিএস':'এফডিআর')+')</td><td>৳'+number.format(row.principal)+'</td><td>৳'+number.format(row.profit)+
+      '</td><td>৳'+number.format(row.cap_amount)+'</td><td>'+escapeHtml(row.proposer)+'</td>'+
+      '<td><a href="/reports/term-deposits/settlement?id='+escapeHtml(row.contract_id)+'">'+
+      (String(row.proposed_by)===String(session.accountId)?'নিজের প্রস্তাব — অন্যের সিদ্ধান্তের অপেক্ষায়':'যাচাই করে সিদ্ধান্ত দিন')+'</a></td></tr>').join('')+
+    '</tbody></table></div>':'<p>অনুমোদনের অপেক্ষায় কোনো নিষ্পত্তির প্রস্তাব নেই।</p>';
+  return send(response,200,renderWorkspace('নিষ্পত্তি অনুমোদন বাকি','deposits',access.role,
+    '<p>প্রস্তাব অনুমোদন না হওয়া পর্যন্ত খাতায় পোস্ট বা নগদ পরিশোধ হয় না। নিজের প্রস্তাব নিজে অনুমোদন করা যাবে না।</p>'+body));
 }
 
 async function dpsSchedule(request,response,url) {
@@ -6231,6 +6354,7 @@ const auditLabels = {
   loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
   loan_second_approved: 'ঋণের দ্বিতীয় অনুমোদন', loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
   staff_signed_in:'লগইন', staff_signed_out:'লগ আউট', officer_created:'অফিসার অ্যাকাউন্ট তৈরি', permission_changed:'পারমিশন পরিবর্তন', officer_password_reset:'অফিসারের পাসওয়ার্ড রিসেট', officer_disabled:'অফিসার নিষ্ক্রিয়', officer_enabled:'অফিসার সক্রিয়', pin_set:'PIN সেট', pin_reset:'PIN রিসেট', pin_login_failed:'ভুল PIN',
+  settlement_proposed:'নিষ্পত্তির প্রস্তাব', settlement_approved:'নিষ্পত্তি অনুমোদন', settlement_rejected:'নিষ্পত্তি নাকচ',
 };
 
 async function auditLog(request, response, url) {
@@ -6697,6 +6821,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname === '/reports/loan-arrears' && request.method === 'GET') return await loanArrearsReport(request,response,url);
     if (url.pathname === '/print/fdr-receipt' && request.method === 'GET') return printFdrReceipt(request,response,url);
     if (url.pathname === '/reports/term-deposits/settlement' && ['GET','POST'].includes(request.method)) return await termDepositSettlement(request,response,url);
+    if (url.pathname === '/reports/term-deposits/settlements' && request.method === 'GET') return await pendingSettlementProposals(request,response);
     if (url.pathname === '/reports/term-deposits/schedule' && ['GET','POST'].includes(request.method)) return await dpsSchedule(request,response,url);
     if (url.pathname === '/reports/term-deposits/policy' && ['GET','POST'].includes(request.method)) return await termDepositPolicy(request,response,url);
     if (url.pathname === '/reports/term-deposits' && ['GET','POST'].includes(request.method)) return await termDepositRegister(request,response,url);
@@ -6757,4 +6882,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(3100, '127.0.0.1');
 }
 
-export { adminMasterPage, loginPage, databaseName, tesseractUnavailable, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
+export { adminMasterPage, loginPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
