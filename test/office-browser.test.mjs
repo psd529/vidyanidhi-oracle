@@ -424,6 +424,7 @@ test('signature motion: magnetic, tilt, waterfall, flip, drag-confirm, reduced a
     // Pointer drag all the way also submits.
     await page.goto(origin+'/collection');
     await page.locator('#amount').fill('500');
+    await page.locator('.drag-confirm').scrollIntoViewIfNeeded();
     const track = await page.locator('.drag-confirm').boundingBox();
     const knob2 = await page.locator('.drag-confirm-knob').boundingBox();
     await page.mouse.move(knob2.x + knob2.width/2, knob2.y + knob2.height/2);

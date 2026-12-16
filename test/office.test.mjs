@@ -701,7 +701,7 @@ test('review batch: bn format, login queue, officer panel, setup truth, release,
   // NID missing counts on the profile page
   const full = {birth_on:'1990-01-01',joined_on:'2020-01-01',current_address:'ক',permanent_address:'ক',
     mobile:'01',nominee_name:'খ',nominee_relationship:'ভাই',nominee_mobile:'01'};
-  assert.deepEqual(memberMissingGroups({...full,nid_suffix:null,has_nid_document:false}), ['NID তথ্য']);
+  assert.deepEqual(memberMissingGroups({...full,nid_suffix:null,has_nid_document:false}), []); // NID optional (owner rule)
   assert.deepEqual(memberMissingGroups({...full,nid_suffix:'1234',has_nid_document:false}), []);
   assert.deepEqual(memberMissingGroups({...full,nid_suffix:null,has_nid_document:true}), []);
 
@@ -784,4 +784,24 @@ test('review batch: multipart photo picks non-empty input and rejects wrong type
     Buffer.from('--' + boundary + '--\r\n')]);
   assert.equal((await readProfilePhoto(request(text))).status, 400);
   assert.equal((await readProfilePhoto(request(Buffer.alloc(0)))).status, 400);
+});
+
+
+test('motion guide M0 tokens, flyTo helper and tilt gate', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  for (const token of ['--glass','--ease-emph','--ease-in','--t-xslow','--t-hero','--shadow-3','--glow-gold'])
+    assert.ok(server.includes(token), token);
+  assert.ok(server.includes('__vnFlyTo'));
+  assert.ok(server.includes("matchMedia('(min-width: 1025px)')"));
+  assert.ok(server.includes("setAttribute('aria-label', original)"));
+});
+
+
+test('UTF-8 encoding startup check and four concurrent check slots', async () => {
+  const { assertUtf8Encoding, acquireCheckSlot, releaseCheckSlot } = await import('../server.mjs');
+  assert.equal(assertUtf8Encoding('UTF8'), true);
+  assert.throws(() => assertUtf8Encoding('SQL_ASCII'), /UTF8/);
+  const work = async () => { const ok = await acquireCheckSlot(); await new Promise(r => setTimeout(r, 10)); if (ok) releaseCheckSlot(); return ok; };
+  assert.deepEqual(await Promise.all([work(), work(), work(), work()]), [true, true, true, true]);
 });
