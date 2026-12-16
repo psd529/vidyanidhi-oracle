@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { adminMasterPage, collectionDeskPage, collectionPage, logoBytes, officeDashboard, workspaceSecurityPolicy } from '../server.mjs';
+import { adminMasterPage, collectionDeskPage, collectionPage, loginPage, logoBytes, officeDashboard, renderMemberDirectory, workspaceSecurityPolicy } from '../server.mjs';
 
 test('collection form keeps its draft across expiry and requires allocation confirmation', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
   const { chromium } = await import('playwright');
@@ -285,6 +285,171 @@ test('liquid tab pill follows wrapped rows with readable text', {skip:!process.e
     assert.ok(hovered.dy <= 2 && hovered.dx <= 2, 'pill must follow hover to the first row');
     assert.equal(hovered.color,'rgb(255, 255, 255)');
     assert.deepEqual(pageErrors,[]);
+    await page.close();
+  } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
+});
+
+test('signature motion: magnetic, tilt, waterfall, flip, drag-confirm, reduced and no-JS', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
+  const { chromium } = await import('playwright');
+  const session = html => html.replace('name="office-session" content=""','name="office-session" content="9:1800000"');
+  const manager = session(officeDashboard('manager','2026-12-15',{
+    display_name:'পরীক্ষা ম্যানেজার',has_photo:false,active_members:10,collected_members:1,
+    total:'500',savings_total:'1000',active_loans:1,outstanding:'500',cash:null,bank:null,
+    pending:0,new_members:0,loans:0,arrears_count:0,unassigned:0,opening_posted:true,
+    incomplete:0,officers:[],recent:[],weekly:[{day:'2026-12-15',amount:500}],
+  },'9','',true));
+  const memberRow = id => ({id:String(id),total_count:2,has_photo:false,full_name:'সদস্য '+id,
+    member_number:'TEST-'+id,mobile_prefix:'',officer_name:'পরীক্ষা অফিসার',officer_role:'credit_officer',
+    officer_id:'7',status:'active',loan_state:'regular',loan_cycles:1,installments:12,
+    paid_installments:3,late_installments:0,savings_balance:'1000',registered_by:'7'});
+  const members = session(renderMemberDirectory([memberRow(1),memberRow(2)],
+    {role:'credit_officer',canRegister:false,canAssign:false,canCollect:true,canEdit:false,sharedPc:false,photoSync:false},
+    {page:1,filters:{},officers:[],operator:{},accountId:'7',qrKey:'',
+     tabCounts:{all:2,regular:2,overdue:0,no_loan:0,incomplete:0}}));
+  const profile = manager.replace('</main>',
+    '<div class="member-identity" data-motion="flip-target"><span class="member-photo">স</span><div><h2>সদস্য 1</h2></div></div></main>');
+  assert.notEqual(profile,manager);
+  const collection = session(collectionPage(
+    {id:'1',assignment_id:'2',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',installment_due:'500',fund_due:false}));
+  const pages = new Map([['/login',loginPage()],['/dashboard',manager],['/members',members],
+    ['/members/profile',profile],['/collection',collection]]);
+  const assets = new Map([
+    ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
+    ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
+    ['/assets/vidyanidhi-seal.png',['image/png',logoBytes]],
+  ]);
+  let submissions = 0;
+  const host = createServer((request,response) => {
+    const path = new URL(request.url,'http://localhost').pathname;
+    if (path === '/office/session') {
+      return response.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({remaining:1800000}));
+    }
+    const asset = assets.get(path);
+    if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
+    if (request.method === 'POST') { submissions++; return response.end('Saved'); }
+    response.writeHead(200,{'content-type':'text/html; charset=utf-8',
+      'content-security-policy':workspaceSecurityPolicy()}).end(pages.get(path) || manager);
+  });
+  const browser = await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME||undefined});
+  host.listen(0,'127.0.0.1');
+  await once(host,'listening');
+  const origin='http://127.0.0.1:'+host.address().port;
+  try {
+    const page = await browser.newPage({viewport:{width:1366,height:820}});
+    const errors = [];
+    page.on('pageerror', error => errors.push(String(error)));
+    page.on('console', message => {
+      if (message.type()==='error' && /Content Security Policy/i.test(message.text())) errors.push(message.text());
+    });
+
+    // Motion 3: magnetic login button follows the cursor (fine pointer).
+    await page.goto(origin+'/login');
+    const magnetic = page.locator('[data-motion="magnetic"]');
+    const box = await magnetic.boundingBox();
+    await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2);
+    await page.waitForTimeout(200);
+    assert.match(await magnetic.evaluate(node => node.style.transform), /translate\(/);
+    await page.mouse.move(10,10);
+    await page.waitForTimeout(600);
+    assert.equal(await magnetic.evaluate(node => node.style.transform), '');
+
+    // Motion 7: KPI card tilts in 3D, capped well under the brief limit.
+    await page.goto(origin+'/dashboard');
+    const card = page.locator('[data-motion~="tilt"]').first();
+    await card.scrollIntoViewIfNeeded();
+    const cardBox = await card.boundingBox();
+    await page.mouse.move(cardBox.x + cardBox.width - 6, cardBox.y + 6);
+    await page.waitForTimeout(200);
+    const tilt = await card.evaluate(node => node.style.transform);
+    assert.match(tilt, /perspective\(720px\) rotateX\(-?[\d.]+deg\) rotateY\(-?[\d.]+deg\)/);
+    for (const deg of tilt.match(/-?[\d.]+(?=deg)/g)) assert.ok(Math.abs(Number(deg)) <= 4.01);
+
+    // Motion 10 + 11: waterfall rows stagger, profile click stores FLIP
+    // origin and the profile identity animates from it.
+    await page.goto(origin+'/members');
+    const rows = page.locator('tr[data-motion="waterfall"]');
+    assert.equal(await rows.count(), 2);
+    assert.equal(await rows.nth(0).evaluate(node => getComputedStyle(node).animationName), 'vn-waterfall');
+    assert.equal(await rows.nth(1).evaluate(node => getComputedStyle(node).animationDelay), '0.04s');
+    await page.locator('a[data-motion="flip-profile"]').first().click();
+    await page.waitForURL('**/members/profile?id=1');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('vn-flip')), null,
+      'FLIP origin must be consumed on the profile page');
+    assert.ok(await page.locator('[data-motion="flip-target"]').evaluate(
+      node => node.getAnimations().length) >= 1, 'profile identity must FLIP in');
+
+    // Motion 13: drag knob — mid-drag release does not submit, keyboard
+    // arrows step it to the end and submit exactly once.
+    await page.goto(origin+'/collection');
+    await page.locator('#amount').fill('500');
+    const knob = page.locator('.drag-confirm-knob');
+    assert.equal(await knob.count(), 1);
+    assert.equal(await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).isVisible(), true,
+      'real submit button must remain as the plain alternative');
+    const knobBox = await knob.boundingBox();
+    await page.mouse.move(knobBox.x + knobBox.width/2, knobBox.y + knobBox.height/2);
+    await page.mouse.down();
+    await page.mouse.move(knobBox.x + 60, knobBox.y + knobBox.height/2, {steps:5});
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    assert.equal(submissions, 0, 'releasing mid-drag must not submit');
+    await knob.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(submissions, 0);
+    await page.keyboard.press('ArrowRight');
+    await page.getByText('Saved').waitFor();
+    assert.equal(submissions, 1, 'keyboard drag to the end must submit once');
+
+    // Pointer drag all the way also submits.
+    await page.goto(origin+'/collection');
+    await page.locator('#amount').fill('500');
+    const track = await page.locator('.drag-confirm').boundingBox();
+    const knob2 = await page.locator('.drag-confirm-knob').boundingBox();
+    await page.mouse.move(knob2.x + knob2.width/2, knob2.y + knob2.height/2);
+    await page.mouse.down();
+    await page.mouse.move(track.x + track.width - 10, knob2.y + knob2.height/2, {steps:10});
+    await page.mouse.up();
+    await page.getByText('Saved').waitFor();
+    assert.equal(submissions, 2, 'full pointer drag must submit');
+
+    // Reduced motion: no drag control, no waterfall, submit still works.
+    const reducedPage = await browser.newPage({viewport:{width:1366,height:820}, reducedMotion:'reduce'});
+    await reducedPage.goto(origin+'/collection');
+    assert.equal(await reducedPage.locator('.drag-confirm').count(), 0);
+    await reducedPage.locator('#amount').fill('500');
+    await reducedPage.evaluate(() => document.fonts.ready);
+    await reducedPage.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).scrollIntoViewIfNeeded();
+    await reducedPage.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).click();
+    await reducedPage.getByText('Saved').waitFor();
+    assert.equal(submissions, 3);
+    await reducedPage.goto(origin+'/members');
+    assert.equal(await reducedPage.locator('tr[data-motion="waterfall"]').first()
+      .evaluate(node => getComputedStyle(node).animationName), 'none');
+    await reducedPage.close();
+
+    // No JS at all: login and collection forms still submit as plain POST.
+    const noJs = await browser.newContext({javaScriptEnabled:false});
+    const noJsPage = await noJs.newPage();
+    await noJsPage.goto(origin+'/collection');
+    assert.equal(await noJsPage.locator('.drag-confirm').count(), 0);
+    await noJsPage.locator('#amount').fill('500');
+    await noJsPage.waitForTimeout(1500); // entry animations settle; no JS to await them
+    await noJsPage.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).scrollIntoViewIfNeeded();
+    await noJsPage.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).click();
+    await noJsPage.getByText('Saved').waitFor();
+    assert.equal(submissions, 4, 'collection must submit without JS');
+    await noJsPage.goto(origin+'/login');
+    await noJsPage.locator('#email').fill('officer@example.com');
+    await noJsPage.locator('#password').fill('123456');
+    await noJsPage.waitForTimeout(1200); // auth entry animation settles
+    await noJsPage.locator('#password').press('Enter');
+    await noJsPage.getByText('Saved').waitFor();
+    assert.equal(submissions, 5, 'login must submit without JS');
+    await noJs.close();
+
+    assert.deepEqual(errors, []);
     await page.close();
   } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
 });

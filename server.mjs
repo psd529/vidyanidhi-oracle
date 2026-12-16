@@ -674,6 +674,177 @@ function protectOfficeForms() {
   }
 }
 
+// Brief Part B signature motion (motions 3, 7, 10, 11, 13). Presentation
+// only: forms stay normal POST, the real submit button always remains, and
+// nothing here touches ledger, allocation, auth or session behaviour.
+// Reduced motion or a coarse pointer disables the pointer-driven effects.
+function enhanceSignatureMotion() {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fine = matchMedia('(pointer: fine)').matches;
+  const springBack = el => {
+    el.style.transition = 'transform 460ms cubic-bezier(.2,1.45,.3,1)';
+    el.style.transform = '';
+    setTimeout(() => { el.style.transition = ''; }, 480);
+  };
+
+  // Motion 3 — magnetic login button: drifts up to 8px toward the cursor,
+  // its label a little further. Mouse only; touch and keyboard unaffected.
+  if (!reduced && fine) {
+    for (const btn of document.querySelectorAll('[data-motion="magnetic"]')) {
+      const label = btn.querySelector('span');
+      btn.addEventListener('pointermove', event => {
+        const r = btn.getBoundingClientRect();
+        const dx = Math.max(-8, Math.min(8, (event.clientX - (r.left + r.width / 2)) / r.width * 16));
+        const dy = Math.max(-8, Math.min(8, (event.clientY - (r.top + r.height / 2)) / r.height * 16));
+        btn.style.transition = 'transform 120ms ease-out';
+        btn.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+        if (label) label.style.transform = 'translate(' + dx * 0.6 + 'px,' + dy * 0.6 + 'px)';
+      });
+      btn.addEventListener('pointerleave', () => { springBack(btn); if (label) springBack(label); });
+    }
+  }
+
+  // Motion 7 — 3D tilt (max 4 degrees) with the motion 6 cursor light.
+  if (!reduced && fine) {
+    for (const card of document.querySelectorAll('[data-motion~="tilt"]')) {
+      card.addEventListener('pointermove', event => {
+        const r = card.getBoundingClientRect();
+        const px = (event.clientX - r.left) / r.width;
+        const py = (event.clientY - r.top) / r.height;
+        card.style.setProperty('--mx', (px * 100) + '%');
+        card.style.setProperty('--my', (py * 100) + '%');
+        card.style.transition = 'transform 120ms ease-out';
+        card.style.transform = 'perspective(720px) rotateX(' + ((0.5 - py) * 8).toFixed(2) +
+          'deg) rotateY(' + ((px - 0.5) * 8).toFixed(2) + 'deg)';
+      });
+      card.addEventListener('pointerleave', () => springBack(card));
+    }
+  }
+
+  // Motion 11 — row to profile FLIP. The link navigates normally; we only
+  // remember where the row identity was, and the profile identity block
+  // animates from that rectangle to its natural place. No JS, no storage
+  // or a different member simply means a plain page load.
+  for (const link of document.querySelectorAll('a[data-motion="flip-profile"]')) {
+    link.addEventListener('click', () => {
+      if (reduced) return;
+      try {
+        const source = link.closest('tr')?.querySelector('.directory-person') || link;
+        const r = source.getBoundingClientRect();
+        const id = new URL(link.href, location.href).searchParams.get('id');
+        sessionStorage.setItem('vn-flip', JSON.stringify(
+          {id, x:r.left, y:r.top, w:r.width, h:r.height, t:Date.now()}));
+      } catch {}
+    });
+  }
+  const flipTarget = document.querySelector('[data-motion="flip-target"]');
+  if (flipTarget && !reduced) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('vn-flip') || 'null');
+      sessionStorage.removeItem('vn-flip');
+      const id = new URLSearchParams(location.search).get('id');
+      if (saved && saved.id === id && Date.now() - saved.t < 10000) {
+        const r = flipTarget.getBoundingClientRect();
+        const dx = saved.x - r.left;
+        const dy = saved.y - r.top;
+        const scale = Math.max(0.35, Math.min(1, saved.w / Math.max(1, r.width)));
+        flipTarget.style.transformOrigin = 'left top';
+        flipTarget.animate([
+          {transform:'translate(' + dx + 'px,' + dy + 'px) scale(' + scale + ')', opacity:0.55},
+          {transform:'none', opacity:1},
+        ], {duration:460, easing:'cubic-bezier(.2,.9,.25,1)'});
+      }
+    } catch {}
+  }
+
+  // Motion 13 — drag to confirm. Built only with JS; the real submit
+  // button stays visible and usable, and the knob itself is a button:
+  // Enter/Space confirms, ArrowRight/ArrowLeft move it step by step.
+  if (!reduced) {
+    for (const submit of document.querySelectorAll('button[data-motion="drag-confirm"]')) {
+      const form = submit.form;
+      if (!form || form.querySelector('.drag-confirm')) continue;
+      const track = document.createElement('div');
+      track.className = 'drag-confirm';
+      track.innerHTML = '<span class="drag-confirm-fill" aria-hidden="true"></span>' +
+        '<span class="drag-confirm-label" aria-hidden="true">টেনে জমা নিশ্চিত করুন ›››</span>';
+      const knob = document.createElement('button');
+      knob.type = 'button';
+      knob.className = 'drag-confirm-knob';
+      knob.textContent = '৳';
+      knob.setAttribute('aria-label', 'টেনে জমা নিশ্চিত করুন। কীবোর্ডে ডান তীর চেপে এগিয়ে নিন, অথবা Enter চাপুন');
+      track.append(knob);
+      submit.before(track);
+      let ratio = 0;
+      let done = false;
+      let dragging = null;
+      let suppressClick = false;
+      const fill = track.querySelector('.drag-confirm-fill');
+      const render = () => {
+        const travel = Math.max(0, track.clientWidth - knob.offsetWidth - 8);
+        knob.style.transform = 'translateX(' + (ratio * travel) + 'px)';
+        fill.style.transform = 'scaleX(' + ratio + ')';
+      };
+      const settle = () => {
+        knob.style.transition = 'transform 420ms cubic-bezier(.2,1.45,.3,1)';
+        fill.style.transition = 'transform 420ms cubic-bezier(.2,1.45,.3,1)';
+        render();
+        setTimeout(() => { knob.style.transition = ''; fill.style.transition = ''; }, 440);
+      };
+      const confirm = () => {
+        if (done) return;
+        if (!form.reportValidity()) { ratio = 0; settle(); return; }
+        done = true;
+        ratio = 1;
+        settle();
+        knob.disabled = true;
+        submit.setAttribute('aria-disabled', 'true');
+        form.requestSubmit(submit);
+      };
+      knob.addEventListener('pointerdown', event => {
+        if (done) return;
+        dragging = {x:event.clientX, ratio};
+        knob.setPointerCapture(event.pointerId);
+      });
+      knob.addEventListener('pointermove', event => {
+        if (!dragging || done) return;
+        const travel = Math.max(1, track.clientWidth - knob.offsetWidth - 8);
+        ratio = Math.max(0, Math.min(1, dragging.ratio + (event.clientX - dragging.x) / travel));
+        if (Math.abs(event.clientX - dragging.x) > 4) suppressClick = true;
+        render();
+      });
+      const release = () => {
+        if (!dragging) return;
+        dragging = null;
+        if (ratio >= 0.9) confirm();
+        else { ratio = 0; settle(); }
+      };
+      knob.addEventListener('pointerup', release);
+      knob.addEventListener('pointercancel', release);
+      knob.addEventListener('click', () => {
+        if (suppressClick) { suppressClick = false; return; }
+        confirm();
+      });
+      knob.addEventListener('keydown', event => {
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          ratio = Math.min(1, ratio + 0.25);
+          render();
+          if (ratio >= 1) confirm();
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          ratio = Math.max(0, ratio - 0.25);
+          render();
+        }
+      });
+      render();
+    }
+  }
+}
+
+const signatureMotionScript = inlineFunctionScript(enhanceSignatureMotion);
+const signatureMotionHash = createHash('sha256').update(signatureMotionScript).digest('base64');
+
 const officeSessionScript = inlineFunctionScript(protectOfficeForms);
 const officeSessionHash = createHash('sha256').update(officeSessionScript).digest('base64');
 
@@ -721,6 +892,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   </div>
   ${printable ? '<script>' + printAction + '</script>' : ''}
   <script>${officeSessionScript}</script>
+  ${motion ? '<script>' + signatureMotionScript + '</script>' : ''}
 </body>
 </html>`;
 }
@@ -868,7 +1040,7 @@ function adminMasterPage(date, data, accountId) {
     ['▤','','চলমান ঋণ',number.format(Number(data.active_loans||0))+'টি','অবশিষ্ট '+taka(data.outstanding)+' · মোট বকেয়া '+taka(data.overdue),'/loans'],
     ['৳','green','হাতে নগদ',taka(data.cash),'ব্যাংক: '+taka(data.bank),cashbook],
   ];
-  const kpis='<dl class="admin-kpis">'+cards.map(([glyph,style,label,value,note,href])=>'<div class="admin-card">'+icon(glyph,style)+
+  const kpis='<dl class="admin-kpis">'+cards.map(([glyph,style,label,value,note,href])=>'<div class="admin-card" data-motion="tilt">'+icon(glyph,style)+
     '<dt><a href="'+href+'">'+label+'</a></dt><dd>'+value+'</dd><small>'+note+'</small></div>').join('')+'</dl>';
   const performance=data.officers.map(row=>{
     const name=staffLabel(row,row.role==='credit_officer'?'CO':'ম্যানেজার');
@@ -1149,7 +1321,7 @@ function officeDashboard(role, date, summary, accountId, qrKey, sharedPc=true) {
   return renderWorkspace('আজকের কাজ', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · '+(officer?'আমার দিন':'অফিসের দিন')+'</p>' +
     heroPanel +
-    '<dl class="dashboard-kpis dashboard-three" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div>'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
+    '<dl class="dashboard-kpis dashboard-three" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div data-motion="tilt">'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
     (()=>{const chart=monthlyChart(summary.monthly);const tasks=nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href}));return chart?dashboardInsight(chart.points,tasks,'মাসিক আদায় (গত ৬ মাস)',chart.labels):dashboardInsight(summary.weekly.map(r=>r.amount),tasks,'গত ৭ দিনের আদায়');})()+
     '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><p>কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে হবে।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>'+details,
     {dashboard: true, deskSession});
@@ -1291,12 +1463,12 @@ function loginPage(error = '', targetRole = '', next = '') {
     '<label for="email">অফিসের ইমেইল</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>' +
     '<label for="password">পাসওয়ার্ড</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>' +
     '<button type="button" class="password-toggle" aria-controls="password" aria-pressed="false">দেখান</button></div>' +
-    '<p class="password-hint">৫-৬ অঙ্কের পাসওয়ার্ড হলেও চলবে।</p><label class="remember-row"><input type="checkbox" name="remember" checked> এই পিসিতে মনে রাখুন</label><button type="submit">লগইন করুন</button><p class="lock-note">🔒 এনক্রিপ্ট করা সংযোগ · বারবার ভুল হলে সাময়িক লক</p></form>' +
-    '<div class="forgot-password"><strong>পাসওয়ার্ড ভুলে গেছেন?</strong><p>নিরাপত্তার জন্য পাসওয়ার্ড ইমেইলে পাঠানো হয় না। অ্যাডমিনকে বলুন — তিনি অফিসার প্যানেল থেকে নতুন অস্থায়ী পাসওয়ার্ড দেবেন, প্রথম লগইনে বদলে নিতে হবে।</p></div><script>'+authScript+'</script>');
+    '<p class="password-hint">৫-৬ অঙ্কের পাসওয়ার্ড হলেও চলবে।</p><label class="remember-row"><input type="checkbox" name="remember" checked> এই পিসিতে মনে রাখুন</label><button type="submit" data-motion="magnetic"><span>লগইন করুন</span></button><p class="lock-note">🔒 এনক্রিপ্ট করা সংযোগ · বারবার ভুল হলে সাময়িক লক</p></form>' +
+    '<div class="forgot-password"><strong>পাসওয়ার্ড ভুলে গেছেন?</strong><p>নিরাপত্তার জন্য পাসওয়ার্ড ইমেইলে পাঠানো হয় না। অ্যাডমিনকে বলুন — তিনি অফিসার প্যানেল থেকে নতুন অস্থায়ী পাসওয়ার্ড দেবেন, প্রথম লগইনে বদলে নিতে হবে।</p></div><script>'+authScript+'</script><script>'+signatureMotionScript+'</script>');
 }
 
 function workspaceSecurityPolicy() {
-  return "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "' 'sha256-" + authScriptHash + "'";
+  return "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + autoNidHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "' 'sha256-" + authScriptHash + "' 'sha256-" + signatureMotionHash + "'";
 }
 
 function send(response, status, body, contentType = 'text/html; charset=utf-8') {
@@ -2930,7 +3102,7 @@ async function memberProfile(request,response,url) {
   const factsPanel='<details class="dashboard-more profile-facts"><summary>আরও তথ্য দেখুন</summary><dl class="profile-metrics profile-facts-grid">'+profileFacts.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+(note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl></details>';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল — '+escapeHtml(member.member_number),'members',role,
     registered+(url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'')+
-    '<div class="member-profile"><section class="member-profile-overview"><div class="member-identity">'+photo+'<div><h2>'+escapeHtml(member.full_name)+'</h2>'+
+    '<div class="member-profile"><section class="member-profile-overview"><div class="member-identity" data-motion="flip-target">'+photo+'<div><h2>'+escapeHtml(member.full_name)+'</h2>'+
     '<p>ID: <bdi>'+escapeHtml(member.member_number)+'</bdi> '+memberStatusBadge(member.status)+'</p>'+meta+
     '<p class="profile-member-qr">সদস্য QR কোড <a href="'+qrPath+'"><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR"></a></p></div></div>'+
     '<div class="profile-overview-main">'+focusPanel+'<dl class="profile-metrics profile-three" aria-label="সদস্যের তিনটি প্রধান সংখ্যা">'+metrics.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+
@@ -3144,7 +3316,7 @@ function renderMemberDirectory(rows, access, options) {
       escapeHtml(staffLabel(item))+' ('+number.format(item.member_count)+' জন)</option>').join('')+'</select>';
   const retainedFields = Object.entries(filters).filter(([key,value]) => key!=='q' && key!=='officer' && value)
     .map(([key,value]) => '<input type="hidden" name="'+key+'" value="'+escapeHtml(value)+'">').join('');
-  const tableRows = rows.map(row => {
+  const tableRows = rows.map((row,rowIndex) => {
     const id = escapeHtml(row.id);
     const profile = '/members/profile?id='+id;
     const photo = row.has_photo ? '<img class="directory-photo" loading="lazy" decoding="async" src="/members/photo?id='+id+'" alt="" width="36" height="36">' :
@@ -3164,14 +3336,14 @@ function renderMemberDirectory(rows, access, options) {
     const more = '<details class="directory-action-menu"><summary aria-label="আরও কাজ">⋮</summary><a href="/members/savings?id='+id+'">সঞ্চয় হিসাব</a>'+
       (canAssign && active?'<a href="/members/assignment?id='+id+'">কর্মকর্তা বরাদ্দ</a>':'')+
       (active && (role==='admin'||own)?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</details>';
-    return '<tr><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
+    return '<tr data-motion="waterfall" style="--row-i:'+Math.min(rowIndex,14)+'"><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
        '<small>সদস্য নম্বর: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small><span class="member-preview" role="note"><strong>'+escapeHtml(row.full_name)+'</strong><span>সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0)+'</span><span>'+escapeHtml(status)+' · '+escapeHtml(cycle)+'</span><span>'+officer+'</span></span>'+
       (row.officer_name?'<small>'+officer+'</small>':'')+'</div></div></td>'+
       '<td data-label="দায়িত্বপ্রাপ্ত অফিসার"><span class="directory-pill">'+officer+'</span></td><td data-label="ঋণ চক্র">'+cycle+progress+'</td>'+
       '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
       '<td data-label="অবস্থা"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span></td>'+
       '<td data-label="কাজ"><div class="directory-actions">'+(canCollect&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active?'<a class="directory-primary" href="/members/collection?id='+id+'">＋ এন্ট্রি করুন</a>':'')+
-      '<a href="'+profile+'">◎ প্রোফাইল</a>'+(editable?'<a href="'+profile+'&amp;tab=documents#documents">✎ এডিট</a>':'')+more+'</div></td></tr>';
+      '<a data-motion="flip-profile" href="'+profile+'">◎ প্রোফাইল</a>'+(editable?'<a href="'+profile+'&amp;tab=documents#documents">✎ এডিট</a>':'')+more+'</div></td></tr>';
   }).join('');
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(value => value>=1 && value<=last).sort((a,b)=>a-b);
   const pageLink = (value,label) => '<a href="'+href({page:value})+'"'+(value===page?' aria-current="page"':'')+'>'+label+'</a>';
@@ -3191,7 +3363,7 @@ function renderMemberDirectory(rows, access, options) {
     '<div class="directory-hero'+(qr?'':' no-qr')+'"><div class="member-directory-stats">'+stats+'</div>'+qr+'</div>'+
     '<section class="directory-frame"><div class="directory-filters"><form action="/members" method="get">'+retainedFields+officerSelect+
     '<input type="search" name="q" maxlength="100" aria-label="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন" placeholder="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন…" value="'+escapeHtml(filters.q || '')+'"><button>খুঁজুন</button></form>'+
-    '<nav class="directory-segments liquid-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav></div>'+
+    '<nav class="directory-segments liquid-tabs" data-motion="liquid-tab" aria-label="ঋণের অবস্থা">'+tabs+'</nav></div>'+
     (tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map(([bn,en])=>'<th scope="col">'+bn+'<small>'+en+'</small></th>').join('')+
       '</tr></thead><tbody>'+tableRows+'</tbody></table></div>':'')+pagination+'</section>'+
     (misc?'<p class="member-meta">'+misc+'</p>':''), {directory:{action},deskSession,navActive:filters.view?'savings':''});
@@ -3469,7 +3641,7 @@ function normalizedAmount(value, allowZero = false) {
 
 function collectionSuccess(receipt, amount, message, next) {
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
-  return '<section class="collection-success" aria-label="সফল আদায়"><p role="status"><strong><span class="collection-success-icon" aria-hidden="true">✓</span> ৳'+
+  return '<section class="collection-success" data-motion="receipt-print" aria-label="সফল আদায়"><p role="status"><strong><span class="collection-success-icon" aria-hidden="true">✓</span> ৳'+
     money.format(Number(amount))+' আদায় সংরক্ষিত</strong> · '+escapeHtml(message)+'</p><div>'+
     '<a href="/print/receipt?id='+escapeHtml(receipt)+'">রসিদ দেখুন ও প্রিন্ট করুন</a>'+
     '<a href="'+next+'">পরের সদস্য বাছুন</a></div></section>';
@@ -3607,12 +3779,12 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
     (member.fund_due?'<label for="collection-purpose">আদায়ের খাত</label><select id="collection-purpose" name="purpose">'+
       '<option value="regular">কিস্তি / সঞ্চয়</option><option value="fund"'+(purpose==='fund'?' selected':'')+'>আপৎকালীন তহবিল</option></select>':'')+
     '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="20" value="'+escapeHtml(draftAmount)+'" required'+amountFeedback.attributes+'>'+amountFeedback.text+
-    '<span class="aday-vessels" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:0%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:0%"></i></span></span>'+
+    '<span class="aday-vessels" data-motion="money-flow" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:0%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:0%"></i></span></span>'+
     '<output class="collection-allocation" id="allocation-preview" aria-live="polite" data-due="'+escapeHtml(member.installment_due??'0')+'"></output>'+
     '<p class="member-meta">টাকার ভাগ: এক রসিদে সর্বোচ্চ একটি পূর্ণ কিস্তি কাটবে — একাধিক কিস্তি বকেয়া থাকলেও বাকি টাকা সঞ্চয়ে যাবে। ' +
     'কিস্তির চেয়ে কম জমা দিলে পুরো টাকাই সঞ্চয়ে যাবে। জমা কিস্তির দ্বিগুণ বা বেশি হলে নিচের ঘরে টিক দিয়ে এই ভাগ নিশ্চিত করুন।</p>' +
     '<label class="allocation-confirm"><input type="checkbox" name="allocation_confirmed" value="1"> আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি</label>'+
-    '<button type="submit">আদায় সংরক্ষণ করুন</button></form><script>'+allocationPreviewScript+'</script>' + history +
+    '<button type="submit" data-motion="drag-confirm">আদায় সংরক্ষণ করুন</button></form><script>'+allocationPreviewScript+'</script>' + history +
     '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
 }
 
@@ -3969,7 +4141,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     const receipt = row.receipt_id ? '<a class="collection-receipt" href="/print/receipt?id='+escapeHtml(row.receipt_id)+'">▤ রসিদ দেখুন</a><small>'+source+'</small>' : '';
     const state = entryDay ? dueLabel(row) : row.receipt_cycle ? loanOrdinal(row.receipt_cycle)+' ঋণ' : 'আদায় নেই';
     const vesselTotal=Math.max(1,Number(row.installment_total||0)+Number(row.savings_total||0)+Number(row.fund_total||0));
-    const account = '<span class="aday-vessels" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:'+Math.round(Number(row.installment_total||0)/vesselTotal*100)+'%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:'+Math.round(Number(row.savings_total||0)/vesselTotal*100)+'%"></i></span></span>'+
+    const account = '<span class="aday-vessels" data-motion="money-flow" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="height:'+Math.round(Number(row.installment_total||0)/vesselTotal*100)+'%"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="height:'+Math.round(Number(row.savings_total||0)/vesselTotal*100)+'%"></i></span></span>'+
       '<span class="collection-account-line">কিস্তি '+part('installment',row.installment_total)+'</span>'+
       '<span class="collection-account-line">সঞ্চয় '+part('savings',row.savings_total)+'</span>'+
       (Number(row.fund_total||0)>0?'<span class="collection-account-line">আপৎকালীন তহবিল '+part('fund',row.fund_total)+'</span>':'')+
@@ -6585,4 +6757,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(3100, '127.0.0.1');
 }
 
-export { adminMasterPage, databaseName, tesseractUnavailable, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
+export { adminMasterPage, loginPage, databaseName, tesseractUnavailable, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
