@@ -16,7 +16,7 @@ VALUES (1,(now() AT TIME ZONE 'Asia/Dhaka')::date-1,'Fixture loan opening',3);
 INSERT INTO vidyanidhi.disbursed_loans(society_id,application_id,member_id,journal_id,disbursed_on,principal_bdt,profit_bdt,emergency_fund_bdt)
 VALUES (1,1,1,1,(now() AT TIME ZONE 'Asia/Dhaka')::date-1,1000,120,17.50);
 INSERT INTO vidyanidhi.loan_installments(society_id,application_id,installment_no,due_on,principal_bdt,profit_bdt)
-SELECT 1,1,n,(now() AT TIME ZONE 'Asia/Dhaka')::date+n-4,250,30 FROM generate_series(1,4) n;
+SELECT 1,1,n,(now() AT TIME ZONE 'Asia/Dhaka')::date+n,250,30 FROM generate_series(1,4) n;
 
 DO $test$
 DECLARE
@@ -28,7 +28,7 @@ BEGIN
     FOR case_row IN SELECT * FROM (VALUES
       ('00000000-0000-4000-8000-000000000002'::uuid,280,'regular',280,0),
       ('00000000-0000-4000-8000-000000000003'::uuid,100,'regular',0,100),
-      ('00000000-0000-4000-8000-000000000004'::uuid,840,'regular',840,0),
+      ('00000000-0000-4000-8000-000000000004'::uuid,840,'regular',280,560),
       ('00000000-0000-4000-8000-000000000005'::uuid,10,'fund',10,0)
     ) AS expected(request_id,amount,purpose,loan,savings)
     LOOP
