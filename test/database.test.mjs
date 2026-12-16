@@ -173,12 +173,6 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const settleMember=sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name) VALUES ("+societyId+",'SET-1','Settlement member') RETURNING id;");
     const policyId=sql("INSERT INTO vidyanidhi.term_deposit_policies(society_id,recorded_by,kind,annual_rate,term_months,early_mode,early_note) VALUES ("+societyId+","+account+",'fdr',10,12,'manual','manual profit within cap') RETURNING id;");
     sql("INSERT INTO vidyanidhi.ledger_accounts(society_id,code,label,account_kind) VALUES ("+societyId+",'cash_on_hand','cash','asset'),("+societyId+",'fdr_payable','fdr','liability'),("+societyId+",'term_deposit_profit_expense','profit','expense') ON CONFLICT (society_id,code) DO NOTHING;");
-    // Opening cash so principal+profit can actually be paid out; the
-    // deposit alone (100000) cannot cover 100000 principal + 9000 profit.
-    sql("INSERT INTO vidyanidhi.ledger_accounts(society_id,code,label,account_kind) VALUES ("+societyId+",'opening_equity','equity','equity') ON CONFLICT (society_id,code) DO NOTHING;");
-    const openingJournal=sql("INSERT INTO vidyanidhi.journal_entries(society_id,entry_day,memo,created_by) VALUES ("+societyId+",(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-400,'opening cash',"+account+") RETURNING id;");
-    sql("INSERT INTO vidyanidhi.journal_lines VALUES ("+societyId+","+openingJournal+",1,'cash_on_hand','debit',50000),("+societyId+","+openingJournal+",2,'opening_equity','credit',50000);");
-    sql("UPDATE vidyanidhi.journal_entries SET posted_at=clock_timestamp() WHERE society_id="+societyId+" AND id="+openingJournal+";");
     const makeContract=(reference)=>{
       const contract=sql("INSERT INTO vidyanidhi.term_deposit_contracts(society_id,member_id,kind,reference,opened_on,matures_on,contract_amount,recorded_by,policy_id) VALUES ("+societyId+","+settleMember+",'fdr','"+reference+"',(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-400,(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-35,100000,"+account+","+policyId+") RETURNING id;");
       const journal=sql("INSERT INTO vidyanidhi.journal_entries(society_id,entry_day,memo,created_by) VALUES ("+societyId+",(clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date-365,'fdr deposit',"+account+") RETURNING id;");
