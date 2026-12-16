@@ -127,7 +127,9 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const enabled=await postForm(panelPath,{account_action:'enable',account_target:officerId,confirm:'yes'});
     assert.equal(enabled.status,303);
     await enabled.arrayBuffer();
-    assert.equal((await officerLogin(secondTemporary)).headers.get('location'),'/password/change');
+    const officerSession=await officerLogin(secondTemporary);
+    assert.equal(officerSession.headers.get('location'),'/password/change');
+    const officerCookie=officerSession.headers.get('set-cookie').split(';',1)[0];
     const auditEvents=sql('SELECT string_agg(event_type,\',\' ORDER BY id) FROM vidyanidhi.audit_events;');
     for (const event of ['officer_created','officer_password_reset','officer_disabled','officer_enabled']) {
       assert.match(auditEvents,new RegExp(event));
@@ -159,11 +161,14 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(sql("SELECT count(*) FROM vidyanidhi.term_deposit_settlements WHERE contract_id="+contract1+";"),'0','proposal alone posts nothing');
     sqlFails("SELECT vidyanidhi.approve_term_deposit_settlement("+societyId+","+account+","+proposal1+");",/cannot approve their own/);
     assert.equal(sql("SELECT count(*) FROM vidyanidhi.term_deposit_settlements WHERE contract_id="+contract1+";"),'0','self-approval posts nothing');
+    // The first deposit alone cannot cover principal plus profit.
+    sqlFails("SELECT vidyanidhi.approve_term_deposit_settlement("+societyId+","+managerId+","+proposal1+");",/Insufficient cash/);
+    assert.equal(sql("SELECT status FROM vidyanidhi.term_deposit_settlement_proposals WHERE id="+proposal1+";"),'pending');
+    const contract2=makeContract('FDR-SET-2');
     const settleJournal=sql("SELECT vidyanidhi.approve_term_deposit_settlement("+societyId+","+managerId+","+proposal1+");");
     assert.ok(Number(settleJournal)>0);
-    assert.equal(sql("SELECT profit::text FROM vidyanidhi.term_deposit_settlements WHERE contract_id="+contract1+";"),'9000.00');
+    assert.equal(sql("SELECT profit=9000.00 FROM vidyanidhi.term_deposit_settlements WHERE contract_id="+contract1+";"),'t');
     assert.equal(sql("SELECT status FROM vidyanidhi.term_deposit_settlement_proposals WHERE id="+proposal1+";"),'approved');
-    const contract2=makeContract('FDR-SET-2');
     const proposal2=sql("SELECT vidyanidhi.propose_term_deposit_settlement("+societyId+","+managerId+","+contract2+",10000,'DOC-2');");
     sql("SELECT vidyanidhi.reject_term_deposit_settlement("+societyId+","+account+","+proposal2+",'নথি মেলেনি');");
     assert.equal(sql("SELECT count(*) FROM vidyanidhi.term_deposit_settlements WHERE contract_id="+contract2+";"),'0','rejection posts nothing');
@@ -172,6 +177,9 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(settlementAudit,'settlement_proposed,settlement_approved,settlement_proposed,settlement_rejected');
     const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers});
     assert.equal(loggedOut.status,303);
+    assert.equal(sql('SELECT staff_id FROM vidyanidhi.staff_sessions;'),String(officerId),'admin logout preserves the other officer session');
+    const officerLogout=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers:{origin:running.origin,cookie:officerCookie}});
+    assert.equal(officerLogout.status,303);
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
     const expired=await fetch(running.origin+'/office/session?continue=1',{method:'POST',headers});
     assert.equal(expired.status,401);

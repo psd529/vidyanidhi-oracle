@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminMasterPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
+import { officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberMissingGroups, photoTransferProgress, extendPhotoTransfer, securityHeaders, loginPage, adminMasterPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, loanDirectory, loanModuleFocus, memberProfileFocus, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, photoTransfers, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -28,6 +28,12 @@ test('office session status requires an authenticated same-origin request', asyn
     const noOrigin = await fetch(origin + '/office/session?continue=1', {method:'POST'});
     assert.equal(noOrigin.status, 403);
     await noOrigin.arrayBuffer();
+    const badLogin = await fetch(origin + '/login', {
+      method:'POST', headers:{origin:'https://unrelated.example'},
+      body:new URLSearchParams({email:'test@example.test',password:'test-password'}),
+    });
+    assert.equal(badLogin.status, 403);
+    assert.match(await badLogin.text(), /লগইন পাতাটি আবার খুলে চেষ্টা করুন/);
     const memberPage = await fetch(origin+'/members?page=2',{redirect:'manual'});
     assert.equal(memberPage.headers.get('location'),'/login?next=%2Fmembers%3Fpage%3D2');
     const login = await fetch(origin+memberPage.headers.get('location'));
@@ -232,8 +238,8 @@ test('video gaps: task cards dedupe, chart tooltip, cashbook Bengali scale, vess
   assert.equal((insight.match(/class="insight-task-card"/g)||[]).length,1);
   assert.match(insight,/data-label="আদায় ৳২০০"[\s\S]*<title>আদায় ৳২০০<\/title>/);
   const cash=cashbookPage('2026-12-15',{opening:'200.00',received:'1500.00',paid:'700.00',closing:'1000.00',counted:'1000.00',accounts:[],recent:[],more:false,debit:'1500.00',credit:'1500.00'},'admin');
-  assert.match(cash,/আগের বইয়ের নগদ \+ দিনের প্রাপ্তি = দিনের প্রদান \+ দিনশেষের বইয়ের নগদ/);
-  assert.match(cash,/data-balanced="1"[\s\S]*আগের নগদ \+ প্রাপ্তি[\s\S]*৳১,৭০০\.০০[\s\S]*প্রদান \+ দিনশেষের নগদ[\s\S]*মিলেছে ✓/);
+  assert.match(cash,/আগের বইয়ের নগদ ৳২০০\.০০ \+ প্রাপ্তি ৳১,৫০০\.০০ − প্রদান ৳৭০০\.০০ = বইয়ের নগদ ৳১,০০০\.০০/);
+  assert.match(cash,/data-balanced="1"[\s\S]*বইয়ের নগদ[\s\S]*হাতে গোনা নগদ[\s\S]*মিলেছে ✓[\s\S]*বই ৳১,০০০ · গোনা ৳১,০০০ · পার্থক্য ৳০/);
   const openCash=cashbookPage('2026-12-15',{opening:'200.00',received:'1500.00',paid:'700.00',closing:'1000.00',counted:null,accounts:[],recent:[],more:false,debit:'1500.00',credit:'1500.00'},'admin');
   assert.doesNotMatch(openCash,/মিলেছে ✓/);
   assert.match(openCash,/দিন বন্ধ হয়নি/);
@@ -404,7 +410,7 @@ test('report correctness: pending and unknown source reconcile, fund split, lock
   const locked=cashbookPage('2026-12-14',{opening:'200.00',received:'1500.00',paid:'700.00',
     closing:'1000.00',counted:null,latest_closed:'2026-12-15',accounts:[],recent:[],more:false,
     debit:'1500.00',credit:'1500.00'},'admin');
-  assert.match(locked,/হিসাব বন্ধ ✓/);
+  assert.match(locked,/scale-later[^>]*>পরের দিনে বন্ধ</);
   assert.match(locked,/পরের দিনের সমাপনীতে এই দিনও বন্ধ হয়ে গেছে/);
   assert.doesNotMatch(locked,/দিন বন্ধ হয়নি/);
   assert.doesNotMatch(locked,/মিলেছে ✓/);
@@ -537,7 +543,6 @@ test('permission switch shows stored value, QR photo survives failed save, dead 
   assert.match(css,/\.liquid-pill\{position:absolute;top:0;left:0;height:0;/);
   assert.doesNotMatch(css,/\.liquid-pill\{[^}]*height:calc\(100% - 8px\)/);
   assert.match(css,/\.liquid-tabs a\[aria-current\][^{]*\{color:#fff/);
-  assert.match(source,/pill\.style\.height=el\.offsetHeight\+'px'; pill\.style\.transform='translate\('\+el\.offsetLeft\+'px,'\+el\.offsetTop\+'px\)'/);
 });
 
 test('permission audit gaps, required DB name, tesseract language pack', () => {
@@ -634,4 +639,149 @@ test('settlement profit cap, proposal page and maker-checker UI', () => {
   assert.match(source,/approve_term_deposit_settlement\(/);
   assert.match(source,/reject_term_deposit_settlement\(/);
   assert.match(source,/settlement_pending/);
+});
+
+test('review batch: bn format, login queue, officer panel, setup truth, release, NID, cashbook seal, QR progress', async () => {
+  // Bengali money/date helpers (CSV/TSV and date inputs stay ISO elsewhere)
+  assert.equal(bnTaka('12500.50'), '৳১২,৫০০.৫');
+  assert.equal(bnTaka(0), '৳০');
+  assert.equal(bnNum(154), '১৫৪');
+  assert.match(bnDay('2026-12-16'), /১৬/);
+  assert.doesNotMatch(bnDay('2026-12-16'), /2026/);
+  assert.match(bnDateTime('2026-12-16 09:05'), /০৯:০৫/);
+  assert.equal(bnDay('not-a-date'), 'not-a-date');
+
+  // Three valid logins: the third waits in a small queue instead of 429
+  assert.equal(await acquireCheckSlot(1000), true);
+  assert.equal(await acquireCheckSlot(1000), true);
+  let thirdResolved = false;
+  const third = acquireCheckSlot(2000).then(value => { thirdResolved = value; return value; });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(thirdResolved, false, 'third login waits for a slot');
+  releaseCheckSlot();
+  assert.equal(await third, true, 'queued login gets the freed slot');
+  releaseCheckSlot(); releaseCheckSlot();
+  // Queue timeout is bounded
+  assert.equal(await acquireCheckSlot(1000), true);
+  assert.equal(await acquireCheckSlot(1000), true);
+  assert.equal(await acquireCheckSlot(40), false);
+  releaseCheckSlot(); releaseCheckSlot();
+
+  // Officer switch panel: admin included, current badge, email prefill
+  const roster = [
+    {id:'1',name:'অ্যাডমিন এক',email:'admin@example.com',role:'admin',has_photo:false},
+    {id:'7',name:'অফিসার দুই',email:'officer@example.com',role:'credit_officer',has_photo:true},
+  ];
+  const panel = officerSwitchPanel(roster, '7', true);
+  assert.match(panel, /অ্যাডমিন এক/);
+  assert.match(panel, /এখন সক্রিয়/);
+  assert.match(panel, /aria-current="true"/);
+  assert.match(panel, /action="\/logout\?next_email=admin%40example\.com"/);
+  assert.match(panel, /\/admin\/officer\/photo\?id=7/);
+  const sharedOff = officerSwitchPanel(roster, '7', false);
+  assert.doesNotMatch(sharedOff, /officer@example\.com/);
+  assert.match(sharedOff, /১টি পিসি মোড চালু/);
+  assert.match(loginPage('', '', '', 'officer@example.com'), /value="officer@example\.com"/);
+
+  // Setup checklist cannot claim false done
+  const base = {unnamed:0,unassigned:0,incomplete:0,opening_posted:true,dps_policy:true,fdr_policy:true,holidays:3};
+  const data = {managers:1,credit_officers:1,active_members:10};
+  assert.equal(setupSequence(base, data).done, 6);
+  assert.equal(setupSequence({...base,temporary_officers:1}, data).steps[0].done, false);
+  assert.equal(setupSequence({...base,assigned_unready:2}, data).steps[1].done, false);
+  assert.equal(setupSequence({...base,holidays:0}, data).steps[5].done, false);
+
+  // Assignment release option appears only with a current officer
+  const member = {id:'5',full_name:'করিম',member_number:'১',current_officer_id:'7',current_officer_email:'officer@example.com'};
+  assert.match(assignmentPage(member, [], '', 'admin', []), /value="release">বরাদ্দ তুলে নিন/);
+  assert.doesNotMatch(assignmentPage({...member,current_officer_id:null,current_officer_email:null}, [], '', 'admin', []), /value="release"/);
+  const source = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(source, /officerId === 'release' \? null : officerId/);
+
+  // NID missing counts on the profile page
+  const full = {birth_on:'1990-01-01',joined_on:'2020-01-01',current_address:'ক',permanent_address:'ক',
+    mobile:'01',nominee_name:'খ',nominee_relationship:'ভাই',nominee_mobile:'01'};
+  assert.deepEqual(memberMissingGroups({...full,nid_suffix:null,has_nid_document:false}), ['NID তথ্য']);
+  assert.deepEqual(memberMissingGroups({...full,nid_suffix:'1234',has_nid_document:false}), []);
+  assert.deepEqual(memberMissingGroups({...full,nid_suffix:null,has_nid_document:true}), []);
+
+  // Cashbook seal only when counted equals closing; future is neutral
+  const report = {opening:'0.00',received:'1000.00',paid:'0.00',closing:'1000.00',accounts:[],recent:[],more:false,debit:'1000.00',credit:'1000.00'};
+  assert.match(cashbookPage('2026-12-15', {...report,counted:'1000.00'}, 'admin'), /মিলেছে ✓[\s\S]*পার্থক্য ৳০/);
+  const mismatch = cashbookPage('2026-12-15', {...report,counted:'900.00'}, 'admin', '', '900');
+  assert.match(mismatch, /মেলেনি[\s\S]*পার্থক্য ৳১০০/);
+  assert.match(mismatch, /rotate\(-0\.80deg\)/);
+  assert.match(cashbookPage('2026-12-15', {...report,counted:null,pending:0}, 'admin', 'পার্থক্য ৳১০০', '900'),
+    /id="counted-cash"[^>]*value="900"/);
+  const future = cashbookPage('2999-01-01', {...report,counted:null}, 'admin');
+  assert.match(future, /scale-future[^>]*>ভবিষ্যতের তারিখ</);
+  assert.doesNotMatch(future, /মিলেছে ✓/);
+  const css = readFileSync(new URL('../assets/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.balance-scale \.scale-beam\{animation:none/);
+  assert.match(css, /liquid-tabs:has\(\.liquid-pill\)/);
+  assert.match(css, /min-width:721px\) and \(max-width:900px/);
+  assert.match(css, /\.qr-progress i\{width:0\}/);
+  assert.doesNotMatch(css, /\.qr-progress i\{[^}]*width:68%/);
+
+  // QR honest progress + upload extends expiry
+  assert.equal(photoTransferProgress({kind:'member',phoneSeen:false}), 0);
+  assert.equal(photoTransferProgress({kind:'member',phoneSeen:true}), 50);
+  assert.equal(photoTransferProgress({kind:'member',phoneSeen:true,photo:Buffer.alloc(1)}), 100);
+  assert.equal(photoTransferProgress({kind:'nid',phoneSeen:true,photo:Buffer.alloc(1)}), 67);
+  const session = {expiresAt: Date.now() + 3600000};
+  const key = startPhotoTransfer(session, 'member', '5');
+  const transfer = photoTransfers.get(key);
+  const before = transfer.expires;
+  extendPhotoTransfer(key, transfer);
+  assert.ok(transfer.expires >= before + 4 * 60000, 'upload buys five more minutes');
+  assert.ok(transfer.expires <= Date.now() + 10 * 60000 + 1000, 'extension is capped');
+  clearTimeout(transfer.timer); photoTransfers.delete(key);
+
+  // Security headers on every response kind
+  assert.equal(securityHeaders['X-Frame-Options'], 'DENY');
+  assert.match(securityHeaders['Strict-Transport-Security'], /max-age=/);
+  assert.ok(securityHeaders['Referrer-Policy']);
+  assert.match(securityHeaders['Permissions-Policy'], /camera=\(self\)/);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    for (const path of ['/healthz', '/assets/app.css', '/members', '/login?email=officer%40example.com']) {
+      const response = await fetch(origin + path, {redirect:'manual'});
+      assert.equal(response.headers.get('x-frame-options'), 'DENY', path);
+      assert.ok(response.headers.get('strict-transport-security'), path);
+      assert.ok(response.headers.get('referrer-policy'), path);
+      assert.ok(response.headers.get('permissions-policy'), path);
+      await response.arrayBuffer();
+    }
+    const login = await fetch(origin + '/login?email=officer%40example.com');
+    assert.match(await login.text(), /value="officer@example\.com"/);
+    const lock = await fetch(origin + '/office/lock', {method:'POST', headers:{origin}});
+    assert.equal(lock.status, 401);
+    await lock.arrayBuffer();
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('review batch: multipart photo picks non-empty input and rejects wrong type', async () => {
+  const { readProfilePhoto } = await import('../server.mjs');
+  const boundary = '----testboundary';
+  const jpeg = Buffer.concat([Buffer.from([255,216,255,224]), Buffer.from('synthetic'), Buffer.from([255,217])]);
+  const part = (name, filename, body) => Buffer.concat([
+    Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"; filename="' + filename + '"\r\nContent-Type: image/jpeg\r\n\r\n'),
+    body, Buffer.from('\r\n')]);
+  const request = body => ({
+    headers: {'content-type': 'multipart/form-data; boundary=' + boundary},
+    async *[Symbol.asyncIterator]() { yield body; },
+  });
+  // Camera empty, gallery filled (and vice versa) both work.
+  const galleryOnly = Buffer.concat([part('photo','',Buffer.alloc(0)), part('photo','g.jpg',jpeg),
+    Buffer.from('--' + boundary + '--\r\n')]);
+  const picked = await readProfilePhoto(request(galleryOnly));
+  assert.equal(picked.type, 'image/jpeg');
+  assert.deepEqual(picked.photo, jpeg);
+  // Wrong type is rejected, never stored.
+  const text = Buffer.concat([part('photo','x.txt',Buffer.from('not an image')),
+    Buffer.from('--' + boundary + '--\r\n')]);
+  assert.equal((await readProfilePhoto(request(text))).status, 400);
+  assert.equal((await readProfilePhoto(request(Buffer.alloc(0)))).status, 400);
 });

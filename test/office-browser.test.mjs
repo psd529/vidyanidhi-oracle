@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { adminMasterPage, collectionDeskPage, collectionPage, loginPage, logoBytes, officeDashboard, renderMemberDirectory, workspaceSecurityPolicy } from '../server.mjs';
+import { adminMasterPage, cashbookPage, collectionDeskPage, collectionPage, extendPhotoTransfer, loginPage, logoBytes, officeDashboard, phonePhotoPage, photoTransferDesktopPage, photoTransferProgress, readProfilePhoto, renderMemberDirectory, workspaceSecurityPolicy } from '../server.mjs';
 
 test('collection form keeps its draft across expiry and requires allocation confirmation', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
   const { chromium } = await import('playwright');
@@ -199,6 +199,9 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     assert.equal(await page.locator('.bn-keypad').count(),1,'Bengali keypad must render on the desk');
     assert.equal(await page.locator('.hold-confirm').count(),1,'hold-to-confirm must render on the desk');
     const field = page.locator('[data-collection-total]');
+    await field.focus(); // only the focused row shows its keypad
+    assert.equal(await field.getAttribute('inputmode'),'none','native keyboard stays down while keypad is active');
+    assert.equal(await page.locator('.keypad-wrap.is-active').count(),1);
     for (const key of ['৫','০','০']) {
       await page.locator('.bn-keypad button',{hasText:key}).first().click();
     }
@@ -206,8 +209,18 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     // Allocation preview still splits: due ৫০০, so installment ৫০০, savings ০.
     assert.equal(await page.locator('[data-collection-part="installment"]').textContent(),'৳৫০০');
     assert.equal(await page.locator('[data-collection-part="savings"]').textContent(),'৳০');
+    // Clearing the amount resets the vessel fill to zero.
+    await field.fill('');
+    assert.equal(await page.locator('[data-vessel="installment"]').evaluate(node=>node.style.height),'0%');
+    await field.fill('৫০০');
     await page.getByRole('checkbox',{name:'আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি'}).check();
+    // pointercancel cancels the hold; keyboard Enter confirms at once.
     await page.locator('.hold-confirm').dispatchEvent('pointerdown');
+    await page.locator('.hold-confirm').dispatchEvent('pointercancel');
+    await page.waitForTimeout(900);
+    assert.equal(submissions,0,'pointercancel must cancel hold-confirm');
+    await page.locator('.hold-confirm').focus();
+    await page.keyboard.press('Enter');
     await page.getByText('Saved').waitFor();
     assert.equal(submissions,1,'holding the button must submit the collection form');
     assert.deepEqual(pageErrors,[]);
@@ -252,7 +265,13 @@ test('liquid tab pill follows wrapped rows with readable text', {skip:!process.e
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(String(error)));
     await page.goto('http://127.0.0.1:'+host.address().port+'/');
-    await page.waitForTimeout(600); // pill transition is 380ms
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    await page.waitForFunction(() => {
+      const nav = document.querySelector('.directory-segments.liquid-tabs');
+      const pill = nav?.querySelector('.liquid-pill')?.getBoundingClientRect();
+      const active = nav?.querySelector('[aria-current]')?.getBoundingClientRect();
+      return pill && active && Math.abs(pill.x - active.x) <= 2 && Math.abs(pill.y - active.y) <= 2;
+    }, undefined, {timeout:5000});
     const geometry = await page.evaluate(() => {
       const nav = document.querySelector('.directory-segments.liquid-tabs');
       const pill = nav.querySelector('.liquid-pill');
@@ -449,6 +468,234 @@ test('signature motion: magnetic, tilt, waterfall, flip, drag-confirm, reduced a
     assert.equal(submissions, 5, 'login must submit without JS');
     await noJs.close();
 
+    assert.deepEqual(errors, []);
+    await page.close();
+  } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
+});
+
+test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, cashbook live, QR sync', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
+  const { chromium } = await import('playwright');
+  const session = (html, id='7', shared=false, email='officer@example.com') => html
+    .replace('name="office-session" content=""','name="office-session" content="'+id+':1800000"')
+    .replace('data-shared-pc=""','data-shared-pc="'+(shared?'1':'0')+'"')
+    .replace('data-lock-email=""','data-lock-email="'+email+'"');
+  const roster = [
+    {id:'1',name:'অ্যাডমিন এক',email:'admin@example.com',role:'admin',has_photo:false},
+    {id:'9',name:'ম্যানেজার দুই',email:'manager@example.com',role:'manager',has_photo:false},
+    {id:'7',name:'অফিসার তিন',email:'officer@example.com',role:'credit_officer',has_photo:false},
+  ];
+  const dashboard = session(officeDashboard('manager','2026-12-15',{
+    display_name:'ম্যানেজার দুই',has_photo:false,active_members:10,collected_members:1,
+    total:'0',savings_total:'0',active_loans:0,outstanding:'0',cash:null,bank:null,
+    pending:0,new_members:0,loans:0,arrears_count:0,unassigned:0,opening_posted:true,
+    incomplete:0,officers:[],recent:[],weekly:[{day:'2026-12-15',amount:0}],roster,
+  },'9','',true),'9',true,'manager@example.com');
+  const row = (id,name) => ({id,assignment_id:String(Number(id)+10),officer_id:'7',officer_role:'credit_officer',
+    officer_name:'অফিসার তিন',full_name:name,member_number:'TEST-'+id,joined_on:null,has_photo:false,
+    loan_cycles:1,due:{number:1,count:12,amount:'500'},receipt_id:null,entry_source:null,
+    installment_total:'0',savings_total:'0',eligible:true,receipt_cycle:null});
+  const desk = session(collectionDeskPage('2026-12-15',{
+    display_name:'অফিসার তিন',has_photo:false,mobile:0,total:'0',members:2,
+    officers:[{id:'7',role:'credit_officer',display_name:'অফিসার তিন',members:2}],
+    rows:[row('11','পরীক্ষার সদস্য এক'),row('12','পরীক্ষার সদস্য দুই')],
+  },{role:'credit_officer',canCollect:true,sharedPc:true},'7',
+  {today:'2026-12-15',officer:'',term:'',device:'mobile',notice:''}),'7',true);
+  const profile = session(collectionPage({id:'11',assignment_id:'21',full_name:'পরীক্ষার সদস্য এক',
+    member_number:'TEST-11',installment_due:'500',operator_id:'7',operator_name:'অফিসার তিন',operator_photo:false},
+    [],undefined,'',false,'credit_officer'),'7',true);
+  const cashbook = session(cashbookPage('2026-12-15',{opening:'0.00',received:'1000.00',paid:'0.00',
+    closing:'1000.00',counted:null,pending:0,accounts:[],recent:[],more:false,debit:'1000.00',credit:'1000.00'},'admin'),'1',true,'admin@example.com');
+  const transfer = {kind:'member',id:'11',expires:Date.now()+300000,phoneSeen:false};
+  const assets = new Map([
+    ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
+    ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
+    ['/assets/vidyanidhi-seal.png',['image/png',logoBytes]],
+  ]);
+  let lockHits = 0, logoutHits = 0;
+  const host = createServer(async (request,response) => {
+    const url = new URL(request.url,'http://localhost');
+    const path = url.pathname;
+    const html = body => response.writeHead(200,{'content-type':'text/html; charset=utf-8',
+      'content-security-policy':workspaceSecurityPolicy()}).end(body);
+    if (path === '/office/session') return response.writeHead(200,{'content-type':'application/json'}).end('{"remaining":1800000}');
+    if (path === '/office/lock') { lockHits++; return response.writeHead(200,{'content-type':'application/json'})
+      .end(JSON.stringify({login:'/login?email=officer%40example.com'})); }
+    if (path === '/logout') { logoutHits++; return html(loginPage('','','',url.searchParams.get('next_email')||'')); }
+    if (path === '/login') return html(loginPage('','','',url.searchParams.get('email')||''));
+    const asset = assets.get(path);
+    if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
+    if (path === '/photo-transfer/status') {
+      if (transfer.expires <= Date.now()) return response.writeHead(404).end('');
+      return response.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({
+        hasFront:Boolean(transfer.photo),hasBack:false,ready:Boolean(transfer.photo),
+        phoneSeen:transfer.phoneSeen,progress:photoTransferProgress(transfer),
+        expiresAt:transfer.expires,remaining:Math.max(0,transfer.expires-Date.now())}));
+    }
+    if (path === '/photo-transfer/image') return transfer.photo
+      ? response.writeHead(200,{'content-type':transfer.type}).end(transfer.photo)
+      : response.writeHead(404).end('');
+    if (path === '/photo-transfer/qr') return response.writeHead(200,{'content-type':'image/png'}).end(logoBytes);
+    if (path === '/photo-transfer/phone') {
+      transfer.phoneSeen = true;
+      if (request.method === 'GET') return html(phonePhotoPage(false,'front','/photo-transfer/phone?key=test'));
+      const {photo,type,status} = await readProfilePhoto(request);
+      if (status) return response.writeHead(status,{'content-type':'text/html; charset=utf-8'})
+        .end('<p>৫০০ কিলোবাইট এর মধ্যে JPG বা PNG ছবি দিন।</p><a href="/photo-transfer/phone?key=test">আবার চেষ্টা করুন</a>');
+      transfer.photo = photo; transfer.type = type;
+      extendPhotoTransfer('test', transfer);
+      return html('<img class="phone-thumb" src="/photo-transfer/image?key=test" alt="পাঠানো ছবি" width="160"><p>ছবি পাঠানো হয়েছে।</p>');
+    }
+    if (path === '/qr') return html(session(photoTransferDesktopPage(transfer,'test'),'7',true));
+    if (request.method === 'POST') return response.end('Saved');
+    if (path === '/desk-lock') return html(desk.replace('data-lock-idle-ms="300000"','data-lock-idle-ms="600"'));
+    return html(path==='/dashboard'?dashboard:path==='/desk'?desk:path==='/profile'?profile
+      :path==='/cashbook'?cashbook:dashboard);
+  });
+  const browser = await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME||undefined});
+  host.listen(0,'127.0.0.1');
+  await once(host,'listening');
+  try {
+    const origin = 'http://127.0.0.1:' + host.address().port;
+    const page = await browser.newPage({viewport:{width:800,height:900}});
+    const errors = [];
+    page.on('pageerror', error => errors.push(String(error)));
+
+    // 721–900px keeps a navigation: dock visible, sidebar hidden.
+    await page.goto(origin+'/dashboard');
+    assert.equal(await page.locator('.mobile-navigation').isVisible(), true, 'dock at 800px');
+    assert.equal(await page.locator('.desktop-navigation').isVisible(), false, 'sidebar hidden at 800px');
+    await page.setViewportSize({width:1366,height:900});
+    assert.equal(await page.locator('.desktop-navigation').isVisible(), true, 'sidebar at 1366px');
+    assert.equal(await page.locator('.mobile-navigation').isVisible(), false, 'dock hidden at 1366px');
+
+    // Officer panel + Alt+O focuses another officer, never while typing.
+    assert.equal(await page.locator('[data-officer-switch]').count(), 3);
+    assert.match(await page.locator('[aria-current="true"]').first().textContent(), /এখন সক্রিয়/);
+    await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend','<input id="typing">'); });
+    await page.locator('#typing').focus();
+    await page.keyboard.press('Alt+o');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'typing', 'Alt+O must not hijack typing');
+    await page.locator('h1').first().click();
+    await page.keyboard.press('Alt+o');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.switchId), '1',
+      'Alt+O focuses the first other officer');
+
+    // Draft isolation: officer 7 draft survives reload, dies on switch.
+    await page.setViewportSize({width:390,height:844});
+    await page.goto(origin+'/desk');
+    const fields = page.locator('[data-collection-total]');
+    await fields.nth(0).focus();
+    assert.equal(await page.locator('.keypad-wrap.is-active').count(), 1, 'one keypad at a time');
+    await fields.nth(0).fill('৭০০');
+    await fields.nth(1).focus();
+    assert.equal(await page.locator('.keypad-wrap.is-active').count(), 1);
+    assert.equal(await fields.nth(0).getAttribute('inputmode'), 'decimal');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('vn-draft:7:11')), '৭০০');
+    await page.reload();
+    assert.equal(await fields.nth(0).inputValue(), '৭০০', 'same officer restores draft after reload');
+    // Profile collection page has keypad+hold and operator identity.
+    await page.goto(origin+'/profile');
+    assert.match(await page.locator('.collection-operator').textContent(), /অফিসার তিন/);
+    await page.locator('#amount').focus();
+    assert.equal(await page.locator('.keypad-wrap.is-active .bn-keypad').isVisible(), true);
+    assert.equal(await page.locator('#amount').getAttribute('inputmode'), 'none');
+    // Switch confirm: cancel keeps draft, accept clears every vn-* key.
+    await page.goto(origin+'/dashboard');
+    await page.evaluate(() => sessionStorage.setItem('vn-draft:9:11','৭০০'));
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.locator('[data-switch-id="1"]').click();
+    await page.waitForTimeout(300);
+    assert.equal(logoutHits, 0, 'cancelled switch does not log out');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('vn-draft:9:11')), '৭০০');
+    page.once('dialog', dialog => dialog.accept());
+    await Promise.all([page.waitForURL(/\/logout/), page.locator('[data-switch-id="1"]').click()]);
+    assert.equal(await page.locator('#email').inputValue(), 'admin@example.com', 'switch prefills that officer email');
+    assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(k=>k.startsWith('vn-')).length), 0);
+
+    // Auto-lock: short idle via data attribute revokes on the server.
+    await page.goto(origin+'/desk-lock');
+    await page.waitForURL(/\/login\?email=officer/, {timeout:8000});
+    assert.ok(lockHits >= 1, 'idle lock hits the server revoke endpoint');
+    assert.equal(await page.locator('#email').inputValue(), 'officer@example.com');
+
+    // Cashbook live diff + tilt.
+    await page.setViewportSize({width:1366,height:900});
+    await page.goto(origin+'/cashbook');
+    await page.locator('#counted-cash').fill('৯০০');
+    assert.match(await page.locator('[data-scale-diff]').textContent(), /পার্থক্য ৳১০০ · গোনা নগদ কম/);
+    assert.match(await page.locator('.scale-beam').evaluate(node=>node.style.transform), /rotate\(-0\.8/);
+    await page.locator('#counted-cash').fill('১০০০');
+    assert.match(await page.locator('[data-scale-diff]').textContent(), /মিলেছে · পার্থক্য ৳০/);
+
+    // QR synthetic sync: phone upload -> desktop preview.
+    const desktop = await browser.newPage({viewport:{width:390,height:844}});
+    await desktop.goto(origin+'/qr');
+    assert.equal(await desktop.locator('.qr-progress i').evaluate(node=>node.style.width), '0%');
+    const phone = await browser.newPage({viewport:{width:390,height:844}});
+    await phone.goto(origin+'/photo-transfer/phone?key=test');
+    assert.equal(await phone.locator('#phone-send').isDisabled(), true);
+    // 1x1 synthetic PNG through the gallery path; canvas re-encodes to JPEG.
+    const png = logoBytes; // synthetic stand-in photo (real PNG bytes)
+    await phone.locator('#phone-gallery').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});
+    await phone.locator('#phone-preview').waitFor({state:'visible'});
+    assert.equal(await phone.locator('#phone-send').isDisabled(), false);
+    await phone.locator('#phone-retake').click();
+    assert.equal(await phone.locator('#phone-send').isDisabled(), true, 'retake resets the form');
+    await phone.locator('#phone-gallery').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});
+    await phone.locator('#phone-send').click();
+    await phone.getByText('ছবি পাঠানো হয়েছে।').waitFor();
+    assert.equal(await phone.locator('.phone-thumb').count(), 1, 'success page shows thumbnail');
+    await desktop.locator('.qr-preview img').waitFor({timeout:8000});
+    assert.match(await desktop.locator('body').textContent(), /আবার তুলুন \(নতুন QR\)/);
+    // Wrong type upload is rejected with a retry link.
+    const wrong = await phone.evaluate(async () => {
+      const body = new FormData();
+      body.append('photo', new File(['not an image'],'x.txt',{type:'text/plain'}));
+      const response = await fetch('/photo-transfer/phone?key=test',{method:'POST',body});
+      return {status:response.status, text:await response.text()};
+    });
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.text, /আবার চেষ্টা করুন/);
+    // Expiry: status stops, desktop says the QR is no longer active.
+    transfer.photo = null; transfer.phoneSeen = false; transfer.expires = Date.now() - 1000;
+    await desktop.goto(origin+'/qr');
+    await desktop.waitForFunction(() => /QR আর সক্রিয় নেই|মেয়াদ শেষ/.test(document.getElementById('qr-sync-status')?.textContent||''), null, {timeout:8000});
+    await phone.close(); await desktop.close();
+
+    // Reduced motion: hold becomes a plain click; touch targets are 44px.
+    const reduced = await browser.newContext({reducedMotion:'reduce', viewport:{width:390,height:844}});
+    const reducedPage = await reduced.newPage();
+    await reducedPage.goto(origin+'/profile');
+    await reducedPage.locator('#amount').focus();
+    assert.equal(await reducedPage.locator('.hold-confirm').textContent(), 'জমা দিন');
+    await reducedPage.locator('#amount').fill('৫০০');
+    await Promise.all([reducedPage.waitForURL(/\/members\/collection/), reducedPage.locator('.hold-confirm').click()]);
+    await reducedPage.goto(origin+'/dashboard');
+    const targetHeight = await reducedPage.evaluate(() => {
+      const nav = document.createElement('nav');
+      nav.className = 'directory-segments';
+      nav.innerHTML = '<a href="#" aria-current="true">সবাই</a>';
+      document.body.append(nav);
+      return nav.querySelector('a').getBoundingClientRect().height;
+    });
+    assert.ok(targetHeight >= 44, 'directory tab touch target is at least 44px');
+    await reduced.close();
+
+    // No-JS member tab stays readable (not white on transparent).
+    const noJs = await browser.newContext({javaScriptEnabled:false, viewport:{width:390,height:844}});
+    const noJsPage = await noJs.newPage();
+    await noJsPage.goto(origin+'/dashboard');
+    const tabStyle = await noJsPage.evaluate(() => {
+      const nav = document.createElement('nav');
+      nav.className = 'member-tabs liquid-tabs';
+      nav.innerHTML = '<a href="#" aria-current="true">সবাই</a><a href="#">বকেয়া</a>';
+      document.body.append(nav);
+      const style = getComputedStyle(nav.querySelector('[aria-current]'));
+      return {color:style.color, background:style.backgroundColor, image:style.backgroundImage};
+    });
+    assert.ok(tabStyle.color !== 'rgb(255, 255, 255)' || tabStyle.image.includes('gradient'),
+      'no-JS active tab must not be white text on a transparent background');
+    await noJs.close();
     assert.deepEqual(errors, []);
     await page.close();
   } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
