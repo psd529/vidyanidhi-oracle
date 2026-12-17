@@ -582,7 +582,8 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     assert.equal(await page.locator('.mobile-navigation').isVisible(), false, 'dock hidden at 1366px');
 
     // Officer panel + Alt+O focuses another officer, never while typing.
-    assert.equal(await page.locator('[data-officer-switch]').count(), 3);
+    assert.equal(await page.locator('[data-officer-switch]').count(), 2);
+    assert.equal(await page.locator('[data-switch-id="1"]').count(), 0);
     assert.match(await page.locator('[aria-current="true"]').first().textContent(), /এখন সক্রিয়/);
     await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend','<input id="typing">'); });
     await page.locator('#typing').focus();
@@ -601,7 +602,7 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
       await page.screenshot({path:join(process.env.VIDYANIDHI_SCREENSHOTS,'officer-switch-test.png'),animations:'disabled'});
     }
     await page.keyboard.press('ArrowLeft');
-    assert.equal(await page.evaluate(() => document.activeElement.dataset.switchId), '1');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.switchId), '7');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.officer-switch-dialog').isVisible(),false);
 
@@ -635,8 +636,8 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     assert.equal(logoutHits, 0, 'cancelled switch does not log out');
     await page.keyboard.press('Alt+o');
     await page.keyboard.press('ArrowLeft');
-    await Promise.all([page.waitForURL(/\/login\?.*switch=1/), page.locator('[data-switch-id="1"]').click()]);
-    assert.equal(await page.locator('#email').inputValue(), 'admin@example.com', 'switch prefills that officer email');
+    await Promise.all([page.waitForURL(/\/login\?.*switch=1/), page.locator('[data-switch-id="7"]').click()]);
+    assert.equal(await page.locator('#email').inputValue(), 'officer@example.com', 'switch prefills that officer email');
     assert.ok(await page.evaluate(() => sessionStorage.getItem('vn-sealed-draft:7:11')));
     await page.goto(origin+'/desk');
     await page.waitForFunction(() => document.querySelector('[data-collection-total]').value==='৭০০');

@@ -209,20 +209,36 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     sql("INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) "+
       "SELECT s.id,v.email,'"+passwordHash+"',v.role,true,false FROM vidyanidhi.societies s CROSS JOIN "+
       "(VALUES ('switch-manager@example.test','manager'),('switch-co@example.test','credit_officer')) v(email,role);");
-    const handoverLogin = await fetch(running.origin+'/login',{method:'POST',redirect:'manual',
+    const adminLogin = await fetch(running.origin+'/login',{method:'POST',redirect:'manual',
       headers:{origin:running.origin,'content-type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({email:'session@example.test',password})});
+    assert.equal(adminLogin.status,303,'admin can still sign in normally');
+    const adminHeaders={cookie:adminLogin.headers.get('set-cookie').split(';',1)[0],origin:running.origin,
+      'content-type':'application/x-www-form-urlencoded','x-office-account':account};
+    const refusedAdminSwitch=await fetch(running.origin+'/login?switch=1',{method:'POST',headers:adminHeaders,
+      redirect:'manual',body:new URLSearchParams({email:'switch-manager@example.test',password})});
+    assert.equal(refusedAdminSwitch.status,403,'admin cannot initiate a shared-PC switch');
+    assert.equal((await fetch(running.origin+'/office/session',{method:'POST',headers:adminHeaders})).status,200);
+    const handoverLogin = await fetch(running.origin+'/login',{method:'POST',redirect:'manual',headers:adminHeaders,
+      body:new URLSearchParams({email:'switch-manager@example.test',password})});
     assert.equal(handoverLogin.status,303);
     let handoverCookie = handoverLogin.headers.get('set-cookie').split(';',1)[0];
-    let from=account;
-    for (const email of ['switch-manager@example.test','switch-co@example.test','session@example.test']) {
+    let from=sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='switch-manager@example.test';");
+    for (const email of ['switch-co@example.test','switch-manager@example.test']) {
       const switchHeaders={cookie:handoverCookie,origin:running.origin,'x-office-account':from,
         'content-type':'application/x-www-form-urlencoded'};
+      const refusedAdminTarget=await fetch(running.origin+'/login?switch=1',{method:'POST',headers:switchHeaders,
+        redirect:'manual',body:new URLSearchParams({email:'session@example.test',password})});
+      assert.equal(refusedAdminTarget.status,403,'admin cannot be selected via a handover');
+      const refusedAdminPicker=await fetch(running.origin+'/logout?next_email=session%40example.test',
+        {method:'POST',redirect:'manual',headers:switchHeaders});
+      assert.equal(refusedAdminPicker.headers.get('location'),'/office');
       const handover=await fetch(running.origin+'/logout?next_email='+encodeURIComponent(email),
         {method:'POST',redirect:'manual',headers:switchHeaders});
       assert.equal(handover.status,303);
       assert.equal(handover.headers.get('set-cookie'),null,'the picker did not revoke the session');
       assert.match(handover.headers.get('location'),/switch=1/);
+      assert.equal((await fetch(running.origin+handover.headers.get('location'),{headers:switchHeaders})).status,200);
       assert.equal((await fetch(running.origin+'/office/session',{method:'POST',headers:switchHeaders})).status,200);
       const failed=await fetch(running.origin+'/login?switch=1',{method:'POST',headers:switchHeaders,
         redirect:'manual',body:new URLSearchParams({email,password:'wrong-password'})});
@@ -240,7 +256,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const handoverOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',
       headers:{cookie:handoverCookie,origin:running.origin}});
     assert.equal(handoverOut.status,303);
-    assert.equal(sql("SELECT count(*) FROM vidyanidhi.audit_events WHERE event_type='officer_switch';"),'3');
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.audit_events WHERE event_type='officer_switch';"),'2');
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
   } finally { if (running.app.exitCode===null && running.app.signalCode===null) await stop(running.app); }
 });

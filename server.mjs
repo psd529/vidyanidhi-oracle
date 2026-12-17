@@ -608,12 +608,14 @@ function mobileWorkspaceNavigation(role, active) {
       '<span class="mobile-tab-icon" aria-hidden="true">'+section.icon+'</span>'+section.label+'</a>';
   });
   const moreCurrent = sections.some(section => !section.primary && section.key===currentSection);
-  const switchHref = (role==='admin'?'/office/admin-dashboard':'/office')+'#officer-switch';
+  const switchLink = canSwitchOfficerRole(role)
+    ? '<a class="mobile-officer-switch" href="/office#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদলুন <small data-officer-name>'+officeRoles[role]+'</small></a>'
+    : '';
   return '<nav class="mobile-navigation" aria-label="মোবাইল নেভিগেশন">'+tabs.join('')+
     '<details class="mobile-more"'+(moreCurrent?' data-current':'')+'><summary class="mobile-tab">'+
     '<span class="mobile-tab-icon" aria-hidden="true">⋯</span><span class="mobile-more-label">আরও</span><span class="mobile-close-label">বন্ধ</span></summary>'+
      '<div class="mobile-menu-panel"><div class="mobile-menu-heading"><strong>সব বিভাগ</strong><small>অফিস ডেস্ক, রসিদ, বরাদ্দ, ঋণ, সঞ্চয়, হিসাব ও সতর্কতা</small></div>'+
-    '<a class="mobile-officer-switch" href="'+switchHref+'"><span aria-hidden="true">⇄</span> অফিসার বদলুন <small data-officer-name>'+officeRoles[role]+'</small></a>'+
+    switchLink+
     '<div class="nav section-nav">'+sectionNavigation(role,active,{expandAll:true})+'</div></div></details></nav><script>'+mobileNavigationScript+'</script>';
 }
 
@@ -960,6 +962,7 @@ function protectOfficeForms() {
   if(location.hash==='#officer-switch' && switchPanel?.parentElement instanceof HTMLDialogElement)openSwitch();
   document.addEventListener('keydown',event=>{
     if(!event.altKey||event.key.toLowerCase()!=='o')return;
+    if(!switchPanel && !switchLink)return;
     // Never hijack typing: Alt+O inside a field belongs to the field.
     if(event.target.closest?.('input,textarea,select,[contenteditable]'))return;
     event.preventDefault();
@@ -1521,6 +1524,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const currentNav = navActive || adminSection || active;
   const links = simpleNavigation(role, currentNav);
+  const showOfficerSwitch = canSwitchOfficerRole(role);
   const pageClasses = [
     dashboard?'office-dashboard':'', directory?'directory-page':'', directory?.admin?'admin-master':'',
     directory?.permissions?'permissions-page':'', qrSubtitle?'qr-workspace':'', 'aurora-shell', 'screenshot-shell', motion?'motion-workspace':'',
@@ -1544,7 +1548,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     <aside class="screenshot-sidebar">
       <a class="brand screenshot-brand" href="${role==='admin'?'/office/admin-dashboard':'/office'}"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span><strong>বিদ্যানিধি</strong><small>সঞ্চয় ও ঋণদান সমবায় সমিতি</small></span></a>
       <nav class="nav desktop-navigation simple-navigation" aria-label="প্রধান মেনু">${links}</nav>
-      <div class="sidebar-officer-card"><span class="sidebar-officer-avatar" data-officer-avatar aria-hidden="true">${officeRoles[role].slice(0,1)}</span><span><strong data-officer-name>${officeRoles[role]}</strong><small><span data-officer-role>${officeRoles[role]}</span> · অফিসার বদল: Alt+O</small></span><a class="sidebar-officer-switch" href="${role==='admin'?'/office/admin-dashboard':'/office'}#officer-switch" aria-label="অফিসার বদলুন">⇄</a></div>
+      <div class="sidebar-officer-card"><span class="sidebar-officer-avatar" data-officer-avatar aria-hidden="true">${officeRoles[role].slice(0,1)}</span><span><strong data-officer-name>${officeRoles[role]}</strong><small><span data-officer-role>${officeRoles[role]}</span>${showOfficerSwitch?' · অফিসার বদল: Alt+O':''}</small></span>${showOfficerSwitch?'<a class="sidebar-officer-switch" href="/office#officer-switch" aria-label="অফিসার বদলুন">⇄</a>':''}</div>
     </aside>
     ${mobileWorkspaceNavigation(role,currentNav)}
     <div class="screenshot-main">
@@ -1552,7 +1556,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
         <div class="topbar-title"><h1>${title}</h1>${qrSubtitle?'<small>'+escapeHtml(qrSubtitle)+'</small>':'<time>'+headerDate+'</time>'}</div>
         <form class="topbar-search" method="get" action="/office/search"><span aria-hidden="true">⌕</span><input name="q" type="search" maxlength="100" required aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
         <a class="topbar-bell" href="/loans?pending=1" aria-label="সতর্কতা দেখুন">🔔<i aria-hidden="true"></i></a>
-        <a class="topbar-officer-switch" href="${role==='admin'?'/office/admin-dashboard':'/office'}#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদল</a>
+        ${showOfficerSwitch?'<a class="topbar-officer-switch" href="/office#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদল</a>':''}
         <div class="session">${deskSession || '<span class="topbar-officer"><strong data-officer-name>'+officeRoles[role]+'</strong><small data-officer-role>'+officeRoles[role]+'</small></span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
       </header>
       <main id="main-content">${directory ? (directory.breadcrumb || '')+(directory.action?'<div class="directory-heading directory-action-row">'+directory.action+'</div>':'') : ''}${reportActions}<div class="${dashboard || directory ? 'surface dashboard-surface' : 'surface'}">${content}</div></main>
@@ -1634,7 +1638,6 @@ async function adminDashboardData(session,date) {
     "'overdue',(SELECT overdue FROM loan_balances),'outstanding',(SELECT outstanding FROM loan_balances),",
     "'officers',(SELECT coalesce(json_agg(o ORDER BY o.total DESC,o.role,o.id),'[]'::json) FROM officers o),",
      "'shared_pc',(SELECT s.shared_pc_mode FROM vidyanidhi.societies s WHERE s.id=actor.society_id),",
-     "'roster',(SELECT coalesce(json_agg(r ORDER BY r.role_order,r.name),'[]'::json) FROM (SELECT s.id::text,coalesce(nullif(btrim(s.display_name),''),s.username) AS name,s.username AS email,s.role,s.has_photo,CASE s.role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END AS role_order FROM staff s WHERE s.enabled AND NOT s.password_change_required) r),",
     "'loan_pending',(SELECT count(*) FROM vidyanidhi.loan_applications l WHERE l.society_id=actor.society_id AND l.decision IS NULL),",
     "'second_pending',(SELECT count(*) FROM vidyanidhi.loan_applications l WHERE l.society_id=actor.society_id AND " + needsSecondLoanApprovalSql + '),',
     "'settlement_pending',(SELECT count(*) FROM vidyanidhi.term_deposit_settlement_proposals p WHERE p.society_id=actor.society_id AND p.status='pending'),",
@@ -1767,7 +1770,7 @@ function adminMasterPage(date, data, accountId) {
     (performance?'<div class="table-scroll"><table class="admin-officer-table"><thead><tr><th scope="col">অফিসার</th><th scope="col">বরাদ্দ সদস্য</th><th scope="col">আজকের আদায়</th></tr></thead><tbody>'+performance+'</tbody></table></div>':emptyState('♧','অফিসারের তথ্য নেই।','/office/admin/officers-permissions','অফিসার যোগ করুন'))+'</section>'+
     '<section class="admin-card"><h2>আদায়ের মাধ্যম</h2><p class="member-meta">'+channels.map(([, ,label,amount])=>label+' '+taka(amount)+' ('+percent(amount,data.total)+')').join(' · ')+'</p></section></div></div></details>';
   return renderWorkspace('আজকের কাজ',
-    'admin-dashboard','admin','<div class="admin-overview dashboard-guchano">'+heroPanel+kpis+(()=>{const chart=monthlyChart(data.monthly);return chart?dashboardInsight(chart.points,nextActions,'মাসিক আদায় (গত ৬ মাস)',chart.labels):dashboardInsight(data.trend.map(r=>r.total),nextActions,'গত ৭ দিনের আদায়');})()+nextPanel+(data.roster?.length?officerSwitchPanel(data.roster,accountId,Boolean(data.shared_pc)):'')+details+'</div>',
+    'admin-dashboard','admin','<div class="admin-overview dashboard-guchano">'+heroPanel+kpis+(()=>{const chart=monthlyChart(data.monthly);return chart?dashboardInsight(chart.points,nextActions,'মাসিক আদায় (গত ৬ মাস)',chart.labels):dashboardInsight(data.trend.map(r=>r.total),nextActions,'গত ৭ দিনের আদায়');})()+nextPanel+details+'</div>',
     {directory:{action:'',admin:true},deskSession});
 }
 function moduleFocusPanel({eyebrow,title,detail,href,action,numbers=[]}) {
@@ -1920,10 +1923,14 @@ async function adminMaster(request,response,url) {
 // Name-based officer switch for one shared PC: every enabled officer (admin
 // included) gets a card; tapping another person logs out and lands on the
 // login form with their email prefilled. Password only, never a PIN.
+function canSwitchOfficerRole(role) {
+  return role==='manager' || role==='credit_officer';
+}
+
 function officerSwitchPanel(roster, accountId, sharedPc) {
   const head = '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>এক পিসিতে অফিসার বদল</h2>';
   if (!sharedPc) return head + '<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p></section>';
-  const cards = (roster || []).map(person => {
+  const cards = (roster || []).filter(person=>canSwitchOfficerRole(person.role)).map(person => {
     const name = person.name || person.display_name || person.email || 'অফিসার';
     const current = String(person.id) === String(accountId);
     const initial = new Intl.Segmenter('bn').segment(name)[Symbol.iterator]().next().value?.segment || '●';
@@ -1935,8 +1942,7 @@ function officerSwitchPanel(roster, accountId, sharedPc) {
       escapeHtml(person.email || '') + '</small>' +
       (current ? '<span class="officer-current-badge">এখন সক্রিয়</span>' : '');
     if (current) return '<a class="officer-card is-current" data-officer-switch data-switch-id="' + escapeHtml(person.id) +
-      '" href="' + (person.role === 'admin' ? '/office/admin-dashboard' : '/collection') +
-      '" aria-current="true" aria-label="' + escapeHtml(name) + ' · এখন সক্রিয়">' + inner + '</a>';
+      '" href="/collection" aria-current="true" aria-label="' + escapeHtml(name) + ' · এখন সক্রিয়">' + inner + '</a>';
     return '<form class="officer-switch-form" method="post" action="/logout?next_email=' +
       encodeURIComponent(person.email || '') + '"><button class="officer-card" data-officer-switch data-switch-id="' +
       escapeHtml(person.id) + '" aria-label="' + escapeHtml(name) + ' হিসেবে লগইন করুন">' + inner + '</button></form>';
@@ -2108,7 +2114,7 @@ async function officeSummary(session, date) {
     "'savings_total', (SELECT round(coalesce(sum(s.opening_bdt+coalesce((SELECT sum(l.amount_bdt) FROM vidyanidhi.savings_receipt_postings p JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(p.society_id,p.journal_id) AND j.posted_at IS NOT NULL JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id) AND l.side='credit' AND l.account_code='member_savings_payable' WHERE (p.society_id,p.savings_account_id)=(s.society_id,s.id)),0)-coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w WHERE (w.society_id,w.account_id)=(s.society_id,s.id)),0)),0),2)::text FROM actor JOIN vidyanidhi.savings_accounts s USING (society_id) WHERE actor.role IN ('admin','manager') OR EXISTS(SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id,a.member_id,a.officer_id)=(s.society_id,s.member_id,actor.id) AND a.released_at IS NULL)),",
     "'active_loans', (SELECT loan_count FROM active_loans), 'outstanding', (SELECT outstanding FROM active_loans),",
     "'recent',(SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC,r.id DESC),'[]'::json) FROM (SELECT c.id::text AS id,m.full_name,m.member_number,coalesce(s.display_name,s.username) AS officer,c.amount_bdt::text AS amount,to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka','HH24:MI') AS time,c.recorded_at FROM actor JOIN vidyanidhi.member_assignments a USING(society_id) JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id) JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id) JOIN vidyanidhi.staff_accounts s ON (s.society_id,s.id)=(a.society_id,a.officer_id) WHERE actor.role IN ('admin','manager') OR a.officer_id=actor.id ORDER BY c.recorded_at DESC,c.id DESC LIMIT 5) r),",
-    "'roster',(SELECT coalesce(json_agg(r ORDER BY r.role_order,r.name),'[]'::json) FROM (SELECT s.id::text,coalesce(nullif(btrim(s.display_name),''),s.username) AS name,s.username AS email,s.role,s.photo_bytes IS NOT NULL AS has_photo,CASE s.role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END AS role_order FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.enabled AND NOT s.password_change_required) r),",
+    "'roster',(SELECT coalesce(json_agg(r ORDER BY r.role_order,r.name),'[]'::json) FROM (SELECT s.id::text,coalesce(nullif(btrim(s.display_name),''),s.username) AS name,s.username AS email,s.role,s.photo_bytes IS NOT NULL AS has_photo,CASE s.role WHEN 'manager' THEN 1 ELSE 2 END AS role_order FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.enabled AND NOT s.password_change_required AND s.role IN ('manager','credit_officer')) r),",
     "'pending', (SELECT count(*) FROM actor pending_actor JOIN vidyanidhi.member_assignments pa USING (society_id)",
     'JOIN vidyanidhi.member_collections pc ON (pc.society_id,pc.assignment_id)=(pa.society_id,pa.id)',
     "WHERE (pending_actor.role IN ('admin','manager') OR pa.officer_id=pending_actor.id) AND NOT EXISTS",
@@ -2161,6 +2167,18 @@ function loginPath(role = '', next = '', email = '') {
 function switchLoginPath(role, next, email = '') {
   const path=loginPath(role,next,email);
   return path+(path.includes('?')?'&':'?')+'switch=1';
+}
+
+const officerSwitchDenied = 'এক পিসিতে শুধু ম্যানেজার ও ক্রেডিট অফিসার বদলাতে পারবেন।';
+
+async function canStartOfficerSwitch(session, email = '') {
+  if (!session || session.temporary) return false;
+  const access=await officerAccess(session);
+  if (!access?.sharedPc || access.temporary || !canSwitchOfficerRole(access.role)) return false;
+  if (!email) return true;
+  const role=await query('SELECT role FROM vidyanidhi.staff_accounts WHERE enabled AND NOT password_change_required AND society_id='+
+    singleSociety+' AND username='+sqlText(email)+';');
+  return canSwitchOfficerRole(role);
 }
 
 function togglePasswordVisibility() {
@@ -2434,11 +2452,11 @@ async function login(request, response, targetRole = '', next = '', switching = 
     const previousToken = sessionToken(request);
     const previousHash = previousToken && previousToken !== token ? hashOfficeToken(previousToken) : '';
     let previousOfficer;
-    if (switching && previousHash) {
+    if (switching) {
       await loadOfficeSession(request,response,false);
       previousOfficer=activeSession(request);
-      if (!previousOfficer || !(await officerAccess(previousOfficer))?.sharedPc) {
-        return send(response,403,page('এই পিসিতে অফিসার বদল এখন চালু নেই।',submittedEmail));
+      if (temporary || !canSwitchOfficerRole(accountRole) || !(await canStartOfficerSwitch(previousOfficer))) {
+        return send(response,403,page(officerSwitchDenied,submittedEmail));
       }
     }
     let signedIn='';
@@ -7959,6 +7977,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (request.method === 'GET') {
         try { await loadOfficeSession(request,response,false); } catch {}
         const existing=activeSession(request);
+        if (switching && ((!email && !targetRole) || !(await canStartOfficerSwitch(existing,email)))) {
+          return redirect(response,existing?'/office':'/login');
+        }
         // An explicit officer-switch/lock email shows the form even with a
         // live session; signing in then revokes the previous browser token.
         if (existing && !existing.temporary && !targetRole && !email && !switching) return redirect(response,next||'/office');
@@ -7979,9 +8000,11 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       const nextEmailRaw=(url.searchParams.get('next_email') ?? '').trim().toLowerCase();
       const nextEmail=validEmail(nextEmailRaw)?nextEmailRaw:'';
       const session = activeSession(request);
-      if (nextRole || nextEmail) {
-        if (session && !(await officerAccess(session))?.sharedPc) return redirect(response,'/office');
-        return redirect(response,session?switchLoginPath(nextRole,'',nextEmail):loginPath(nextRole,'',nextEmail));
+      if (url.searchParams.has('next_role') || url.searchParams.has('next_email')) {
+        if ((!nextRole && !nextEmail) || !(await canStartOfficerSwitch(session,nextEmail))) {
+          return redirect(response,session?'/office':'/login');
+        }
+        return redirect(response,switchLoginPath(nextRole,'',nextEmail));
       }
       // Deleting the staff session below cascades its photo transfers.
       if(session){try{

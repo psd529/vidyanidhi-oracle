@@ -688,16 +688,18 @@ test('review batch: bn format, login queue, officer panel, setup truth, release,
   assert.equal(await acquireCheckSlot(40), false);
   releaseCheckSlot(); releaseCheckSlot();
 
-  // Officer switch panel: admin included, current badge, email prefill
+  // Officer switch panel: manager and credit officer only
   const roster = [
     {id:'1',name:'অ্যাডমিন এক',email:'admin@example.com',role:'admin',has_photo:false},
+    {id:'9',name:'ম্যানেজার দুই',email:'manager@example.com',role:'manager',has_photo:false},
     {id:'7',name:'অফিসার দুই',email:'officer@example.com',role:'credit_officer',has_photo:true},
   ];
   const panel = officerSwitchPanel(roster, '7', true);
-  assert.match(panel, /অ্যাডমিন এক/);
+  assert.doesNotMatch(panel, /অ্যাডমিন এক|admin@example\.com/);
+  assert.doesNotMatch(mobileWorkspaceNavigation('admin','admin-dashboard'), /mobile-officer-switch/);
   assert.match(panel, /এখন সক্রিয়/);
   assert.match(panel, /aria-current="true"/);
-  assert.match(panel, /action="\/logout\?next_email=admin%40example\.com"/);
+  assert.match(panel, /action="\/logout\?next_email=manager%40example\.com"/);
   assert.match(panel, /\/admin\/officer\/photo\?id=7/);
   const sharedOff = officerSwitchPanel(roster, '7', false);
   assert.doesNotMatch(sharedOff, /officer@example\.com/);
