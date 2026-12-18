@@ -69,8 +69,8 @@ test('shipped migrations are a consistent sequence including checksums', () => {
     content: name.endsWith('.sql') ? readFileSync(new URL(name, directory), 'utf8') : '',
   })));
   // 001-064 plus 066-073; 065 stays reserved for the D1 branch.
-  assert.equal(migrations[migrations.length - 1].version, 73);
-  assert.equal(migrations.length, 72);
+  assert.equal(migrations[migrations.length - 1].version, 74);
+  assert.equal(migrations.length, 73);
   assert.equal(migrations.some(migration => migration.version === 65), false);
   const photoTransfers = migrations.find(migration => migration.version === 66);
   assert.match(photoTransfers.content, /CREATE TABLE vidyanidhi\.photo_transfers/);

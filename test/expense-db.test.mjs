@@ -20,7 +20,7 @@ test('expense maker-checker: limit, approval, reject, reverse, idempotency, cash
   assert.equal(sql("SELECT to_regnamespace('vidyanidhi') IS NULL;"), 't', 'Test database must be empty');
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '73');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '74');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
@@ -116,6 +116,14 @@ test('expense maker-checker: limit, approval, reject, reverse, idempotency, cash
   assert.throws(() => sql(`SELECT vidyanidhi.reverse_expense(1,1,${direct},${uuid(11)},'আবার');`),
     /23505|Only a posted/);
   assert.ok(journalOf(direct), 'original journal untouched');
+
+  // Receipt bytes must belong to the original expense and be immutable on retry.
+  const photoRecord = (actor, bytes) => sql(`SELECT vidyanidhi.record_expense(1,${actor},${uuid(13)},'${today}'::date,'expense_5101_rent','cash',1,'receipt',decode('${bytes}','hex'),'image/png');`);
+  assert.throws(() => photoRecord(3,'89504e47'), /42501|Admin or manager/);
+  const receipt = photoRecord(2,'89504e47');
+  assert.equal(sql(`SELECT encode(receipt_photo,'hex') FROM vidyanidhi.expense_vouchers WHERE id=${receipt};`),'89504e47');
+  assert.equal(photoRecord(2,'89504e47'), receipt);
+  assert.throws(() => photoRecord(2,'89504e48'), /23505|already used/);
 
   // Backdating into a closed day is refused for record and approval alike.
   sql(`INSERT INTO vidyanidhi.cash_closings(society_id,business_day,expected_bdt,counted_bdt,closed_by)

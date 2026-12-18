@@ -1138,6 +1138,74 @@ function protectOfficeForms() {
         ? '৳৫,০০০-এর বেশি: অন্য অ্যাডমিন/ম্যানেজারের অনুমোদনের পর খাতায় পোস্ট হবে।'
         : '৳৫,০০০ বা কম: সংরক্ষণের সঙ্গে সঙ্গে খাতায় পোস্ট হবে।';
     };
+    const receipt = form.querySelector('#expense-photo');
+    const receiptPreview = form.querySelector('[data-expense-photo-preview]');
+    let receiptUrl;
+    receipt?.addEventListener('change', () => {
+      if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+      const file = receipt.files[0];
+      receipt.setCustomValidity(file && (file.size > 2000000 || !['image/jpeg','image/png'].includes(file.type))
+        ? '২ মেগাবাইটের মধ্যে JPG বা PNG দিন।' : '');
+      receiptPreview.hidden = !file || !receipt.validity.valid;
+      if (!receiptPreview.hidden) {
+        receiptUrl = URL.createObjectURL(file);
+        receiptPreview.src = receiptUrl;
+      } else receiptPreview.removeAttribute('src');
+    });
+    const qrButton = form.querySelector('[data-expense-qr]');
+    const qrPanel = form.querySelector('[data-expense-qr-panel]');
+    const qrImage = form.querySelector('[data-expense-qr-image]');
+    const qrStatus = form.querySelector('[data-expense-qr-status]');
+    let qrRun = 0;
+    form.querySelector('[data-expense-qr-close]')?.addEventListener('click', () => {
+      qrRun++; qrPanel.hidden = true; qrButton.disabled = false;
+    });
+    qrButton?.addEventListener('click', async () => {
+      const run = ++qrRun;
+      qrButton.disabled = true;
+      qrPanel.hidden = false;
+      qrImage.removeAttribute('src');
+      qrStatus.textContent = 'QR তৈরি হচ্ছে…';
+      try {
+        const start = await fetch('/photo-transfer/start', {method:'POST', body:new URLSearchParams({kind:'expense'})});
+        if (!start.ok) throw new Error();
+        const {key} = await start.json();
+        if (run !== qrRun) return;
+        const suffix = '?key=' + encodeURIComponent(key);
+        qrImage.src = '/photo-transfer/qr' + suffix;
+        qrStatus.textContent = 'ফোন দিয়ে স্ক্যান করুন';
+        const poll = async () => {
+          if (run !== qrRun) return;
+          try {
+            const response = await fetch('/photo-transfer/status' + suffix);
+            if (!response.ok) throw new Error();
+            const status = await response.json();
+            if (run !== qrRun) return;
+            if (status.ready) {
+              const incoming = await fetch('/photo-transfer/image' + suffix);
+              if (!incoming.ok) throw new Error();
+              const blob = await incoming.blob();
+              if (run !== qrRun) return;
+              const files = new DataTransfer();
+              files.items.add(new File([blob],blob.type==='image/png'?'receipt.png':'receipt.jpg',{type:blob.type}));
+              receipt.files = files.files;
+              receipt.dispatchEvent(new Event('change',{bubbles:true}));
+              qrPanel.hidden = true;
+              qrButton.disabled = false;
+              return;
+            }
+            qrStatus.textContent = status.phoneSeen ? 'ফোন যুক্ত হয়েছে · ছবির অপেক্ষায়' : 'ফোন দিয়ে স্ক্যান করুন';
+            if (status.remaining > 0) setTimeout(poll, 1500);
+            else throw new Error();
+          } catch {
+            if (run === qrRun) {qrStatus.textContent='QR-এর মেয়াদ শেষ বা সংযোগ বিচ্ছিন্ন। আবার QR খুলুন।'; qrButton.disabled=false;}
+          }
+        };
+        await poll();
+      } catch {
+        if (run === qrRun) {qrStatus.textContent='QR খোলা যায়নি। QR অনুমতি যাচাই করুন।'; qrButton.disabled=false;}
+      }
+    });
     form.addEventListener('input', update);
     form.addEventListener('change', update);
     update();
@@ -3348,6 +3416,7 @@ async function claimTransferredPhoto(request,session,kind,id,saveSql) {
 // on every transfer request) so an officer never photographs a member whose
 // photo they cannot save. Member scope mirrors memberProfile's editPolicy.
 async function photoTransferScope(session,kind,id,access) {
+  if (kind==='expense') return !id && ['admin','manager'].includes(access.role);
   if (kind==='nid' && !id) return access.canRegister;
   if (kind==='officer') {
     if (access.role!=='admin' && String(session.accountId)!==id) return false;
@@ -3372,15 +3441,16 @@ function photoTransferMemberScope(session,id) {
 }
 
 function photoScopeMessage(kind) {
+  if (kind==='expense') return 'রসিদের ছবি শুধু অ্যাডমিন ও ম্যানেজারের জন্য।';
   return kind==='member'
     ? 'এই সদস্যের ছবি বদলানোর অনুমতি নেই — সদস্য আপনার বরাদ্দে নেই, অথবা সদস্য সম্পাদনা/নিবন্ধনের অনুমতি বন্ধ। বরাদ্দ বা অনুমতি ঠিক হলে আবার QR খুলুন।'
     : kind==='officer' ? 'এই কর্মকর্তার ছবি বদলানোর অনুমতি নেই।'
     : 'সদস্য নিবন্ধনের অনুমতি প্রয়োজন।';
 }
 
-function phonePhotoPage(nid, side, uploadRoute) {
-  return render('<h1>'+(nid?(side==='back'?'NID-এর পেছনের ছবি তুলুন':'NID-এর সামনের ছবি তুলুন'):'প্রোফাইলের ছবি তুলুন')+'</h1>'+
-      '<form id="phone-photo" data-max-bytes="'+(nid?'4000000':'500000')+'" method="post" enctype="multipart/form-data" action="'+uploadRoute+'">'+
+function phonePhotoPage(nid, side, uploadRoute, expense=false) {
+  return render('<h1>'+(nid?(side==='back'?'NID-এর পেছনের ছবি তুলুন':'NID-এর সামনের ছবি তুলুন'):expense?'রসিদের ছবি তুলুন':'প্রোফাইলের ছবি তুলুন')+'</h1>'+
+      '<form id="phone-photo" data-max-bytes="'+(nid?'4000000':expense?'2000000':'500000')+'" method="post" enctype="multipart/form-data" action="'+uploadRoute+'">'+
       '<img id="phone-preview" class="phone-preview" alt="তোলা ছবির পূর্বরূপ" hidden>'+
       '<label class="qr-photo-choice"><span>ক্যামেরা খুলুন</span><input id="phone-camera" type="file" name="photo" accept="image/*" capture="environment"></label>'+
       '<label class="qr-photo-choice"><span>গ্যালারি থেকে ছবি বাছুন</span><input id="phone-gallery" type="file" name="photo" accept="image/*"></label>'+
@@ -3465,7 +3535,7 @@ async function photoTransfer(request,response,url) {
     const profileFlow=fields?.get('profile_flow')==='1';
     if (!access || access.temporary || session.temporary)
       return send(response,403,render('<p>ছবি যোগ করার অনুমতি নেই।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
-    if (!['member','officer','nid'].includes(kind) || ((kind!=='nid'||profileFlow)?!validRecordId(id):Boolean(id)) ||
+    if (!['member','officer','nid','expense'].includes(kind) || (kind==='expense' ? (Boolean(id)||profileFlow) : ((kind!=='nid'||profileFlow)?!validRecordId(id):Boolean(id))) ||
         (profileFlow&&kind==='officer'))
       return send(response,400,render('<p>সঠিক ছবির কাজ বেছে নিন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     if (!access.photoSync)
@@ -3474,6 +3544,7 @@ async function photoTransfer(request,response,url) {
       return send(response,403,render('<p>'+photoScopeMessage(kind)+'</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     const key=await startPhotoTransfer(session,kind,id,profileFlow);
     if (!key) return send(response,429,render('<p>একটু পরে আবার চেষ্টা করুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
+    if(kind==='expense') return send(response,200,JSON.stringify({key}),'application/json; charset=utf-8');
     return redirect(response,'/photo-transfer?key='+key);
   }
   const key=url.searchParams.get('key');
@@ -3519,11 +3590,11 @@ async function photoTransfer(request,response,url) {
     const expectedUpload=nid?'nid':'profile';
     const uploadRoute=phone+(nid && side==='back'?'&amp;side=back':'')+
       (transfer.profileFlow?'&amp;upload='+expectedUpload:'');
-    if (request.method==='GET') return send(response,200,phonePhotoPage(nid,side,uploadRoute));
+    if (request.method==='GET') return send(response,200,phonePhotoPage(nid,side,uploadRoute,transfer.kind==='expense'));
     if (!sameOrigin(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p><p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a></p>'));
     if(transfer.profileFlow && url.searchParams.get('upload')!==expectedUpload)
       return send(response,409,render('<p>ছবির ধাপ বদলেছে।</p><a href="'+phone+'">বর্তমান ধাপ খুলুন</a>'));
-    const {photo,type,status}=await readProfilePhoto(request,nid?4000000:500000);
+    const {photo,type,status}=await readProfilePhoto(request,nid?4000000:transfer.kind==='expense'?2000000:500000);
     if (status) return send(response,status,render('<p>'+(nid?'৪ মেগাবাইট':'৫০০ কিলোবাইট')+' এর মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a>'));
     // The upload may have taken a while: recheck permission, scope and
     // expiry, then store the side with one atomic update. The photo-null
@@ -3591,6 +3662,7 @@ async function photoTransfer(request,response,url) {
     const png=await promisify(execFile)('/usr/bin/qrencode',['-l','H','-s','6','-m','4','--foreground=0D2F27','-o','-',origin+phone],{encoding:'buffer',timeout:2000});
     return send(response,200,png.stdout,'image/png');
   }
+  if(transfer.kind==='expense') return redirect(response,'/reports/expenses');
   let member=null;
   if(transfer.kind==='member'||(transfer.kind==='nid'&&transfer.profileFlow)){
     const record=await query('SELECT row_to_json(subject) FROM (SELECT full_name AS name,member_number AS number,'+
@@ -3601,30 +3673,40 @@ async function photoTransfer(request,response,url) {
   return send(response,200,photoTransferDesktopPage(transfer,key,transferAccess.role,member));
 }
 
-async function readProfilePhoto(request, maxBytes=500000) {
+async function readProfilePhoto(request, maxBytes=500000, {optional=false, fields=false}={}) {
   const boundary = /^multipart\/form-data; boundary=([A-Za-z0-9'()+_,.\/:=?-]{1,70})$/.exec(request.headers['content-type'] ?? '')?.[1];
   if (!boundary) return {status:400};
+  // Text fields ride along with the photo (expense receipt form); allow
+  // room for them beside the photo budget.
+  const allowance = maxBytes + (fields ? 16384 : 2000);
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size <= maxBytes+2000) chunks.push(chunk);
+    if (size <= allowance) chunks.push(chunk);
   }
-  if (size > maxBytes+2000) return {status:413};
+  if (size > allowance) return {status:413};
   const data = Buffer.concat(chunks);
   // Camera and gallery are two file inputs with the same name; take the
   // non-empty photo part, whichever input the officer used.
   let photo = null;
+  const textFields = new URLSearchParams();
   for (const part of data.toString('latin1').split('--' + boundary)) {
     const split = part.indexOf('\r\n\r\n');
     if (split < 0) continue;
     const header = part.slice(0, split);
-    if (!header.includes('Content-Disposition: form-data; name="photo"')) continue;
+    const name = /Content-Disposition: form-data; name="([^"]+)"/.exec(header)?.[1];
+    if (!name) continue;
     let body = part.slice(split + 4);
     if (body.endsWith('\r\n')) body = body.slice(0, -2);
-    if (body.length) { photo = Buffer.from(body, 'latin1'); break; }
+    if (name === 'photo') {
+      if (body.length && !photo) photo = Buffer.from(body, 'latin1');
+      continue;
+    }
+    if (fields && !/filename=/.test(header))
+      textFields.append(name, Buffer.from(body, 'latin1').toString('utf8'));
   }
-  if (!photo) return {status:400};
+  if (!photo) return optional ? {photo:null, type:null, fields:textFields} : {status:400};
   const jpeg = photo.length >= 4 && photo[0] === 255 && photo[1] === 216 && photo[2] === 255 &&
     photo.at(-2) === 255 && photo.at(-1) === 217;
   const png = photo.length >= 24 && photo.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')) &&
@@ -3633,7 +3715,7 @@ async function readProfilePhoto(request, maxBytes=500000) {
   if (!type || photo.length > maxBytes) {
     return {status:400};
   }
-  return {photo,type};
+  return {photo,type,fields:textFields};
 }
 
 async function officerProfile(request,response,url) {
@@ -7341,15 +7423,17 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     return '<tr><td data-label="ভাউচার"><strong>' + expenseVoucherNo(row.id) + '</strong><small>' +
       bnDay(row.entry_day) + '</small></td>' +
       '<td data-label="খাত">' + escapeHtml(expenseHeadLabel(row.account_code)) +
-      '<small>' + escapeHtml(row.note) + '</small></td>' +
+      '<small>' + escapeHtml(row.note) + '</small>' +
+      (row.has_receipt_photo ? '<a class="expense-receipt-thumb" href="/reports/expenses/receipt?id=' + escapeHtml(row.id) +
+      '"><img src="/reports/expenses/receipt?id=' + escapeHtml(row.id) + '" alt="রসিদের ছবি" loading="lazy" width="72" height="72"></a>' : '') + '</td>' +
       '<td data-label="মাধ্যম">' + (row.payment_method === 'bank' ? 'ব্যাংক' : 'নগদ') + '</td>' +
       '<td class="amount" data-label="টাকা">' + bnTaka(row.amount) + '</td>' +
       '<td data-label="অবস্থা"><span class="directory-pill">' + statusLabel[row.status] + '</span>' +
       '<small>এন্ট্রি: ' + escapeHtml(row.requester || '') + (detail ? ' · ' + escapeHtml(detail) : '') + '</small>' +
       (actions.length ? '<div class="expense-actions">' + actions.join('') + '</div>' : '') + '</td></tr>';
   }).join('');
-  const form = '<details class="expense-entry"' + (error ? ' open' : '') + '><summary>নতুন খরচ এন্ট্রি</summary>' +
-    '<form method="post" action="/reports/expenses" data-expense-form data-cash="' + escapeHtml(data.cash ?? 0) +
+  const form = '<details class="expense-entry" open><summary>নতুন খরচ এন্ট্রি</summary>' +
+    '<form method="post" action="/reports/expenses" enctype="multipart/form-data" data-expense-form data-cash="' + escapeHtml(data.cash ?? 0) +
     '" data-bank="' + escapeHtml(data.bank ?? 0) + '">' +
     '<input type="hidden" name="action" value="record">' +
     '<input type="hidden" name="request_id" value="' + randomUUID() + '">' +
@@ -7369,6 +7453,11 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     '</fieldset>' +
     '<div class="member-field-wide"><label for="expense-note">নোট</label><input id="expense-note" name="note" maxlength="300" required value="' +
     escapeHtml(values.note || '') + '"></div>' +
+    '<div class="member-field-wide expense-photo-field"><label for="expense-photo">রসিদের ছবি (ঐচ্ছিক)</label>' +
+    '<div class="expense-photo-control"><img data-expense-photo-preview alt="রসিদের ছবি" hidden>' +
+    '<button type="button" class="expense-photo-qr" data-expense-qr>QR দিয়ে</button><label class="expense-photo-picker" for="expense-photo">📷 ফাইল থেকে</label><input id="expense-photo" name="photo" type="file" accept="image/jpeg,image/png"></div>' +
+    '<div class="expense-qr-panel" data-expense-qr-panel hidden><img data-expense-qr-image alt="রসিদের ছবি পাঠানোর QR" width="200" height="200"><p data-expense-qr-status role="status"></p><button type="button" data-expense-qr-close>বন্ধ করুন</button></div>' +
+    '<small>JPG বা PNG · সর্বোচ্চ ২ মেগাবাইট</small></div>' +
     '</div>' +
     '<section class="expense-preview" aria-label="জার্নাল প্রাক্‌হিসাব"><h3>জার্নাল প্রাক্‌হিসাব</h3>' +
     '<table><thead><tr><th scope="col">খাত</th><th scope="col">ডেবিট</th><th scope="col">ক্রেডিট</th></tr></thead><tbody>' +
@@ -7381,7 +7470,7 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     '<p data-expense-warning role="alert"></p><p class="member-meta" data-expense-route>' +
     '৳৫,০০০ বা কম হলে সরাসরি পোস্ট, বেশি হলে অন্য অ্যাডমিন/ম্যানেজারের অনুমোদনের পর পোস্ট।</p></section>' +
     '<div class="expense-submit"><label><input type="checkbox" name="confirm" value="yes" required> তারিখ, খাত ও টাকা মিলিয়ে দেখেছি</label>' +
-    '<button type="submit">খরচ সংরক্ষণ করুন</button></div></form></details>';
+    '<button type="submit">জার্নাল দেখে পোস্ট করুন</button></div></form></details>';
   return renderWorkspace('খরচ এন্ট্রি ও অনুমোদন', 'expenses', role,
     moduleFocusPanel({eyebrow:'খরচ ও দায়',
       title:Number(data.pending_count) > 0 ? 'খরচ অনুমোদন বাকি' : 'নতুন খরচ এন্ট্রি করুন',
@@ -7415,10 +7504,25 @@ async function expenseVouchers(request, response, url) {
   const today = localReportDate.format(new Date());
   let error = '', notice = '', values = {};
   if (request.method === 'POST') {
-    if (!isFormPost(request)) return send(response, 403, render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
-    const fields = await readForm(request);
-    if (!fields) return send(response, 413, render('<p>ফরমের তথ্য অনেক বড়।</p>'));
-    const action = fields.get('action');
+    const multipart = sameOrigin(request) &&
+      request.headers['content-type']?.split(';')[0] === 'multipart/form-data';
+    if (!multipart && !isFormPost(request)) return send(response, 403, render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    let fields, receiptPhoto = null, receiptType = null;
+    if (multipart) {
+      const read = await readProfilePhoto(request, 2000000, {optional:true, fields:true});
+      if (read.status) {
+        error = 'রসিদের ছবি ২ মেগাবাইটের মধ্যে JPG বা PNG দিন, অথবা ছবি ছাড়া সংরক্ষণ করুন।';
+        fields = new URLSearchParams();
+      } else {
+        fields = read.fields;
+        receiptPhoto = read.photo;
+        receiptType = read.type;
+      }
+    } else {
+      fields = await readForm(request);
+      if (!fields) return send(response, 413, render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    }
+    const action = error ? '' : fields.get('action');
     const validKey = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
       .test(fields.get('request_id') ?? '');
     try {
@@ -7438,7 +7542,9 @@ async function expenseVouchers(request, response, url) {
         } else {
           await query('SELECT vidyanidhi.record_expense(' + singleSociety + ',' + session.accountId +
             ",'" + fields.get('request_id') + "'::uuid," + sqlText(day) + '::date,' +
-            sqlText(account) + ',' + sqlText(method) + ',' + amount + ',' + sqlText(note) + ');');
+            sqlText(account) + ',' + sqlText(method) + ',' + amount + ',' + sqlText(note) + ',' +
+            (receiptPhoto ? "decode('" + receiptPhoto.toString('base64') + "','base64')," + sqlText(receiptType)
+              : 'NULL,NULL') + ');', receiptPhoto ? {timeout:8000, maxBuffer:1024*1024} : undefined);
           return redirect(response, '/reports/expenses?saved=' +
             (Number(amount) > 5000 ? 'pending' : 'posted'));
         }
@@ -7466,7 +7572,7 @@ async function expenseVouchers(request, response, url) {
             "'::uuid," + sqlText(reason) + ');');
           return redirect(response, '/reports/expenses?saved=reversed');
         }
-      } else error = 'কাজটি বোঝা যায়নি। পাতা আবার খুলুন।';
+      } else if (!error) error = 'কাজটি বোঝা যায়নি। পাতা আবার খুলুন।';
     } catch (failure) {
       const messages = {
         '42501':'খরচ এন্ট্রি শুধু অ্যাডমিন ও ম্যানেজারের জন্য।',
@@ -7502,7 +7608,8 @@ async function expenseVouchers(request, response, url) {
     "'rows',(SELECT coalesce(json_agg(r ORDER BY r.pending_first DESC,r.id DESC),'[]'::json) FROM (",
     'SELECT e.id::text,e.entry_day::text,e.account_code,e.payment_method,e.amount::text,e.note,e.status,',
     'e.requested_by::text,coalesce(nullif(btrim(req.display_name),\'\'),req.username) AS requester,',
-    'e.journal_id::text,e.reverses_id::text,e.reversal_reason,e.decision_note,(e.status=\'pending\') AS pending_first',
+    'e.journal_id::text,e.reverses_id::text,e.reversal_reason,e.decision_note,(e.status=\'pending\') AS pending_first,',
+    'e.receipt_photo IS NOT NULL AS has_receipt_photo',
     'FROM actor JOIN vidyanidhi.expense_vouchers e USING(society_id)',
     'JOIN vidyanidhi.staff_accounts req ON (req.society_id,req.id)=(e.society_id,e.requested_by)',
     'ORDER BY (e.status=\'pending\') DESC,e.id DESC LIMIT 100) r)) FROM actor;',
@@ -7510,6 +7617,30 @@ async function expenseVouchers(request, response, url) {
   if (!data) return send(response, 403, render('<p>খরচ এন্ট্রি শুধু অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
   return send(response, error ? 400 : 200,
     expensePage(data, access.role, session.accountId, {error, notice, today, values}));
+}
+
+// Beat 54: receipt photo, admin/manager only (same scope as the voucher
+// list). Credit officers never receive the bytes.
+async function expenseReceiptPhoto(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (!['admin','manager'].includes(access.role)) {
+    return send(response, 403, render('<p>রসিদের ছবি শুধু অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+  }
+  const id = url.searchParams.get('id');
+  if (!validRecordId(id)) return send(response, 404, '');
+  const image = await query(
+    'SELECT e.receipt_photo_type,encode(e.receipt_photo,\'base64\') FROM vidyanidhi.expense_vouchers e ' +
+    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=e.society_id AND actor.id=' + session.accountId +
+    " AND actor.enabled AND NOT actor.password_change_required AND actor.role IN ('admin','manager')" +
+    ' WHERE e.society_id=' + singleSociety + ' AND e.id=' + id + ' AND e.receipt_photo IS NOT NULL;',
+    {maxBuffer: 4*1024*1024, timeout: 8000});
+  if (!image) return send(response, 404, '');
+  const [type, bytes] = image.split('|');
+  return send(response, 200, Buffer.from(bytes, 'base64'), type);
 }
 
 async function monthlyPayables(request,response,url) {
@@ -9084,6 +9215,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname==='/reports/opening-balances/template' && request.method==='GET') return await openingTemplate(request,response,url);
     if (url.pathname === '/reports/opening-balances' && ['GET','POST'].includes(request.method)) return await openingBalanceReview(request,response);
     if (url.pathname === '/reports/monthly-payables' && ['GET','POST'].includes(request.method)) return await monthlyPayables(request,response,url);
+    if (url.pathname === '/reports/expenses/receipt' && request.method === 'GET') return await expenseReceiptPhoto(request,response,url);
     if (url.pathname === '/reports/expenses' && ['GET','POST'].includes(request.method)) return await expenseVouchers(request,response,url);
     if (url.pathname === '/reports/closing' && ['GET','POST'].includes(request.method)) return await closingOverview(request,response,url);
     if (url.pathname === '/reports/annual' && request.method === 'GET') return await annualAudit(request,response,url);

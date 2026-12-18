@@ -2866,3 +2866,12 @@ body.screenshot-shell.aurora-shell .screenshot-topbar .session button{background
 .screenshot-sidebar .simple-navigation .simple-nav-icon{flex:0 0 1.4rem;width:1.4rem;text-align:center}
 .screenshot-sidebar .sidebar-officer-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .screenshot-sidebar .sidebar-officer-card small{overflow-wrap:normal}
+.screenshot-topbar .desk-header-pop{display:none}
+.expense-photo-control{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem}
+.expense-photo-control img,.expense-receipt-thumb img{width:5rem;height:4rem;object-fit:contain;border:1px dashed #c9a24a;border-radius:.6rem;background:#f9f7ef}
+.expense-photo-control img[hidden],.expense-qr-panel[hidden]{display:none}
+.expense-photo-control .expense-photo-picker,.expense-photo-control .expense-photo-qr{display:inline-flex;align-items:center;justify-content:center;min-height:2.6rem;padding:.45rem .8rem;border-radius:.6rem;border:1px solid #dce6df;background:#edf2eb;color:#285544;font-weight:650;cursor:pointer;box-shadow:none}
+.expense-photo-control input[type=file]{max-width:100%;font-size:.8rem}
+.expense-qr-panel{margin-top:.65rem;padding:1rem;border-radius:.9rem;background:#f0f4ed;border:1px solid #dce6df;text-align:center}
+.expense-qr-panel img{display:block;margin:0 auto .5rem;background:white;border:1px solid #d6e2d8;border-radius:.7rem}
+.expense-receipt-thumb{display:inline-flex;margin-top:.4rem}

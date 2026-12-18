@@ -908,7 +908,7 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
 
     // Expense journal preview mirrors amount, warns past cash, routes >5000.
     await page.goto(origin + '/expenses');
-    await page.locator('.expense-entry summary').click();
+    if (!(await page.locator('.expense-entry').getAttribute('open')) && await page.locator('.expense-entry').getAttribute('open') === null) await page.locator('.expense-entry summary').click();
     await page.locator('#expense-amount').fill('৬০০০');
     assert.match(await page.locator('[data-expense-warning]').textContent(), /সতর্কতা/);
     assert.match(await page.locator('[data-expense-route]').textContent(), /অনুমোদনের পর/);

@@ -28,7 +28,7 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
   assert.equal(Number(sql('SELECT count(*) FROM vidyanidhi.schema_migrations;')), files.length);
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '73');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '74');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
