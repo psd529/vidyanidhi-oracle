@@ -2947,17 +2947,16 @@ function permissionToggle(action,scope,id,kind,label,on) {
 }
 
 function officerPanel({error='',created='',createdId='',password='',temporaryNotice=null,accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false,draft={},permissionsSaved=false} = {}) {
-  const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const managerOptions=accounts.filter(account=>account.role==='manager' && account.enabled);
   const selected=accounts.find(account=>account.id===edit);
   const collectionEnabled=account=>account.role==='credit_officer' || account.can_collect_members;
   const actions=account=>'<div class="officer-row-actions"><a class="permission-action" href="'+officerPermissionsPath+'?edit='+account.id+'#permission-editor">✎ অনুমতি</a></div>';
   const rows=accounts.map(account=>'<tr><td data-label="অফিসারের নাম"><a href="/admin/officer?id='+account.id+'"><strong>'+
     escapeHtml(staffLabel(account))+'</strong></a><small>'+escapeHtml(account.email)+'</small></td><td data-label="পদবি">'+officeRoles[account.role]+
-    '</td><td data-label="সদস্য সংখ্যা">'+number.format(account.member_count)+' জন সদস্য</td><td data-label="অবস্থা"><span class="permission-status'+(account.enabled&&!account.password_change_required?'':' off')+'">'+
+    '</td><td data-label="অবস্থা"><span class="permission-status'+(account.enabled&&!account.password_change_required?'':' off')+'">'+
     (account.enabled?(account.password_change_required?'পাসওয়ার্ড বদল বাকি':'সক্রিয়'):'নিষ্ক্রিয়')+'</span></td><td data-label="কাজ">'+actions(account)+'</td></tr>').join('');
   const table='<div class="directory-frame"><div class="directory-table-wrap"><table class="directory-table permission-roster"><thead><tr>'+
-    ['অফিসারের নাম','পদবি','সদস্য সংখ্যা','অবস্থা','কাজ'].map(label=>'<th scope="col">'+label+'</th>').join('')+
+    ['অফিসারের নাম','পদবি','অবস্থা','কাজ'].map(label=>'<th scope="col">'+label+'</th>').join('')+
     '</tr></thead><tbody>'+rows+'</tbody></table>'+(rows?'':'<p class="approval-empty">এখনও কর্মকর্তা যুক্ত হয়নি।</p>')+'</div></div>';
   const switchEditor=(kind,label,value)=>'<input type="hidden" name="previous_'+kind+'" value="'+(value?'1':'0')+'"><label class="permission-draft-switch"><span>'+escapeHtml(label)+'</span><input type="checkbox" name="permission_'+kind+'" value="1" role="switch" aria-label="'+escapeHtml(label)+'"'+(value?' checked':'')+'><span class="permission-draft-track" aria-hidden="true"></span></label>';
   const editor=selected?'<section class="permissions-editor" id="permission-editor"><div class="permission-panel-heading"><div><h2>'+escapeHtml(staffLabel(selected))+'</h2><p>'+officeRoles[selected.role]+'</p></div><a class="permission-close" href="'+officerPermissionsPath+'" aria-label="প্যানেল বন্ধ করুন">×</a></div>'+
@@ -2988,7 +2987,6 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
       '<p>অ্যাকাউন্ট নিষ্ক্রিয় আছে — তিনি লগইন করতে পারছেন না। পাসওয়ার্ড রিসেটের আগে সক্রিয় করুন।</p>'+
       form('enable','বুঝেছি — তিনি আবার লগইন করতে পারবেন','অ্যাকাউন্ট সক্রিয় করুন'))+'</section>';
   }
-  const configuration=Object.hasOwn(settings,'shared_pc_mode')?officeSettingsControls(settings,adminSettingsPath,'permissions-settings'):'';
   const emailFeedback=fieldError('office-email',draft.errors?.email);
   const nameFeedback=fieldError('officer-name',draft.errors?.name);
   const form=add?'<section class="permissions-editor officer-create" id="new-officer"><h2>নতুন অফিসার যুক্ত করুন</h2>'+
@@ -3017,7 +3015,7 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
     '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
     (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+
     ((confirmation||form||aux||editor)?'<div class="permissions-roster-layout">'+table+
-      '<div class="permissions-side-panel">'+confirmation+form+aux+editor+'</div></div>':table)+configuration,
+      '<div class="permissions-side-panel">'+confirmation+form+aux+editor+'</div></div>':table),
     {directory:{action:created||add?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
 }
 
