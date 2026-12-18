@@ -559,7 +559,7 @@ test('permission switch shows stored value, QR photo survives failed save, dead 
   assert.equal((source.match(/claimTransferredPhoto\(request,session,'(officer|member)'/g)||[]).length,2);
   assert.match(source,/!\(await consumeTransferredPhoto\(request,session,'nid',''\)\)/);
   // Alt+O works off-dashboard via the sidebar switch link.
-  assert.match(source,/sidebar-officer-switch[\s\S]{0,200}officer-switch/);
+  assert.match(source,/topbar-officer-switch[\s\S]{0,200}officer-switch/);
   // Empty search explains itself instead of a blank page.
   assert.match(source,/সদস্যের নাম, নম্বর বা রসিদ নম্বর লিখে খুঁজুন/);
 

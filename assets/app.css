@@ -2184,7 +2184,7 @@ body.screenshot-shell{background:#f4f6f1!important;color:#14201a}
   .keypad-wrap.is-active .hold-confirm{display:block}
 }
 /* Officer identity + switch */
-.topbar-officer-switch{display:none}
+.topbar-officer-switch{display:inline-flex;align-items:center;min-height:44px;padding:.35rem .7rem;border-radius:999px;background:#eef6f1;color:#0a5c46;font-weight:850;text-decoration:none;white-space:nowrap}
 .collection-operator{background:#eef6f1;border:1px solid #cfe3d8;border-radius:.8rem;padding:.55rem .8rem;font-weight:700;color:#0a5c46}
 .mobile-officer-switch{display:flex;align-items:center;gap:.4rem;min-height:3.2rem;padding:.45rem .55rem;background:#eef6f1;color:#104d3f;border-radius:1rem;font-weight:800;text-decoration:none}
 .officer-switch-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.8rem;margin-top:.8rem}
@@ -2899,3 +2899,10 @@ body.screenshot-shell.aurora-shell .screenshot-topbar .session button{background
 
 .video-collection-desk:not(:has(.video-collection-members:not([hidden]))){grid-template-columns:minmax(0,1fr)}
 .collection-today-card:has(.video-collection-members[hidden]){display:none}
+
+.approval-tools .loan-list-filters{display:flex;align-items:end;flex-wrap:wrap;gap:.5rem;max-width:100%;margin:0}
+.loan-list-filters label{display:grid;min-width:0;flex:1 1 9rem;gap:.2rem}
+.loan-list-filters select{min-width:0;max-width:100%;margin:0}
+.loan-list-filters button{margin:0}
+.loan-pending-filter{display:inline-flex;padding:.45rem .75rem;border-radius:999px;background:#eef2e9;color:#174d3a;text-decoration:none}
+.loan-pending-filter[aria-current=true]{background:#e6c574;color:#173a2b}

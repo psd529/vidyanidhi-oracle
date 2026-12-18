@@ -937,6 +937,15 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     assert.equal(await page.locator('#expense-note').inputValue(),'রসিদের খসড়া');
     assert.equal(await page.locator('#expense-amount').inputValue(),'৬০০০');
 
+    await page.reload();
+    await page.locator('[data-expense-qr]').click();
+    await page.locator('[data-expense-photo-preview]').waitFor({state:'visible'});
+    await page.locator('.topbar-officer-switch').click();
+    const receiptDraftPrompt = page.getByRole('dialog',{name:'সংরক্ষণ হয়নি এমন লেখা আছে'});
+    await receiptDraftPrompt.waitFor({state:'visible'});
+    await receiptDraftPrompt.getByRole('button',{name:'ফিরে যান'}).click();
+    assert.equal(await page.locator('#expense-photo').evaluate(input=>input.files[0]?.name),'receipt.png');
+
     // Stepped member form: one step visible, validation blocks empty next.
     await page.goto(origin + '/member');
     assert.equal(await page.locator('fieldset[data-step]:visible').count(), 1);

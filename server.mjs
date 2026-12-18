@@ -686,14 +686,10 @@ function mobileWorkspaceNavigation(role, active) {
       '<span class="mobile-tab-icon" aria-hidden="true">'+section.icon+'</span>'+section.label+'</a>';
   });
   const moreCurrent = sections.some(section => !section.primary && section.key===currentSection);
-  const switchLink = canSwitchOfficerRole(role)
-    ? '<a class="mobile-officer-switch" href="/office#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদলুন <small data-officer-name>'+officeRoles[role]+'</small></a>'
-    : '';
   return '<nav class="mobile-navigation" aria-label="মোবাইল নেভিগেশন">'+tabs.join('')+
     '<details class="mobile-more"'+(moreCurrent?' data-current':'')+'><summary class="mobile-tab">'+
     '<span class="mobile-tab-icon" aria-hidden="true">⋯</span><span class="mobile-more-label">আরও</span><span class="mobile-close-label">বন্ধ</span></summary>'+
      '<div class="mobile-menu-panel"><div class="mobile-menu-heading"><strong>সব বিভাগ</strong><small>অফিস ডেস্ক, রসিদ, বরাদ্দ, ঋণ, সঞ্চয়, হিসাব ও সতর্কতা</small></div>'+
-    switchLink+
     '<div class="nav section-nav">'+sectionNavigation(role,active,{expandAll:true})+'</div></div></details></nav><script>'+mobileNavigationScript+'</script>';
 }
 
@@ -967,7 +963,7 @@ function protectOfficeForms() {
     dot.addEventListener('pointerover',show); dot.addEventListener('focus',show); dot.addEventListener('click',show);
   }
   const switchPanel=document.getElementById('officer-switch');
-  const switchLink=document.querySelector('.sidebar-officer-switch,.topbar-officer-switch,.mobile-officer-switch');
+  const switchLink=document.querySelector('.topbar-officer-switch');
   const dirtyForms=new Set();
   document.addEventListener('input',event=>{
     if(event.isTrusted && event.target.form?.method==='post') dirtyForms.add(event.target.form);
@@ -1011,17 +1007,15 @@ function protectOfficeForms() {
     const dialog=document.createElement('dialog');
     dialog.className='officer-switch-dialog';
     dialog.setAttribute('aria-label','এক পিসিতে অফিসার বদল');
-    const opener=document.createElement('button');
-    opener.type='button';
-    opener.className='officer-switch-trigger';
-    opener.textContent='⇄ অফিসার বদলুন';
-    switchPanel.before(opener);
+
     document.body.append(dialog);
     dialog.append(switchPanel);
-    opener.addEventListener('click',openSwitch);
     switchPanel.querySelector('[data-switch-close]').hidden=false;
     switchPanel.querySelector('[data-switch-close]').addEventListener('click',()=>dialog.close());
     dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
+    dialog.addEventListener('close',()=>{
+      if(location.hash==='#officer-switch') history.replaceState(history.state,'',location.pathname+location.search);
+    });
     const cards=[...switchPanel.querySelectorAll('[data-officer-switch]')];
     let position=Math.max(0,cards.findIndex(card=>card.hasAttribute('aria-current')));
     const place=(index, focus=false)=>{
@@ -1051,14 +1045,18 @@ function protectOfficeForms() {
       place(index,true);
     }));
   }
-  for(const link of document.querySelectorAll('.sidebar-officer-switch,.topbar-officer-switch,.mobile-officer-switch')){
-    link.addEventListener('click',event=>{
+  if(switchLink){
+    switchLink.addEventListener('click',event=>{
       if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
       event.preventDefault();
       openSwitch();
     });
   }
-  if(location.hash==='#officer-switch' && switchPanel?.parentElement instanceof HTMLDialogElement)openSwitch();
+  const openAnchoredSwitch=()=>{
+    if(location.hash==='#officer-switch' && switchPanel?.parentElement instanceof HTMLDialogElement)openSwitch();
+  };
+  window.addEventListener('hashchange',openAnchoredSwitch);
+  openAnchoredSwitch();
   document.addEventListener('keydown',event=>{
     if(!event.altKey||event.key.toLowerCase()!=='o')return;
     if(!switchPanel && !switchLink)return;
@@ -1189,6 +1187,7 @@ function protectOfficeForms() {
               const files = new DataTransfer();
               files.items.add(new File([blob],blob.type==='image/png'?'receipt.png':'receipt.jpg',{type:blob.type}));
               receipt.files = files.files;
+              dirtyForms.add(form);
               receipt.dispatchEvent(new Event('change',{bubbles:true}));
               qrPanel.hidden = true;
               qrButton.disabled = false;
@@ -1212,6 +1211,7 @@ function protectOfficeForms() {
         event.preventDefault();
         return;
       }
+      dirtyForms.delete(form);
       qrRun++;
       qrPanel.hidden = true;
       qrButton.disabled = false;
@@ -1869,7 +1869,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     <aside class="screenshot-sidebar">
       <a class="brand screenshot-brand" href="${role==='admin'?'/office/admin-dashboard':'/office'}"><img class="brand-mark" src="${logoPath}" alt="" width="44" height="44"><span><strong>বিদ্যানিধি</strong><small>সঞ্চয় ও ঋণদান সমবায় সমিতি</small></span></a>
       <nav class="nav desktop-navigation simple-navigation" aria-label="প্রধান মেনু">${links}</nav>
-      <div class="sidebar-officer-card"><span class="sidebar-officer-avatar" data-officer-avatar aria-hidden="true">${officeRoles[role].slice(0,1)}</span><span><strong data-officer-name>${officeRoles[role]}</strong><small><span data-officer-role>${officeRoles[role]}</span>${showOfficerSwitch?' · অফিসার বদল: Alt+O':''}</small></span>${showOfficerSwitch?'<a class="sidebar-officer-switch" href="/office#officer-switch" aria-label="অফিসার বদলুন">⇄</a>':''}</div>
+      <div class="sidebar-officer-card"><span class="sidebar-officer-avatar" data-officer-avatar aria-hidden="true">${officeRoles[role].slice(0,1)}</span><span><strong data-officer-name>${officeRoles[role]}</strong><small><span data-officer-role>${officeRoles[role]}</span>${showOfficerSwitch?' · অফিসার বদল: Alt+O':''}</small></span></div>
     </aside>
     ${mobileWorkspaceNavigation(role,currentNav)}
     <div class="screenshot-main">
@@ -8055,13 +8055,17 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
     ['চলতি মাসে অনুমোদিত',bn.format(stats.approved)+'টি','অনুমোদন → বিতরণ'],
     ['সর্বোচ্চ ঋণ চক্র',Number(stats.max_cycle)?loanOrdinal(stats.max_cycle)+' ঋণ':bn.format(0),'চক্র ইতিহাস'],
   ]});
-  const segment = (key,value,label) => '<a href="'+href({[key]:value})+'"'+((String(filters[key]||'')===String(value))?' aria-current="true"':'')+'>'+label+'</a>';
-  const officers = role==='credit_officer'?'':'<nav class="directory-segments approval-officers" aria-label="অফিসার ফিল্টার"><span>অফিসার ফিল্টার</span>'+
-    segment('officer','','সকল')+staff.map(item=>segment('officer',item.id,escapeHtml(staffLabel(item)))).join('')+'</nav>';
-  const cycles = '<nav class="directory-segments" aria-label="ঋণ চক্র"><span>ঋণ চক্র</span>'+segment('cycle','','সকল')+
-    [...new Set([1,2,3,4,...(stats.cycles || []),Number(filters.cycle)])].filter(Boolean).sort((a,b)=>a-b).map(value=>segment('cycle',value,loanOrdinal(value)+' ঋণ')).join('')+'</nav>';
-  const pending = '<nav class="directory-segments" aria-label="আবেদন অবস্থা"><span>অবস্থা</span><a href="'+href({pending:''})+'"'+(!filters.pending?' aria-current="true"':'')+'>সকল</a><a href="'+href({pending:'1'})+'"'+
-    (filters.pending?' aria-current="true"':'')+'>সিদ্ধান্ত বাকি</a></nav>';
+  const option = (key,value,label) => '<option value="'+escapeHtml(value)+'"'+
+    (String(filters[key]||'')===String(value)?' selected':'')+'>'+escapeHtml(label)+'</option>';
+  const officerOptions = role==='credit_officer'?'':'<label>অফিসার<select name="officer">'+
+    option('officer','','সব অফিসার')+staff.map(item=>option('officer',item.id,staffLabel(item))).join('')+'</select></label>';
+  const cycleOptions = [...new Set([1,2,3,4,...(stats.cycles || []),Number(filters.cycle)])]
+    .filter(Boolean).sort((a,b)=>a-b).map(value=>option('cycle',value,loanOrdinal(value)+' ঋণ')).join('');
+  const filterForm = '<form method="get" action="/loans" class="loan-list-filters">'+officerOptions+
+    '<label>ঋণ চক্র<select name="cycle">'+option('cycle','','সব চক্র')+cycleOptions+'</select></label>'+
+    (filters.pending?'<input type="hidden" name="pending" value="1">':'')+'<button type="submit">দেখুন</button></form>';
+  const pending = '<a class="loan-pending-filter" href="'+href({pending:filters.pending?'':'1'})+'"'+
+    (filters.pending?' aria-current="true"':'')+'>'+(filters.pending?'সব আবেদন দেখুন':'সিদ্ধান্ত বাকি')+'</a>';
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(n=>n>=1&&n<=last).sort((a,b)=>a-b);
   const pageLink = (n,label) => '<a href="'+href({page:n})+'"'+(n===page && label===bn.format(n)?' aria-current="page"':'')+'>'+label+'</a>';
   const pagination = '<div class="directory-pagination"><span>'+(total?bn.format((page-1)*directoryPageSize+1)+' থেকে '+bn.format((page-1)*directoryPageSize+rows.length)+' দেখানো হচ্ছে (মোট '+bn.format(total)+')':'মোট ০টি আবেদন')+
@@ -8072,9 +8076,8 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
     '<span><strong>'+escapeHtml(stats.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>';
   const picker = '/loans/new';
   return renderWorkspace('ঋণ আবেদন, অনুমোদন ও চক্র','loans',role,
-    '<p class="desk-date">আবেদন → যাচাই → সিদ্ধান্ত → বিতরণ → কিস্তি → পরিশোধ</p>'+
     cards+
-    '<section class="directory-frame"><div class="directory-filters approval-tools">'+officers+cycles+pending+
+    '<section class="directory-frame"><div class="directory-filters approval-tools">'+filterForm+pending+
     '<a class="directory-primary" href="'+picker+'">＋ নতুন ঋণ আবেদন</a></div>'+
     '<div class="directory-table-wrap"><table class="directory-table approval-table"><thead><tr>'+
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+
