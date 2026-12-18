@@ -6848,11 +6848,11 @@ function renderAllocationPreview() {
     const output = field.form.querySelector('#allocation-preview');
     const container = field.closest('tr') || field.form;
     const parts = container.querySelectorAll('[data-collection-part]');
-    const { warning, summary, checkbox } = confirmations.get(field);
+    const { warning, summary, checkbox, alwaysConfirm } = confirmations.get(field);
     if (reset) checkbox.checked = false;
     warning.hidden = true;
-    checkbox.required = false;
-    checkbox.disabled = true;
+    checkbox.required = alwaysConfirm;
+    checkbox.disabled = !alwaysConfirm;
     if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(text) || Number(text)<=0) {
       if (output) { output.textContent=''; output.classList.remove('allocation-chip','chip-green','chip-amber','chip-gold'); }
       for (const part of parts) part.textContent=part.dataset.original || taka(0);
@@ -6933,10 +6933,10 @@ function renderAllocationPreview() {
     const summary = document.createElement('div');
     summary.setAttribute('role','status');
     const label = document.createElement('label');
-    // Profile form already renders a named confirmation checkbox server-side;
-    // reuse it so there is exactly one tick. Desk rows keep their own always-on
-    // tick plus this >=2x-due warning tick, both submitted as allocation_confirmed.
-    const existing = field.id === 'amount' ? field.form.querySelector('input[name="allocation_confirmed"]') : null;
+    // Reuse the server-rendered confirmation in both entry paths. A large
+    // payment must show the warning without requiring a duplicate tick.
+    const existing = field.form.querySelector('input[name="allocation_confirmed"]');
+    const alwaysConfirm = Boolean(existing?.required);
     const checkbox = existing || document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.name = 'allocation_confirmed';
@@ -6946,7 +6946,7 @@ function renderAllocationPreview() {
     const submit = field.form.querySelector('button[type="submit"],button:not([type]),input[type="submit"]');
     if (submit) submit.before(warning);
     else field.form.append(warning);
-    confirmations.set(field,{warning,summary,checkbox});
+    confirmations.set(field,{warning,summary,checkbox,alwaysConfirm});
     checkbox.addEventListener('change',()=>syncGate(field));
     field.addEventListener('input',()=>update(field,true));
     field.addEventListener('focus',()=>{
