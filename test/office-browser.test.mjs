@@ -143,12 +143,12 @@ test('collection form keeps its draft across expiry and requires allocation conf
 test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and work', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
   const { chromium } = await import('playwright');
   const session = html => html.replace('name="office-session" content=""','name="office-session" content="9:1800000"');
-  // Manager KPI: ১২টি with note অবশিষ্ট ৳৫,০০০ must not merge into ১,২৫,০০০,
-  // and ৳১,২৫০.৫৫ must keep its paisa after the count-up finishes.
+  // The video dashboard shows cash, bank and today's collections. Paisa and
+  // the member-count note must survive the count-up animation.
   const manager = session(officeDashboard('manager','2026-12-15',{
     display_name:'পরীক্ষা ম্যানেজার',has_photo:false,active_members:154,collected_members:10,
     total:'1250.55',savings_total:'42000',active_loans:12,outstanding:'5000',
-    cash:null,bank:null,pending:0,new_members:0,loans:0,arrears_count:0,
+    cash:'13000',bank:'42000',pending:0,new_members:0,loans:0,arrears_count:0,
     unassigned:0,opening_posted:true,incomplete:0,officers:[],recent:[],
     weekly:[{day:'2026-12-14',amount:1000},{day:'2026-12-15',amount:1250.55}],
   },'9','',true));
@@ -194,8 +194,8 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     await page.waitForTimeout(1200); // count-up runs 900ms
     assert.deepEqual(
       await page.locator('.dashboard-kpis dd > span').allTextContents(),
-      ['৳১,২৫০.৫৫','৳৪২,০০০','১২টি']);
-    assert.equal(await page.locator('.dashboard-kpis dd > small').nth(2).textContent(),'অবশিষ্ট ৳৫,০০০');
+      ['৳১৩,০০০','৳৪২,০০০','৳১,২৫০.৫৫']);
+    assert.match(await page.locator('.dashboard-kpis dd > small').nth(2).textContent(),/১০ জন সদস্য/);
     assert.equal(await page.locator('.tree-core strong').textContent(),'৳১,২৫০.৫৫');
 
     await page.setViewportSize({width:360,height:800}); // keypad/hold are mobile-only by CSS
@@ -613,6 +613,7 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     await fields.nth(0).focus();
     assert.equal(await page.locator('.keypad-wrap.is-active').count(), 1, 'one keypad at a time');
     await fields.nth(0).fill('৭০০');
+    await page.locator('.video-collection-members button').nth(1).click();
     await fields.nth(1).focus();
     assert.equal(await page.locator('.keypad-wrap.is-active').count(), 1);
     assert.equal(await fields.nth(0).getAttribute('inputmode'), 'decimal');
