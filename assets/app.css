@@ -2844,4 +2844,10 @@ body.screenshot-shell.aurora-shell .screenshot-topbar .session button{background
 .permissions-page .permissions-side-panel label,.permissions-page .permissions-side-panel .permission-draft-switch{color:#173a2b}
 .sidebar-officer-card>span:not(.sidebar-officer-avatar){min-width:0;flex:1;overflow-wrap:anywhere}
 .sidebar-officer-avatar{flex:none}
+@media screen and (max-width:720px){
+  .motion-workspace .officer-dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+  .motion-workspace .officer-dashboard-kpis>div:first-child{grid-column:1/-1;background:linear-gradient(145deg,#123e32,#08634d);color:#fff;min-height:7rem}
+  .motion-workspace .officer-dashboard-kpis>div:first-child :is(dt,a,dd,small){color:#fff}
+  .motion-workspace .officer-dashboard-kpis>div:first-child dd>span{font-size:1.8rem}
+}
 @media(prefers-reduced-motion:reduce){.permission-draft-track,.permission-draft-track::after{transition:none}}

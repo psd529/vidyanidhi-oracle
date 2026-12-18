@@ -171,7 +171,7 @@ test('dashboard shows one focus, three numbers, and folds details', () => {
   assert.equal((admin.match(/<dl class="admin-kpis">[\s\S]*?<\/dl>/)?.[0].match(/class="admin-card"/g) || []).length, 5);
   assert.match(admin, /আজকের আদায়[\s\S]*গতকালের চেয়ে \+২৫%[\s\S]*আজ বিতরণ[\s\S]*বকেয়া কিস্তি[\s\S]*নগদ স্থিতি[\s\S]*ঝুঁকি\/বীমা তহবিল[\s\S]*মাসিক আদায় \(গত ৬ মাস\)/);
   assert.doesNotMatch(admin, /আদায়ের হার|লক্ষ্য ৯৫/);
-  assert.match(admin, /হিসাব-বৃক্ষ[\s\S]*আদায়ের ফল[\s\S]*সঞ্চয়ের ডাল[\s\S]*ঋণের ডাল[\s\S]*সদস্যের পাতা[\s\S]*শিকড় = প্রারম্ভিক হিসাব · কাণ্ড = ক্যাশবুক/);
+  assert.doesNotMatch(admin, /হিসাব-বৃক্ষ/);
   assert.match(admin, /অনুমোদনের অপেক্ষায়[\s\S]*লাইভ স্টাফ/);
   assert.match(admin, /<details class="dashboard-more"><summary>আরও তথ্য দেখুন<\/summary>/);
 
@@ -181,8 +181,8 @@ test('dashboard shows one focus, three numbers, and folds details', () => {
     weekly:[{day:'2026-12-15',amount:1500}],
   },'7','',true);
   assert.match(officer, /আদায় শুরু করুন[\s\S]*৭ জন সদস্যের আদায় এখনো বাকি/);
-  assert.match(officer, /হিসাব-বৃক্ষ[\s\S]*আদায়ের ফল[\s\S]*সদস্যের পাতা/);
-  assert.match(officer, /আমার সদস্য[\s\S]*আদায় হয়েছে[\s\S]*আজকের মোট আদায়/);
+  assert.doesNotMatch(officer, /হিসাব-বৃক্ষ/);
+  assert.match(officer, /আজকের মোট আদায়[\s\S]*বাকি[\s\S]*আদায় হয়েছে[\s\S]*বকেয়া/);
   assert.doesNotMatch(officer, /Quick Tasks|Cash in Hand|Bank Balance/);
   assert.match(officer, /<details class="dashboard-more"><summary>আরও তথ্য দেখুন<\/summary>/);
 });

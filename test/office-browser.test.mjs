@@ -196,7 +196,7 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
       await page.locator('.dashboard-kpis dd > span').allTextContents(),
       ['৳১৩,০০০','৳৪২,০০০','৳১,২৫০.৫৫']);
     assert.match(await page.locator('.dashboard-kpis dd > small').nth(2).textContent(),/১০ জন সদস্য/);
-    assert.equal(await page.locator('.tree-core strong').textContent(),'৳১,২৫০.৫৫');
+    assert.equal(await page.locator('.dashboard-tree').count(),0);
 
     await page.setViewportSize({width:360,height:800}); // keypad/hold are mobile-only by CSS
     await page.goto(origin+'/desk');
