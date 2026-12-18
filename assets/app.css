@@ -2621,6 +2621,25 @@ form.member-registration fieldset[data-step][hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.member-registration-layout fieldset[data-step]{animation:none}}
 @media (prefers-reduced-motion:reduce){.member-step-progress b{transition:none}}
 
+/* Registration composition: fixed step rail and a single spacious form card. */
+.member-registration-layout .member-wizard-sidebar{position:relative;display:flex;flex-direction:column;min-width:0;padding:1.2rem;border:1px solid #e6e8df;border-radius:1rem;background:white;box-shadow:0 .5rem 1rem #123c2d0d}
+.member-registration-layout .member-wizard-sidebar .member-steps{border:0;padding:2.35rem 0 0;box-shadow:none;gap:.85rem;background:transparent}
+.member-wizard-sidebar .member-step-progress{position:absolute;inset:.9rem 1.2rem;margin:0;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;pointer-events:none;font-size:.8rem;color:#779086}
+.member-wizard-sidebar .member-step-progress i{flex:none;height:.35rem;background:#e9eee6}
+.member-wizard-sidebar .member-step-progress b{background:linear-gradient(90deg,#e9cb78,#c9a24a)}
+.member-registration-layout .member-registration:has(.member-step-nav){display:flex;flex-direction:column;margin:0;min-height:clamp(26rem,74vh,39rem);padding:clamp(1.2rem,2.6vw,2.5rem)}
+.member-registration-layout .member-registration fieldset[data-step]{margin:0;padding:0;border:0;min-width:0}
+.member-registration-layout .member-registration legend{padding:0;margin:0 0 1.4rem;font-size:1.35rem;color:#173a2b;font-weight:800}
+.member-registration-layout .member-fields{gap:.95rem 1.2rem}
+.member-registration-layout .member-fields label{display:block;margin-bottom:.3rem}
+.member-registration-layout .member-fields input:not([type=checkbox]),.member-registration-layout .member-fields select{width:100%;border-radius:.65rem;background:#f8faf7}
+.member-registration-layout .member-step-nav{margin-top:auto;padding-top:1.5rem}
+.member-registration-layout .member-step-nav button{min-width:min(10rem,45%)}
+.member-registration-layout .member-step-nav [data-step-back]{background:#eeeee5;color:#547166}
+.member-registration-layout .member-step-nav [data-step-back]:disabled{opacity:.55}
+@media(min-width:1000px){.member-registration-layout .member-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:820px){.member-registration-layout .member-wizard-sidebar{padding:.85rem;min-height:8.5rem}.member-registration-layout .member-wizard-sidebar .member-steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem;padding:.8rem 0 1rem}.member-wizard-sidebar .member-step-progress{inset:.3rem .85rem}.member-registration-layout .member-registration:has(.member-step-nav){min-height:26rem;padding:1rem}}
+
 /* Loan installment schedule preview */
 .office-week-layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:1rem;margin:1rem 0}
 .office-week-chart,.office-week-officers{border:1px solid var(--line,#dde7e1);border-radius:1rem;background:#fff;padding:1rem}

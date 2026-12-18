@@ -1145,12 +1145,18 @@ function protectOfficeForms() {
     const bar = document.createElement('div');
     bar.className = 'member-step-progress';
     bar.innerHTML = '<span></span><i aria-hidden="true"><b></b></i>';
-    form.prepend(bar);
+    if (list) {
+      const sidebar = document.createElement('aside');
+      sidebar.className = 'member-wizard-sidebar';
+      list.before(sidebar);
+      sidebar.append(bar,list);
+    } else form.prepend(bar);
     const nav = document.createElement('div');
     nav.className = 'member-step-nav';
     nav.innerHTML = '<button type="button" data-step-back>← পেছনে</button>' +
       '<button type="button" data-step-next>পরের ধাপ →</button>';
     submit.before(nav);
+    nav.append(submit);
     const back = nav.querySelector('[data-step-back]');
     const next = nav.querySelector('[data-step-next]');
     const skipNid = form.querySelector('[data-step-skip-nid]');
@@ -1187,7 +1193,7 @@ function protectOfficeForms() {
       bar.querySelector('span').textContent =
         'ধাপ ' + bn.format(current + 1) + ' / ' + bn.format(steps.length);
       bar.querySelector('b').style.width = ((current + 1) / steps.length * 100) + '%';
-      back.hidden = current === 0;
+      back.disabled = current === 0;
       next.hidden = current === steps.length - 1;
       submit.hidden = current !== steps.length - 1;
     };
@@ -4051,13 +4057,13 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
       : role === 'manager' && item.role === 'credit_officer'));
   const officerField =
     (assignable.length
-      ? '<div class="member-fields"><label for="member-officer-assign">আদায়ের অফিসার (ঐচ্ছিক)</label>' +
+      ? '<div><label for="member-officer-assign">আদায়ের অফিসার (ঐচ্ছিক)</label>' +
         '<select id="member-officer-assign" name="officer_id"><option value="">এখন বরাদ্দ নয় — পরে বরাদ্দ করুন</option>' +
         assignable.map(item => '<option value="' + escapeHtml(item.id) + '"' +
           (draft.get('officer_id') === String(item.id) ? ' selected' : '') + '>' +
           escapeHtml(item.display_name || item.username) + ' · ' + officeRoles[item.role] + '</option>').join('') +
-        '</select></div><p class="member-meta">অফিসার বেছে দিলে সদস্য তৈরির সঙ্গেই বরাদ্দ হবে; না বাছলে পরে দ্রুত বরাদ্দ থেকে দেওয়া যাবে।</p>'
-      : '<p class="member-meta">' + (canAssign
+        '</select></div><p class="member-meta member-field-wide">অফিসার বেছে দিলে সদস্য তৈরির সঙ্গেই বরাদ্দ হবে; না বাছলে পরে দ্রুত বরাদ্দ থেকে দেওয়া যাবে।</p>'
+      : '<p class="member-meta member-field-wide">' + (canAssign
           ? 'বরাদ্দ দেওয়ার মতো সক্রিয় অফিসার এখন নেই — সদস্য তৈরি করে পরে বরাদ্দ করুন।'
           : 'বরাদ্দের অনুমতি আপনার নেই — সদস্য তৈরি হলে অ্যাডমিন বা অনুমতিপ্রাপ্ত ম্যানেজার বরাদ্দ করবেন।') + '</p>');
   const registrationView = canCreate && Boolean(error || registrationNotice);
@@ -4074,13 +4080,13 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     '<div class="member-field-wide"><label for="member-permanent">স্থায়ী ঠিকানা</label><label class="member-same-address" data-same-address hidden><input type="checkbox">বর্তমান ঠিকানার মতোই</label>' +
     '<input id="member-permanent" name="permanent_address" maxlength="180" value="'+draftValue('permanent_address')+'" required></div>' +
     '</div></fieldset><fieldset data-step><legend>NID (ঐচ্ছিক)</legend><div class="member-fields">' +
-    '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'"'+feedback.nid.attributes+'>'+feedback.nid.text+
+    '<div class="member-field-wide"><p class="member-meta">NID এখন না থাকলে পরে প্রোফাইল থেকে যোগ করা যাবে।</p><label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" placeholder="১০, ১৩ বা ১৭ অঙ্ক" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'"'+feedback.nid.attributes+'>'+feedback.nid.text+'</div>'+
     '</div>'+(nidDocument?'':'<button class="profile-link" type="button" data-step-skip-nid hidden>এখন নয়, পরে দেব</button>')+
     '<p>ফোন থেকে ছবি যুক্ত করতে <a href="/members/nid">QR দিয়ে শুরু করুন</a>। সদস্য সংরক্ষণের পরেও প্রোফাইল থেকে QR খোলা যাবে।</p>' +
-    '</fieldset><fieldset data-step><legend>নমিনি ও আদায়ের অফিসার</legend><div class="member-fields"><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required>' +
-    '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" value="'+draftValue('nominee_relationship')+'" required>' +
-    '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required'+feedback.nominee_mobile.attributes+'>'+feedback.nominee_mobile.text +
-    '</div>' + officerField + '</fieldset><button type="submit">সদস্য যোগ করুন</button></form></div>' : '';
+    '</fieldset><fieldset data-step><legend>নমিনি ও আদায়ের অফিসার</legend><div class="member-fields"><div><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required></div>' +
+    '<div><label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" value="'+draftValue('nominee_relationship')+'" required></div>' +
+    '<div><label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required'+feedback.nominee_mobile.attributes+'>'+feedback.nominee_mobile.text+'</div>' +
+    officerField + '</div></fieldset><button type="submit">সদস্য যোগ করুন</button></form></div>' : '';
   if(registrationView)return renderWorkspace('নতুন সদস্য','members',role,
     '<section class="member-registration-panel">' +
     (error?'<p role="alert">'+error+'</p>':'') +
