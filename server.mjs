@@ -4064,6 +4064,7 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
   const createForm = canCreate ? '<div class="member-registration-layout"><ol class="member-steps"><li class="current">পরিচয়</li><li>যোগাযোগ ও ঠিকানা</li><li>NID (ঐচ্ছিক)</li><li>নমিনি ও অফিসার</li></ol><form class="member-registration" data-stepped action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset data-step><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
     '<div><label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required'+feedback.number.attributes+'>'+feedback.number.text + '</div>' +
     '<div><label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required'+feedback.name.attributes+'>'+feedback.name.text + '</div>' +
+    '<div><label for="member-guardian">পিতা/স্বামীর নাম</label><input id="member-guardian" name="guardian_name" maxlength="120" value="'+draftValue('guardian_name')+'"></div>' +
     '<div><label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" value="'+draftValue('birth_on')+'" required></div>' +
     '<div><label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+draftValue('joined_on',localReportDate.format(new Date()))+'" required></div></div></fieldset>' +
     '<fieldset data-step><legend>যোগাযোগ ও ঠিকানা</legend><div class="member-fields">' +
@@ -4340,8 +4341,12 @@ async function memberProfile(request,response,url) {
     const entry=memberRegistrationDetails(fields);
     if (!entry) return send(response,400,render('<p>জন্মতারিখ, যোগদানের তারিখ ও দুইটি ঠিকানা যাচাই করুন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
     const area=memberContactText(fields.get('area'),80);
+    const guardian=memberContactText(fields.get('guardian_name'),120);
+    if(fields.get('guardian_name')?.trim()&&!guardian)return send(response,400,render('<p>পিতা/স্বামীর নাম যাচাই করুন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
     const result=await query('UPDATE vidyanidhi.members SET (birth_on,joined_on,current_address,permanent_address,area)=('+
-      entry.map((value,index)=>sqlText(value)+(index<2?'::date':'')).concat(area?sqlText(area):'NULL').join(',')+') WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
+      entry.map((value,index)=>sqlText(value)+(index<2?'::date':'')).concat(area?sqlText(area):'NULL').join(',')+')'+
+      (fields.has('guardian_name')?',guardian_name='+(guardian?sqlText(guardian):'NULL'):'')+
+      ' WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
     if (!result) return send(response,404,render('<p>সদস্য পাওয়া যায়নি অথবা অনুমতি বদলেছে।</p>'));
     return redirect(response,path+'&identity_saved=1');
   }
@@ -4383,7 +4388,7 @@ async function memberProfile(request,response,url) {
     if (!result) return send(response,404,render('<p>'+photoScopeMessage('member')+' ছবি মেয়াদের মধ্যে থাকলে বরাদ্দ/অনুমতি ঠিক করে আবার সংরক্ষণ করুন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     return redirect(response,path);
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,right(m.national_id,4) AS nid_suffix,a.display_name AS operator_name,a.photo_bytes IS NOT NULL AS operator_photo,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.guardian_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,right(m.national_id,4) AS nid_suffix,a.display_name AS operator_name,a.photo_bytes IS NOT NULL AS operator_photo,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
     "(SELECT json_build_object('name',coalesce(o.display_name,o.username),'role',o.role,'manager',supervisor.display_name) FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "LEFT JOIN vidyanidhi.staff_accounts supervisor ON (supervisor.society_id,supervisor.id)=(o.society_id,o.supervising_manager_id) "+
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
@@ -4444,11 +4449,13 @@ async function memberProfile(request,response,url) {
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
   const identity = access.role==='credit_officer' && !canEdit?'':'<section class="profile-panel"><h3>নিবন্ধনের তথ্য</h3><dl>'+
+    '<dt>পিতা/স্বামীর নাম</dt><dd>'+escapeHtml(member.guardian_name??'দেওয়া হয়নি')+'</dd>'+
     '<dt>জন্মতারিখ</dt><dd>'+memberDate(member.birth_on)+'</dd><dt>যোগদানের তারিখ</dt><dd>'+memberDate(member.joined_on)+'</dd>'+
     '<dt>বর্তমান ঠিকানা</dt><dd>'+escapeHtml(member.current_address??'তথ্য বাকি')+'</dd>'+
     '<dt>স্থায়ী ঠিকানা</dt><dd>'+escapeHtml(member.permanent_address??'তথ্য বাকি')+'</dd><dt>এলাকা</dt><dd>'+escapeHtml(member.area??'দেওয়া হয়নি')+'</dd></dl>'+
     (url.searchParams.get('identity_saved')==='1'?'<p role="status">নিবন্ধনের তথ্য সংরক্ষিত হয়েছে।</p>':'')+
     (canEdit?'<details><summary>তারিখ ও ঠিকানা বদলান</summary><form method="post" action="/members/identity?id='+id+'">'+
+      '<label>পিতা/স্বামীর নাম<input name="guardian_name" maxlength="120" value="'+escapeHtml(member.guardian_name??'')+'"></label>'+
       '<label>জন্মতারিখ<input name="birth_on" type="date" value="'+escapeHtml(member.birth_on??'')+'" required></label>'+
       '<label>যোগদানের তারিখ<input name="joined_on" type="date" value="'+escapeHtml(member.joined_on??'')+'" required></label>'+
       '<label>বর্তমান ঠিকানা<input name="current_address" value="'+escapeHtml(member.current_address??'')+'" maxlength="180" required></label>'+
@@ -4747,6 +4754,8 @@ async function createMember(request, response, session, access) {
   }
   const area=memberContactText(fields.get('area'),80);
   const invalid=(message,errors)=>send(response,400,regPage(message,fields,errors));
+  const guardian=memberContactText(fields.get('guardian_name'),120);
+  if(fields.get('guardian_name')?.trim()&&!guardian)return invalid('পিতা/স্বামীর নাম যাচাই করুন।',{});
   if (nid===null) return invalid('NID নম্বরটি যাচাই করুন।',{nid:'NID নম্বর ১০, ১৩ বা ১৭ অঙ্কে দিন।'});
   if (!name || name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) ||
       !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u.test(number)) {
@@ -4782,8 +4791,8 @@ async function createMember(request, response, session, access) {
         'AND s.supervising_manager_id=' + session.accountId + ')) FOR SHARE OF s), ' +
         'stamp AS MATERIALIZED (SELECT clock_timestamp() AS at), '
       : '') +
-    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by, national_id, area) ' +
-    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).concat(registration.map((value,index)=>sqlText(value)+(index<2?'::date':''))).join(', ') + ', ' + session.accountId + ', '+(nid?sqlText(nid):'NULL')+','+(area?sqlText(area):'NULL')+' FROM actor ' +
+    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by, national_id, area,guardian_name) ' +
+    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).concat(registration.map((value,index)=>sqlText(value)+(index<2?'::date':''))).join(', ') + ', ' + session.accountId + ', '+(nid?sqlText(nid):'NULL')+','+(area?sqlText(area):'NULL')+','+(guardian?sqlText(guardian):'NULL')+' FROM actor ' +
     (officerId ? 'WHERE EXISTS(SELECT 1 FROM officer) ' : '') +
     'ON CONFLICT DO NOTHING RETURNING society_id,id) ' +
     (officerId
@@ -4898,7 +4907,9 @@ function renderMemberDirectory(rows, access, options) {
     '<div class="directory-hero'+(qr?'':' no-qr')+'"><div class="member-directory-stats">'+stats+'</div>'+qr+'</div>'+
     '<section class="directory-frame"><div class="directory-filters"><form action="/members" method="get">'+retainedFields+officerSelect+
     '<input type="search" name="q" maxlength="100" aria-label="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন" placeholder="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন…" value="'+escapeHtml(filters.q || '')+'"><button>খুঁজুন</button></form>'+
-    '<nav class="directory-segments liquid-tabs" data-motion="liquid-tab" data-vt="member-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav></div>'+
+    '<nav class="directory-segments liquid-tabs" data-motion="liquid-tab" data-vt="member-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav>'+
+    ((filters.q||filters.officer||filters.loan||filters.incomplete||filters.unassigned||filters.mine||filters.former)?
+      '<a class="profile-link" href="/members'+(filters.view?'?view=savings':'')+'">✕ সব ফিল্টার সরান</a>':'')+'</div>'+
     (tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map(([bn,en])=>'<th scope="col">'+bn+'<small>'+en+'</small></th>').join('')+
       '</tr></thead><tbody>'+tableRows+'</tbody></table></div>':'')+pagination+'</section>'+
     (misc?'<p class="member-meta">'+misc+'</p>':''), {directory:{action},deskSession,navActive:filters.view?'savings':''});

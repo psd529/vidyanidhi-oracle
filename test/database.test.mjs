@@ -225,6 +225,18 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(adminLogin.status,303,'admin can still sign in normally');
     const adminHeaders={cookie:adminLogin.headers.get('set-cookie').split(';',1)[0],origin:running.origin,
       'content-type':'application/x-www-form-urlencoded','x-office-account':account};
+    const registration=await fetch(running.origin+'/members',{method:'POST',redirect:'manual',
+      headers:adminHeaders,body:new URLSearchParams({
+        number:'GUARDIAN-TEST',name:'পরীক্ষার সদস্য',guardian_name:'পরীক্ষার অভিভাবক',
+        birth_on:'1990-01-01',joined_on:'2026-01-01',current_address:'পরীক্ষার ঠিকানা',
+        permanent_address:'পরীক্ষার ঠিকানা',mobile:'01700000001',
+        nominee_name:'পরীক্ষার নমিনি',nominee_relationship:'স্বামী',nominee_mobile:'01700000002',
+      })});
+    assert.equal(registration.status,303);
+    assert.equal(sql("SELECT guardian_name FROM vidyanidhi.members WHERE member_number='GUARDIAN-TEST'"),'পরীক্ষার অভিভাবক');
+    const guardianProfile=await fetch(running.origin+registration.headers.get('location'),{headers:adminHeaders});
+    assert.equal(guardianProfile.status,200);
+    assert.match(await guardianProfile.text(),/পরীক্ষার অভিভাবক/);
     const refusedAdminSwitch=await fetch(running.origin+'/login?switch=1',{method:'POST',headers:adminHeaders,
       redirect:'manual',body:new URLSearchParams({email:'switch-manager@example.test',password})});
     assert.equal(refusedAdminSwitch.status,403,'admin cannot initiate a shared-PC switch');
