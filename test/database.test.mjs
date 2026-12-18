@@ -141,6 +141,12 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(savedPermissions.status,303);
     assert.match(savedPermissions.headers.get('location'),/temporary=\d+/);
     assert.equal(sql('SELECT allow_desktop_collection AND allow_mobile_collection AND NOT allow_photo_sync AND NOT can_edit_members FROM vidyanidhi.staff_accounts WHERE id='+officerId),'t');
+    const invalidPermission=await postForm(panelPath,{...permissionForm,permission_assign:'1'});
+    assert.equal(invalidPermission.status,400,'a credit officer cannot receive manager-only permission');
+    const stalePermission=await postForm(panelPath,permissionForm);
+    if(Object.keys(permissionColumns).some(key=>permissionForm['previous_'+key] !== (permissionForm['permission_'+key]?'1':'0'))) {
+      assert.equal(stalePermission.status,409,'a stale permission editor must not overwrite a later save');
+    }
     const passwordPage=await fetch(running.origin+savedPermissions.headers.get('location'),{headers});
     const firstTemporary=temporaryFrom(await passwordPage.text());
     assert.ok(firstTemporary,'permission save reveals the temporary password');
