@@ -629,6 +629,14 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     await page.locator('#amount').focus();
     assert.equal(await page.locator('.keypad-wrap.is-active .bn-keypad').isVisible(), true);
     assert.equal(await page.locator('#amount').getAttribute('inputmode'), 'none');
+    await page.locator('#amount').fill('৭০০');
+    await page.locator('h1').click();
+    await page.keyboard.press('Alt+o');
+    const draftPrompt=page.getByRole('dialog',{name:'সংরক্ষণ হয়নি এমন লেখা আছে'});
+    await draftPrompt.getByRole('button',{name:'ফিরে যান'}).click();
+    assert.equal(await draftPrompt.isVisible(),false);
+    assert.equal(await page.locator('#amount').inputValue(),'৭০০');
+    assert.equal(logoutHits,0);
     // Closing the picker keeps the session; continuing opens sign-in with the draft retained.
     await page.goto(origin+'/dashboard');
     await page.keyboard.press('Alt+o');

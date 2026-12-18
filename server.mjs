@@ -921,11 +921,32 @@ function protectOfficeForms() {
   document.addEventListener('input',event=>{
     if(event.isTrusted && event.target.form?.method==='post') dirtyForms.add(event.target.form);
   });
+  document.addEventListener('change',event=>{
+    if(event.isTrusted && event.target.form?.method==='post') dirtyForms.add(event.target.form);
+  });
+  let draftPrompt;
   const openSwitch = () => {
-    // Keep a dirty form in its original tab. The session guard still
-    // requires its original officer before it can be submitted.
     if (switchLink && dirtyForms.size) {
-      window.open(switchLink.href,'_blank','noopener');
+      if(typeof HTMLDialogElement==='undefined'){
+        window.open(switchLink.href,'_blank','noopener');
+        return;
+      }
+      if(!draftPrompt){
+        draftPrompt=document.createElement('dialog');
+        draftPrompt.className='officer-draft-prompt';
+        draftPrompt.setAttribute('aria-labelledby','officer-draft-title');
+        draftPrompt.innerHTML='<h2 id="officer-draft-title">সংরক্ষণ হয়নি এমন লেখা আছে</h2>'+
+          '<p>এই ট্যাবে ফর্মটি খোলা থাকবে। জমা দেওয়ার আগে আগের অফিসারের অ্যাকাউন্টে ফিরে আসুন।</p>'+
+          '<div><button type="button" data-draft-stay autofocus>ফিরে যান</button>'+
+          '<button type="button" data-draft-switch>ফর্ম রেখে বদলান</button></div>';
+        draftPrompt.querySelector('[data-draft-stay]').addEventListener('click',()=>draftPrompt.close());
+        draftPrompt.querySelector('[data-draft-switch]').addEventListener('click',()=>{
+          window.open(switchLink.href,'_blank','noopener');
+          draftPrompt.close();
+        });
+        document.body.append(draftPrompt);
+      }
+      if(!draftPrompt.open)draftPrompt.showModal();
       return;
     }
     if (switchPanel?.parentElement instanceof HTMLDialogElement) {
