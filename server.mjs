@@ -1889,11 +1889,6 @@ function adminMasterPage(date, data, accountId) {
   ],focusTitle:hero.title,focusDetail:hero.detail,focusHref:hero.href,focusAction:actions.length?'কাজটি করুন':'আজকের রসিদ দেখুন',focusBadge:hero.badge});
   const nextActions=actions.slice(1,5);
   const nextPanel=sequence.total&&sequence.done<sequence.total?'<section class="admin-card dashboard-next" aria-label="সেটআপ অগ্রগতি"><h2>সেটআপ অগ্রগতি</h2><p>'+number.format(sequence.done)+' / '+number.format(sequence.total)+' ধাপ সম্পূর্ণ। </p><details><summary>অফিস সেটআপ · সব ধাপ দেখুন</summary><ol>'+checklist.map(([label,done,message,href])=>'<li><a href="'+escapeHtml(href)+'">'+escapeHtml(label)+'</a> — '+(done?'সম্পন্ন':escapeHtml(message))+'</li>').join('')+'</ol></details></section>':'';
-  const shortDay=new Intl.DateTimeFormat('bn-BD',{day:'numeric',month:'short',timeZone:'Asia/Dhaka'});
-  const peak=Math.max(0,...data.trend.map(row=>Number(row.total)));
-  const trend=peak?data.trend.map(row=>'<li><a href="/reports/daily?day='+row.day+'"><strong>'+taka(row.total)+'</strong>'+
-    '<span class="admin-trend-track" aria-hidden="true"><span class="admin-trend-bar" style="--bar:'+Math.round(Number(row.total)/peak*100)+'%"></span></span>'+
-    '<time datetime="'+row.day+'">'+shortDay.format(new Date(row.day+'T00:00:00Z'))+'</time></a></li>').join(''):'';
   const shortcuts='<nav class="admin-secondary" aria-label="অ্যাডমিনের দ্রুত কাজ"><a href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার</a>'+
     '<a href="'+officerPermissionsPath+'">'+number.format(Number(data.managers||0)+Number(data.credit_officers||0))+' জন প্রস্তুত অফিসার (পাসওয়ার্ড বদলানো)</a><a href="/members">'+number.format(data.active_members)+' জন সক্রিয় সদস্য</a>'+
     '<a href="/reports/audit?download=csv">↓ অডিট CSV</a></nav>';
@@ -3835,9 +3830,7 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     !item.password_change_required &&
     (role === 'admin' ? ['manager','credit_officer'].includes(item.role)
       : role === 'manager' && item.role === 'credit_officer'));
-  const officerStep = '<fieldset data-step><legend>ছবি ও অফিসার বরাদ্দ</legend>' +
-    '<p>সদস্যের ছবি ও NID ফোন থেকে পাঠাতে <a href="/members/nid">QR দিয়ে শুরু করুন</a>; ' +
-    'সদস্য সংরক্ষণের পর তাঁর প্রোফাইল থেকেও ছবির QR খোলা যাবে।</p>' +
+  const officerField =
     (assignable.length
       ? '<div class="member-fields"><label for="member-officer-assign">আদায়ের অফিসার (ঐচ্ছিক)</label>' +
         '<select id="member-officer-assign" name="officer_id"><option value="">এখন বরাদ্দ নয় — পরে বরাদ্দ করুন</option>' +
@@ -3847,11 +3840,9 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
         '</select></div><p class="member-meta">অফিসার বেছে দিলে সদস্য তৈরির সঙ্গেই বরাদ্দ হবে; না বাছলে পরে দ্রুত বরাদ্দ থেকে দেওয়া যাবে।</p>'
       : '<p class="member-meta">' + (canAssign
           ? 'বরাদ্দ দেওয়ার মতো সক্রিয় অফিসার এখন নেই — সদস্য তৈরি করে পরে বরাদ্দ করুন।'
-          : 'বরাদ্দের অনুমতি আপনার নেই — সদস্য তৈরি হলে অ্যাডমিন বা অনুমতিপ্রাপ্ত ম্যানেজার বরাদ্দ করবেন।') + '</p>') +
-    '</fieldset>';
-  const createForm = canCreate ? '<details' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><ol class="member-steps"><li class="current">মৌলিক তথ্য</li><li>ঠিকানা ও যোগাযোগ</li><li>নমিনি</li><li>ছবি ও অফিসার বরাদ্দ</li></ol><p class="draft-note">✓ খসড়া এই ফর্মে থাকে — ভুল ঘরে লাল রিং ও বাংলায় কারণ, সঠিক হলে সবুজ টিক।</p><form class="member-registration" data-stepped action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset data-step><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
+          : 'বরাদ্দের অনুমতি আপনার নেই — সদস্য তৈরি হলে অ্যাডমিন বা অনুমতিপ্রাপ্ত ম্যানেজার বরাদ্দ করবেন।') + '</p>');
+  const createForm = canCreate ? '<details class="member-registration-panel"' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><div class="member-registration-layout"><ol class="member-steps"><li class="current">পরিচয়</li><li>যোগাযোগ ও ঠিকানা</li><li>NID (ঐচ্ছিক)</li><li>নমিনি ও অফিসার</li></ol><form class="member-registration" data-stepped action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset data-step><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
     '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required'+feedback.number.attributes+'>'+feedback.number.text +
-    '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'"'+feedback.nid.attributes+'>'+feedback.nid.text+
     '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required'+feedback.name.attributes+'>'+feedback.name.text +
     '<label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" value="'+draftValue('birth_on')+'" required>' +
     '<label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+draftValue('joined_on',localReportDate.format(new Date()))+'" required></div></fieldset>' +
@@ -3859,10 +3850,13 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     '<label for="member-area">এলাকা (ঐচ্ছিক)</label><input id="member-area" name="area" maxlength="80" value="'+draftValue('area')+'">'+
     '<label for="member-permanent">স্থায়ী ঠিকানা</label><input id="member-permanent" name="permanent_address" maxlength="180" value="'+draftValue('permanent_address')+'" required>' +
     '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" value="'+draftValue('mobile')+'" inputmode="tel" maxlength="20" required'+feedback.mobile.attributes+'>'+feedback.mobile.text +
-    '</div></fieldset><fieldset data-step><legend>নমিনির তথ্য</legend><div class="member-fields"><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required>' +
+    '</div></fieldset><fieldset data-step><legend>NID (ঐচ্ছিক)</legend><div class="member-fields">' +
+    '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'"'+feedback.nid.attributes+'>'+feedback.nid.text+
+    '</div><p>ফোন থেকে ছবি যুক্ত করতে <a href="/members/nid">QR দিয়ে শুরু করুন</a>। সদস্য সংরক্ষণের পরেও প্রোফাইল থেকে QR খোলা যাবে।</p>' +
+    '</fieldset><fieldset data-step><legend>নমিনি ও আদায়ের অফিসার</legend><div class="member-fields"><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required>' +
     '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" value="'+draftValue('nominee_relationship')+'" required>' +
     '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required'+feedback.nominee_mobile.attributes+'>'+feedback.nominee_mobile.text +
-    '</div></fieldset>' + officerStep + '<button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
+    '</div>' + officerField + '</fieldset><button type="submit">সদস্য যোগ করুন</button></form></div></details>' : '';
   const filterParams = (showUnassigned,showIncomplete) => ({
     q:term,...(former?{former:'1'}:{}),...(mine?{mine:'1'}:{}),...(showUnassigned?{unassigned:'1'}:{}),...(showIncomplete?{incomplete:'1'}:{}),...(officerFilter?{officer:officerFilter}:{}),
   });
@@ -6787,9 +6781,9 @@ function renderLoanApplicationPreview() {
     set('profit', taka(profit));
     set('total', taka(total));
     set('insurance', taka(insurance));
-    set('installment', first === last
+    set('installment', total % count === 0
       ? new Intl.NumberFormat('bn-BD').format(count) + 'টি দৈনিক × ' + taka(first)
-      : 'বেশিরভাগ কিস্তি ' + taka(first) + ', শেষটি ' + taka(last) + ' (' +
+      : 'প্রথম কিস্তি ' + taka(first) + ', শেষ কিস্তি ' + taka(last) + ' (' +
         new Intl.NumberFormat('bn-BD').format(count) + 'টি দৈনিক)');
     set('limit', limit && principal > Math.round(limit * 100)
       ? 'সমিতির সর্বোচ্চ সীমা ' + taka(Math.round(limit * 100)) + ' পার হয়ে গেছে।' : '');
@@ -6802,6 +6796,44 @@ function renderLoanApplicationPreview() {
     field.value = new Intl.NumberFormat('bn-BD').format(BigInt(whole)) +
       (fraction ? '.' + fraction.replace(/[0-9]/g, d => '০১২৩৪৫৬৭৮৯'[d]) : '');
   });
+  const schedule = document.querySelector('[data-loan-schedule]');
+  let scheduleRequest;
+  async function requestSchedule(form, useApplicationAmount) {
+    const values = new FormData(form);
+    if (useApplicationAmount) values.set('amount', field.value);
+    const url = new URL(form.action);
+    url.search = new URLSearchParams(values);
+    scheduleRequest?.abort();
+    const request = new AbortController();
+    scheduleRequest = request;
+    schedule.setAttribute('aria-busy', 'true');
+    const status = schedule.querySelector('[data-loan-schedule-status]');
+    status.textContent = 'কিস্তির তালিকা তৈরি হচ্ছে…';
+    try {
+      const response = await fetch(url, {signal: request.signal});
+      const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const result = html.querySelector('[data-loan-schedule-content]');
+      if (!response.ok || !result) throw new Error('Schedule unavailable');
+      if (scheduleRequest !== request) return;
+      schedule.querySelector('[data-loan-schedule-content]').replaceWith(result);
+      status.textContent = '';
+    } catch (error) {
+      if (error.name !== 'AbortError') status.textContent = 'তালিকা পাওয়া যায়নি। আবার চেষ্টা করুন।';
+    } finally {
+      if (scheduleRequest === request) schedule.removeAttribute('aria-busy');
+    }
+  }
+  if (schedule) {
+    const button = document.querySelector('[data-preview-loan-schedule]');
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      if (field.reportValidity()) requestSchedule(schedule.querySelector('form'), true);
+    });
+    schedule.addEventListener('submit', event => {
+      event.preventDefault();
+      requestSchedule(event.target, false);
+    });
+  }
   update();
 }
 
@@ -7378,7 +7410,14 @@ function cashbookPage(date, report, role, notice = '', countedInput = '') {
     '<nav class="cashbook-tabs" aria-label="সময় বাছুন"><a href="/reports/cashbook">আজ</a><a href="/reports/cashbook?day='+date+'" aria-current="true">নির্বাচিত দিন</a><span>তারিখ বাছুন</span></nav><p class="closing-warning">⚠ দিন শেষ করার আগে গণনা মিলিয়ে নিন — হাতে গোনা নগদ ক্যাশবুকের সঙ্গে মেলান।</p><form action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
     '<input id="cashbook-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
     '<button type="submit">হিসাব দেখুন</button></form>' +
-    '<p>হিসাবের তারিখ: <time datetime="' + escapeHtml(date) + '">' + new Intl.DateTimeFormat('bn-BD',{dateStyle:'long',timeZone:'Asia/Dhaka'}).format(new Date(date+'T00:00:00Z')) + '</time></p>' + summary +
+    '<p>হিসাবের তারিখ: <time datetime="' + escapeHtml(date) + '">' + new Intl.DateTimeFormat('bn-BD',{dateStyle:'long',timeZone:'Asia/Dhaka'}).format(new Date(date+'T00:00:00Z')) + '</time></p>' +
+    '<div class="cashbook-workspace"><div class="cashbook-day-ledger">' + summary +
+    '<h2>দিনের পোস্ট করা নগদ লেনদেন</h2>' +
+    (recent ? '<div class="table-scroll"><table><thead><tr><th scope="col">জার্নাল</th><th scope="col">বিবরণ</th>' +
+      '<th scope="col">প্রাপ্তি</th><th scope="col">প্রদান</th></tr></thead><tbody>' + recent + '</tbody></table></div>'
+      : '<p>এই দিনে পোস্ট করা নগদ লেনদেন নেই।</p>') +
+    (report.more ? '<p>সর্বশেষ ৫০টি নগদ জার্নাল দেখানো হচ্ছে। মোট হিসাবে দিনের সব জার্নাল আছে।</p>' : '') +
+    renderCashClosing(date, report, role, countedInput) + '</div>' +
      (() => {
        const closingPaisa = Math.round((Number(report.closing)||0)*100);
        const countedPaisa = report.counted == null ? null : Math.round(Number(report.counted)*100);
@@ -7406,24 +7445,20 @@ function cashbookPage(date, report, role, notice = '', countedInput = '') {
                : '<p class="scale-stamp scale-off">দিন বন্ধ হয়নি</p><p class="member-meta">হাতে গোনা নগদ বইয়ের নগদের সঙ্গে মিলিয়ে দিন বন্ধ করলেই সিল আসবে।</p>';
        return '<section class="balance-scale" data-closing-paisa="' + closingPaisa +
          '" data-balanced="' + (diffPaisa === 0 ? '1' : '0') + '" aria-label="হিসাবের দাঁড়িপাল্লা">' +
+         '<h2>দাঁড়িপাল্লা</h2>' +
          '<p class="scale-formula scale-formula-small">আগের বইয়ের নগদ ' + money(report.opening) +
          ' + প্রাপ্তি ' + money(report.received) + ' − প্রদান ' + money(report.paid) +
          ' = বইয়ের নগদ ' + money(report.closing) + '</p>' +
+         '<div class="scale-mechanism"><span class="scale-post" aria-hidden="true"></span>' +
          '<div class="scale-beam" style="--tilt:' + tilt.toFixed(2) + 'deg">' +
          '<span class="scale-pan scale-in">বইয়ের নগদ<br><strong>' + money(report.closing) + '</strong>' +
          '<small>খাতা অনুযায়ী দিনশেষের নগদ</small></span>' +
-         '<span class="scale-post" aria-hidden="true">⚖</span>' +
          '<span class="scale-pan scale-out">হাতে গোনা নগদ<br><strong data-counted-out>' +
          (shownPaisa === null ? '—' : money(shownPaisa/100)) + '</strong>' +
-         '<small>নিজে গুনে লিখুন</small></span></div>' +
+         '<small>নিজে গুনে লিখুন</small></span></div></div>' +
          '<p class="scale-diff" data-scale-diff role="status">' + diffText + '</p>' +
          stamp + '</section>';
-     })() + renderCashClosing(date, report, role, countedInput) + '<script>' + cashbookScaleScript + '</script>' +
-    '<h2>দিনের পোস্ট করা নগদ লেনদেন</h2>' +
-    (recent ? '<div class="table-scroll"><table><thead><tr><th scope="col">জার্নাল</th><th scope="col">বিবরণ</th>' +
-      '<th scope="col">প্রাপ্তি</th><th scope="col">প্রদান</th></tr></thead><tbody>' + recent + '</tbody></table></div>'
-      : '<p>এই দিনে পোস্ট করা নগদ লেনদেন নেই।</p>') +
-    (report.more ? '<p>সর্বশেষ ৫০টি নগদ জার্নাল দেখানো হচ্ছে। মোট হিসাবে দিনের সব জার্নাল আছে।</p>' : '') +
+     })() + '</div><script>' + cashbookScaleScript + '</script>' +
     '<h2>তারিখ পর্যন্ত ট্রায়াল ব্যালেন্স</h2>' +
     (accounts ? '<div class="table-scroll"><table><thead><tr><th scope="col">খাত</th><th scope="col">ডেবিট ব্যালেন্স</th>' +
       '<th scope="col">ক্রেডিট ব্যালেন্স</th></tr></thead><tbody>' + accounts + '</tbody><tfoot><tr><th scope="row">মোট</th>' +
@@ -7985,7 +8020,7 @@ async function loanRoutes(request, response, url) {
         loanNotice(message) + (access.loanLimit?'<p>নতুন আবেদনের সর্বোচ্চ সীমা ৳'+profileCurrency.format(Number(access.loanLimit))+'</p>':'')+
         (access.role==='manager'?'<p>এই আবেদন অন্য একজন ম্যানেজার পর্যালোচনা করবেন।</p>':
           access.role==='admin'?'<p>৳৬০,০০০ বা তার বেশি ঋণে আবেদনকারী ছাড়া অন্য একজন অ্যাডমিনের অনুমোদন লাগে। একজনই অ্যাডমিন থাকলে দায়িত্বপ্রাপ্ত অফিসারের মাধ্যমে আবেদন জমা দিন।</p>':'')+
-        '<form method="post" action="/loans/new?id=' + id + '">' +
+        '<div class="loan-application-layout"><form class="loan-application-form" method="post" action="/loans/new?id=' + id + '">' +
         '<input type="hidden" name="request_id" value="' + escapeHtml(key) + '">' +
         '<fieldset class="vn-seg" data-active="daily"><legend>কিস্তির ধরন</legend>' + segments + '</fieldset>' +
         '<label for="loan-amount">ঋণের পরিমাণ (৳)</label><input id="loan-amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="15" value="' +
@@ -7994,8 +8029,11 @@ async function loanRoutes(request, response, url) {
         '<textarea id="loan-purpose" name="purpose" rows="3" maxlength="300" required' + (disabled ? ' disabled' : '') + purposeFeedback.attributes + '>' + escapeHtml(values.purpose ?? '') +
         '</textarea>' + purposeFeedback.text + preview +
         '<p class="member-meta">কিস্তির চেয়ে কম দিলে পুরো টাকা সঞ্চয়ে যাবে। বেশি দিলে বাড়তি টাকা সঞ্চয়ে যাবে। বীমার টাকা ফেরত হয় না।</p>' +
+        (schedule ? '<button type="button" class="loan-schedule-trigger" data-preview-loan-schedule hidden>প্রিভিউ দেখুন</button>' : '') +
         '<button type="submit"' + (disabled ? ' disabled aria-disabled="true"' : '') + '>আবেদন পাঠান</button></form>' +
-        schedule +
+        (schedule ? '<section class="loan-schedule-panel" data-loan-schedule aria-label="কিস্তির তালিকা"><h2>কিস্তির তালিকা · ' +
+          escapeHtml(member.full_name) + '</h2><p data-loan-schedule-status role="status"></p>' +
+          '<div data-loan-schedule-content>' + schedule + '</div></section>' : '') + '</div>' +
         '<script>' + loanApplicationPreviewScript + '</script>'));
     };
     if (request.method === 'GET') {
@@ -8020,8 +8058,10 @@ async function loanRoutes(request, response, url) {
           const {total, rows} = loanScheduleRows(previewAmount,
             Number(dailyProduct.installment_count), dailyProduct.profit_rate, planned, closed);
           const paisa = value => bnTaka((Number(value) / 100).toFixed(2));
-          schedule = '<details class="loan-schedule" open><summary>কিস্তি তালিকা — ' +
-            bnNum(rows.length) + 'টি দৈনিক কিস্তি, মোট পরিশোধ ' + paisa(total) + '</summary>' +
+          schedule = '<div class="loan-schedule loan-schedule-result"><dl class="loan-schedule-facts">' +
+            '<div><dt>প্রথম কিস্তি</dt><dd>' + paisa(rows[0].installment) + '</dd></div>' +
+            '<div><dt>মোট পরিশোধ</dt><dd>' + paisa(total) + '</dd></div>' +
+            '<div><dt>শুরু</dt><dd>' + bnDay(rows[0].day) + '</dd></div></dl>' +
             '<p class="member-meta">সার্ভারের হিসাব; বিতরণ ' + bnDay(planned) +
             ' ধরে, বন্ধের দিন বাদে। আসল তারিখ বিতরণের দিন থেকে ঠিক হবে।</p>' +
             '<div class="table-scroll"><table><thead><tr><th scope="col">কিস্তি</th>' +
@@ -8029,7 +8069,7 @@ async function loanRoutes(request, response, url) {
             rows.map(row => '<tr><th scope="row">' + bnNum(row.number) + '</th><td>' + bnDay(row.day) +
               '</td><td class="amount">' + paisa(row.installment) + '</td><td class="amount">' +
               paisa(row.remaining) + '</td></tr>').join('') +
-            '</tbody></table></div></details>' + formHtml;
+            '</tbody></table></div></div><details><summary>পরিমাণ বা সম্ভাব্য বিতরণের তারিখ বদলান</summary>' + formHtml + '</details>';
         } else {
           schedule = '<details class="loan-schedule"><summary>কিস্তি তালিকা দেখুন</summary>' +
             '<p class="member-meta">পরিমাণ দিলে সার্ভার তারিখসহ পুরো কিস্তি তালিকা হিসাব করে দেখাবে।</p>' +

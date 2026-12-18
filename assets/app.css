@@ -2557,9 +2557,43 @@ form[data-insurance-form]:not(:has(input[name="insurance_cash"]:checked)) [data-
 .member-step-nav{display:flex;justify-content:space-between;gap:.8rem;margin-top:1rem}
 .member-step-nav button{min-height:44px}
 form.member-registration fieldset[data-step][hidden]{display:none}
+.member-registration-layout{display:grid;grid-template-columns:minmax(10rem,1fr) minmax(0,3.2fr);gap:1rem;align-items:stretch}
+.member-registration-layout .member-steps{display:grid;align-content:start;counter-reset:registration-step;gap:.45rem;margin:0}
+.member-registration-layout .member-steps,.member-registration-layout .member-registration{min-width:0;border:1px solid var(--line,#dde7e1);border-radius:1rem;background:#fff;padding:1rem;box-shadow:0 .5rem 1rem #123c2d0d}
+.member-registration-layout .member-steps li{counter-increment:registration-step;display:flex;align-items:center;gap:.6rem;background:transparent;color:inherit;padding:.3rem}
+.member-registration-layout .member-steps li::before{content:counter(registration-step,bengali);display:grid;place-items:center;color:#123c2d;background:#eaece5;border-radius:50%;width:1.8rem;height:1.8rem;flex:none}
+.member-registration-layout .member-steps .current::before{background:#e9cb78}
+.member-registration-layout .member-steps .done::before{content:"✓";background:#17805d;color:#fff}
+.member-registration-layout fieldset[data-step]:not([hidden]){animation:loan-schedule-reveal .26s ease-out both}
+@media(max-width:820px){.member-registration-layout{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.member-registration-layout fieldset[data-step]{animation:none}}
 @media (prefers-reduced-motion:reduce){.member-step-progress b{transition:none}}
 
 /* Loan installment schedule preview */
+.cashbook-workspace{display:grid;grid-template-columns:minmax(0,2fr) minmax(17rem,1fr);align-items:start;gap:1rem}
+.cashbook-day-ledger,.cashbook-workspace .balance-scale{min-width:0}
+.cashbook-workspace .balance-scale{margin:0;background:#fff}
+.cashbook-workspace .balance-scale h2{margin-top:0}
+.scale-mechanism{position:relative;padding:1.15rem .1rem 2.4rem}
+.scale-mechanism .scale-post{position:absolute;top:1.15rem;bottom:1.1rem;left:50%;width:.3rem;border-radius:1rem;background:#bd9442;transform:translateX(-50%)}
+.scale-mechanism .scale-post::after{content:"";position:absolute;left:50%;bottom:0;width:5rem;height:.48rem;border-radius:1rem;background:#a7812e;transform:translateX(-50%)}
+.cashbook-workspace .balance-scale .scale-beam{position:relative;align-items:stretch;gap:.9rem;padding-top:3.2rem;transform:rotate(var(--tilt,0deg))}
+.cashbook-workspace .scale-beam::before{content:"";position:absolute;top:0;left:24%;right:24%;height:.32rem;border-radius:1rem;background:linear-gradient(90deg,#e9cb78,#bd9442)}
+.cashbook-workspace .scale-pan{min-width:0;position:relative;padding:.45rem .35rem;background:linear-gradient(150deg,#ffefbf,#dfbd65);color:#18372b;border:0;border-radius:0 0 2rem 2rem;overflow-wrap:anywhere}
+.cashbook-workspace .scale-pan::before{content:"";position:absolute;bottom:100%;left:50%;height:3.2rem;width:1px;background:#a7812e}
+@media(max-width:900px){.cashbook-workspace{grid-template-columns:minmax(0,1fr)}}
+@media print{.cashbook-workspace{display:block}}
+.loan-application-layout{display:grid;grid-template-columns:minmax(17rem,4fr) minmax(0,5fr);align-items:start;gap:1rem}
+.loan-application-form,.loan-schedule-panel{min-width:0;border:1px solid var(--line,#dde7e1);border-radius:1rem;background:#fff;padding:1rem;box-shadow:0 .5rem 1rem #123c2d0d}
+.loan-schedule-panel h2{margin-top:0}
+.loan-schedule-trigger{width:100%;margin:.35rem 0 .65rem;color:#0c3026;background:linear-gradient(105deg,#e9cb78,#c9a24a);box-shadow:0 .25rem .75rem #c9a24a4d}
+.loan-schedule-facts{display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;margin:.5rem 0}
+.loan-schedule-facts dd{margin:0;color:#123c2d;font-size:1.15rem;font-weight:800}
+.loan-schedule-result .table-scroll{max-height:25rem;overflow:auto}
+.loan-schedule-result{animation:loan-schedule-reveal .32s ease-out both}
+@keyframes loan-schedule-reveal{from{opacity:0;transform:translateY(.4rem)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:860px){.loan-application-layout{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.loan-schedule-result{animation:none}}
 .loan-schedule{margin:1rem 0;border:1px solid var(--line,#dde7e1);border-radius:14px;background:#fff;padding:.4rem 1rem 1rem}
 .loan-schedule summary{cursor:pointer;font-weight:700;padding:.7rem 0;min-height:44px}
 .loan-schedule-form{display:grid;gap:.5rem;margin:1rem 0;max-width:26rem}

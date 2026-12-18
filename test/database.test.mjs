@@ -99,6 +99,16 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.match(dashboardHtml,/১ জন সদস্যের তথ্য বাকি/);
     assert.match(dashboardHtml,/প্রারম্ভিক হিসাব/);
     assert.match(dashboardHtml,/মোট স্থিতি → সদস্য মিল → খসড়া → পোস্ট/);
+    const memberId=sql("SELECT id FROM vidyanidhi.members WHERE member_number='SETUP-1';");
+    const preview=await fetch(running.origin+'/loans/new?id='+memberId+'&amount=10000&disburse=2026-12-18',
+      {headers,redirect:'manual'});
+    assert.equal(preview.status,200);
+    const previewHtml=await preview.text();
+    assert.match(previewHtml,/data-preview-loan-schedule/);
+    assert.match(previewHtml,/data-loan-schedule-content/);
+    assert.match(previewHtml,/৳১১,২০০/);
+    assert.match(previewHtml,/name="frequency" value="weekly" disabled/);
+    assert.equal((previewHtml.match(/<tr><th scope="row">/g) || []).length,112);
     if (!process.env.VIDYANIDHI_BENCHMARK) {
       const cashbook=await fetch(running.origin+'/reports/cashbook',{headers,redirect:'manual'});
       assert.equal(cashbook.status,200);
