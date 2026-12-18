@@ -3063,6 +3063,14 @@ async function officerBulkMembers(request,response,url) {
 }
 
 const quickAssignmentPath='/members/quick-assignment';
+// A manager can distribute their own registrations and the members already
+// assigned to them or to their supervised credit officers.
+function managerAssignmentScope(member, actor) {
+  return '(EXISTS (SELECT 1 FROM vidyanidhi.member_assignments ma JOIN vidyanidhi.staff_accounts co ON (co.society_id,co.id)=(ma.society_id,ma.officer_id) WHERE (ma.society_id,ma.member_id)=('+member+'.society_id,'+member+'.id) AND ma.released_at IS NULL AND (co.id='+actor+" OR (co.role='credit_officer' AND co.supervising_manager_id="+actor+'))) OR ('+member+'.registered_by='+actor+' AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments ma WHERE (ma.society_id,ma.member_id)=('+member+'.society_id,'+member+'.id) AND ma.released_at IS NULL)))';
+}
+function loanAssignmentScope(member, actor) {
+  return 'EXISTS (SELECT 1 FROM vidyanidhi.member_assignments la JOIN vidyanidhi.staff_accounts lo ON (lo.society_id,lo.id)=(la.society_id,la.officer_id) WHERE (la.society_id,la.member_id)=('+member+'.society_id,'+member+'.id) AND la.released_at IS NULL AND (la.officer_id='+actor+".id OR ("+actor+".role='manager' AND lo.role='credit_officer' AND lo.supervising_manager_id="+actor+'.id)))';
+}
 const quickAssignmentLimit=100;
 const quickAssignmentPageSize=25;
 
@@ -3083,9 +3091,9 @@ function quickAssignmentLink(filters) {
 async function quickAssignmentRoster(session,filters) {
   const term=sqlText(filters.q.toLowerCase().replace(/[০-৯]/g,digit=>String('০১২৩৪৫৬৭৮৯'.indexOf(digit))));
   return JSON.parse(await query([
-    'WITH actor AS (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+" AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
+    'WITH actor AS (SELECT society_id,id,role FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+" AND (role='admin' OR (role='manager' AND can_manage_assignments)) AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
     'filtered AS (SELECT m.id,m.full_name,m.member_number,m.area,m.society_id FROM actor JOIN vidyanidhi.members m USING(society_id)',
-    "WHERE m.status='active'",
+    "WHERE m.status='active' AND (actor.role='admin' OR "+managerAssignmentScope('m','actor.id')+')',
     filters.area?'AND normalize(m.area)='+sqlText(filters.area):'',
     'AND (strpos(lower(normalize(m.full_name)),'+term+')>0 OR strpos(translate(lower(m.member_number),\'০১২৩৪৫৬৭৮৯\',\'0123456789\'),'+term+')>0)),',
     'total AS (SELECT count(*) AS n FROM filtered),',
@@ -3130,7 +3138,7 @@ async function quickAssignment(request,response,url) {
   const access=await officerAccess(session);
   if(!access)return redirect(response,'/login');
   if(session.temporary||access.temporary)return redirect(response,'/password/change');
-  if(access.role!=='admin')return send(response,403,render('<p>দ্রুত দলগত বরাদ্দ শুধু অ্যাডমিনের জন্য।</p>'));
+  if(!access.canAssign)return send(response,403,render('<p>দ্রুত দলগত বরাদ্দের অনুমতি প্রয়োজন।</p>'));
   const filters=quickAssignmentFilters(url);
   if(request.method==='POST') {
     if(!isFormPost(request))return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
@@ -3173,13 +3181,13 @@ async function quickAssignment(request,response,url) {
     return send(response,200,JSON.stringify(quickAssignmentRows(await resultPromise,filters)),'application/json; charset=utf-8');
   }
   const [result,raw]=await Promise.all([resultPromise,query([
-    'WITH actor AS (SELECT society_id FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+" AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
-    "officers AS (SELECT s.id::text,s.display_name,s.role FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.enabled AND NOT s.password_change_required AND s.role IN ('manager','credit_officer')),",
-    "areas AS (SELECT DISTINCT normalize(m.area) AS area FROM actor JOIN vidyanidhi.members m USING(society_id) WHERE m.status='active' AND m.area IS NOT NULL AND m.area<>'')",
+    'WITH actor AS (SELECT society_id,id,role FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+" AND (role='admin' OR (role='manager' AND can_manage_assignments)) AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
+    "officers AS (SELECT s.id::text,s.display_name,s.role FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.enabled AND NOT s.password_change_required AND ((actor.role='admin' AND s.role IN ('manager','credit_officer')) OR (actor.role='manager' AND (s.id=actor.id OR (s.role='credit_officer' AND s.supervising_manager_id=actor.id))))),",
+    "areas AS (SELECT DISTINCT normalize(m.area) AS area FROM actor JOIN vidyanidhi.members m USING(society_id) WHERE m.status='active' AND m.area IS NOT NULL AND m.area<>'' AND (actor.role='admin' OR "+managerAssignmentScope('m','actor.id')+'))',
     "SELECT json_build_object('officers',(SELECT coalesce(json_agg(o ORDER BY o.display_name NULLS LAST,o.id),'[]'::json) FROM officers o),",
     "'areas',(SELECT coalesce(json_agg(area ORDER BY area),'[]'::json) FROM areas)) FROM actor;",
   ].join(' '))]);
-  if(!raw)return send(response,403,render('<p>অ্যাডমিনের অনুমতি যাচাই করা যায়নি।</p>'));
+  if(!raw)return send(response,403,render('<p>বরাদ্দের অনুমতি যাচাই করা যায়নি।</p>'));
   const {officers,areas}=JSON.parse(raw);
   if(!officers.some(o=>o.id===filters.officer))filters.officer='';
   filters.page=result.page;
@@ -3216,7 +3224,7 @@ async function quickAssignment(request,response,url) {
     '<button type="submit" class="directory-primary" form="assignment-submit" id="assignment-bulk"'+(officers.length?'':' disabled')+'>নির্বাচিতদের বরাদ্দ করুন</button></div>'+
     (undo?'<form method="post" action="'+route+'"><button class="button-secondary" name="undo" value="'+undo.token+'">শেষ বরাদ্দ ফিরিয়ে নিন</button></form>':'')+
     '</aside></div><script>'+quickAssignmentScript+'</script>';
-  return send(response,200,renderWorkspace('দ্রুত সদস্য বরাদ্দ','assignment','admin',content,
+  return send(response,200,renderWorkspace('দ্রুত সদস্য বরাদ্দ','assignment',access.role,content,
     {directory:{action:'<a href="/members">সদস্য তালিকায় ফিরুন</a>'}}));
 }
 
@@ -4400,7 +4408,7 @@ async function memberProfile(request,response,url) {
     if (!result) return send(response,404,render('<p>'+photoScopeMessage('member')+' ছবি মেয়াদের মধ্যে থাকলে বরাদ্দ/অনুমতি ঠিক করে আবার সংরক্ষণ করুন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     return redirect(response,path);
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.guardian_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,right(m.national_id,4) AS nid_suffix,a.display_name AS operator_name,a.photo_bytes IS NOT NULL AS operator_photo,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.guardian_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,right(m.national_id,4) AS nid_suffix,a.display_name AS operator_name,a.photo_bytes IS NOT NULL AS operator_photo,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," + loanAssignmentScope('m','a') + " AS loan_assignment," +
     "(SELECT json_build_object('name',coalesce(o.display_name,o.username),'role',o.role,'manager',supervisor.display_name) FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "LEFT JOIN vidyanidhi.staff_accounts supervisor ON (supervisor.society_id,supervisor.id)=(o.society_id,o.supervising_manager_id) "+
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
@@ -4510,7 +4518,7 @@ async function memberProfile(request,response,url) {
   ];
   const profileLinks = [];
   if (canCollectFrom(request,access) && (member.own_assignment || (access.sharedPc && (access.role==='manager'||access.role==='admin'))) && member.status==='active') profileLinks.push(['/members/collection?id='+id,'＋ কিস্তি ও সঞ্চয় জমা','profile-primary']);
-  if (member.status==='active' && (access.role==='admin' || member.own_assignment)) profileLinks.push(['/loans/new?id='+id,'নতুন ঋণ আবেদন ('+nextLoan+')']);
+  if (member.status==='active' && (access.role==='admin' || member.loan_assignment)) profileLinks.push(['/loans/new?id='+id,'নতুন ঋণ আবেদন ('+nextLoan+')']);
   profileLinks.push([path+'&amp;view=id-card','▣ আইডি কার্ড প্রিন্ট করুন']);
   if (canEdit) profileLinks.push([path+'&amp;tab=documents#documents','✎ প্রোফাইল এডিট']);
   if (access.canAssign && member.status==='active') profileLinks.push(['/members/assignment?id='+id,'কর্মকর্তা বরাদ্দ']);
@@ -4871,7 +4879,7 @@ function renderMemberDirectory(rows, access, options) {
     '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
   const registrationAction = canRegister ?
     '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>' : '';
-  const action=role==='admin'&&!filters.view?'<div class="directory-actions"><a href="'+escapeHtml(quickAssignmentLink({q:filters.q}))+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
+  const action=canAssign&&!filters.view?'<div class="directory-actions"><a href="'+escapeHtml(quickAssignmentLink({q:filters.q}))+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
   const statusFilters = [['','সবাই','all'],['regular','সক্রিয়/নিয়মিত','regular'],['overdue','বকেয়া/খেলাপি','overdue'],['no_loan','ঋণহীন','no_loan']];
   const tabCount = key => tabCounts[key]==null ? '' : ' <span class="tab-count">'+number.format(Number(tabCounts[key]))+'</span>';
   const tabs = statusFilters.map(([value,label,key]) => '<a href="'+href({loan:value,incomplete:'',page:''})+'"'+(!filters.incomplete && (filters.loan||'')===value?' aria-current="true"':'')+'>'+label+tabCount(key)+'</a>').join('') +
@@ -4901,7 +4909,7 @@ function renderMemberDirectory(rows, access, options) {
     const more = '<details class="directory-action-menu"><summary aria-label="আরও কাজ">⋮</summary><a href="/members/savings?id='+id+'">সঞ্চয় হিসাব</a>'+
       (editable?'<a href="'+profile+'&amp;tab=documents#documents">প্রোফাইল এডিট</a>':'')+
       (canAssign && active?'<a href="/members/assignment?id='+id+'">কর্মকর্তা বরাদ্দ</a>':'')+
-      (active && (role==='admin'||own)?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</details>';
+      (active && (role==='admin'||own||(role==='manager'&&row.supervising_manager_id===accountId))?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</details>';
     const collectHref = canCollect&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active ? '/members/collection?id='+id : '';
     return '<tr data-motion="waterfall" style="--row-i:'+Math.min(rowIndex,14)+'" data-member-name="'+escapeHtml(row.full_name)+'" data-member-number="'+escapeHtml(row.member_number)+
       '" data-member-summary="'+escapeHtml(status+' · '+cycle+' · সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0))+'" data-profile-href="'+profile+'"'+
@@ -4977,7 +4985,7 @@ async function members(request, response, url) {
   const rows = JSON.parse(await query(
     "SELECT coalesce(json_agg(m ORDER BY m.full_name, m.sort_id), '[]'::json) FROM (" +
     'SELECT m.id::text AS id,m.id AS sort_id,m.member_number,m.full_name,m.area,m.status,m.photo_bytes IS NOT NULL AS has_photo,coalesce(o.display_name,o.username) AS officer_name,' +
-    "assigned.officer_id::text,o.role AS officer_role,m.registered_by::text,left(m.mobile,5) AS mobile_prefix, " +
+    "assigned.officer_id::text,o.role AS officer_role,o.supervising_manager_id::text,m.registered_by::text,left(m.mobile,5) AS mobile_prefix, " +
     '(SELECT count(*)::text FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS loan_cycles, ' +
     'stats.installments, stats.paid_installments, stats.late_installments, state.loan_state, ' +
     'CASE WHEN loan.application_id IS NOT NULL THEN round(greatest(coalesce(loan.legacy_principal_due,loan.principal_bdt)+loan.profit_bdt-paid.amount,0),2)::text END AS loan_balance, ' +
@@ -5109,11 +5117,15 @@ async function saveAssignment(session, memberId, officerId, quick = null) {
     '    SELECT society_id, role INTO society, actor_role FROM vidyanidhi.staff_accounts WHERE id = ' + session.accountId +
       " AND enabled AND NOT password_change_required AND (role = 'admin' OR (role = 'manager' AND can_manage_assignments)) AND society_id = " + singleSociety + ' FOR SHARE;',
     "    IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
-    "    IF actor_role <> 'admin' AND ("+members.length+" > 1 OR "+Boolean(quick)+") THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
     '    SELECT count(*) INTO locked_count FROM (SELECT id FROM vidyanidhi.members WHERE id IN ('+members.join(',')+") AND society_id = society AND status='active' ORDER BY id FOR UPDATE) locked;",
     '    IF locked_count <> '+members.length+' THEN RETURN; END IF;',
+    "    IF actor_role='manager' THEN",
+    '      PERFORM 1 FROM vidyanidhi.staff_accounts s JOIN vidyanidhi.member_assignments a ON (s.society_id,s.id)=(a.society_id,a.officer_id) WHERE a.society_id=society AND a.member_id IN ('+members.join(',')+') AND a.released_at IS NULL ORDER BY s.id FOR SHARE OF s;',
+    '      IF EXISTS (SELECT 1 FROM vidyanidhi.members m JOIN '+targets+' ON targets.member_id=m.id WHERE m.society_id=society AND (NOT '+managerAssignmentScope('m',session.accountId)+' OR (targets.officer_id IS NULL AND m.registered_by IS DISTINCT FROM '+session.accountId+'::bigint))) THEN',
+    "        PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
+    '    END IF;',
     '    SELECT count(*) INTO locked_count FROM (SELECT s.id FROM vidyanidhi.staff_accounts s WHERE s.id IN (SELECT targets.officer_id FROM '+targets+')'+
-      " AND s.society_id=society AND s.enabled AND NOT s.password_change_required AND ((actor_role='admin' AND s.role IN ('manager','credit_officer')) OR (s.role='credit_officer' AND s.supervising_manager_id="+session.accountId+")) ORDER BY s.id FOR SHARE) locked;",
+      " AND s.society_id=society AND s.enabled AND NOT s.password_change_required AND ((actor_role='admin' AND s.role IN ('manager','credit_officer')) OR (actor_role='manager' AND (s.id="+session.accountId+" OR (s.role='credit_officer' AND s.supervising_manager_id="+session.accountId+")))) ORDER BY s.id FOR SHARE) locked;",
     '    IF locked_count <> (SELECT count(DISTINCT targets.officer_id) FROM '+targets+") THEN PERFORM set_config('vidyanidhi.assignment_result', 'invalid_officer', true); RETURN; END IF;",
     ...(quick?[
       '    IF EXISTS (SELECT 1 FROM '+targets+' LEFT JOIN vidyanidhi.member_assignments a ON a.society_id=society AND a.member_id=targets.member_id AND a.released_at IS NULL',
@@ -5124,10 +5136,6 @@ async function saveAssignment(session, memberId, officerId, quick = null) {
       ' LEFT JOIN vidyanidhi.staff_accounts s ON s.society_id=society AND s.id=targets.officer_id ORDER BY targets.member_id LOOP',
     '    SELECT id, officer_id INTO current_assignment, current_officer FROM vidyanidhi.member_assignments ' +
       'WHERE society_id = society AND member_id = selected_member AND released_at IS NULL FOR UPDATE;',
-    "    IF actor_role = 'manager' THEN",
-    '        PERFORM 1 FROM vidyanidhi.staff_accounts WHERE society_id=society AND id=current_officer AND supervising_manager_id=' + session.accountId + ' FOR SHARE;',
-    "        IF NOT FOUND THEN PERFORM set_config('vidyanidhi.assignment_result', 'forbidden', true); RETURN; END IF;",
-    '    END IF;',
     '    IF current_officer IS DISTINCT FROM target_officer THEN',
     '        transition_time := clock_timestamp();',
     '        UPDATE vidyanidhi.member_assignments SET released_at = transition_time WHERE id = current_assignment;',
@@ -8244,7 +8252,7 @@ async function loanRoutes(request, response, url) {
       "SELECT coalesce(json_agg(m ORDER BY full_name,id),'[]'::json) FROM (SELECT m.id::text,m.full_name,m.member_number FROM vidyanidhi.members m",
       'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=m.society_id AND actor.id='+session.accountId,
       "WHERE m.society_id="+singleSociety+" AND actor.enabled AND NOT actor.password_change_required AND m.status='active'",
-      "AND (actor.role='admin' OR EXISTS(SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id,a.member_id,a.officer_id)=(m.society_id,m.id,actor.id) AND a.released_at IS NULL))",
+      "AND (actor.role='admin' OR "+loanAssignmentScope('m','actor')+')',
       'AND (strpos(lower(normalize(m.full_name)),lower('+sqlText(term)+'))>0 OR strpos(lower(m.member_number),lower('+sqlText(term)+'))>0)',
       'ORDER BY m.full_name,m.id LIMIT 30) m;'
     ].join(' ')));
@@ -8266,9 +8274,7 @@ async function loanRoutes(request, response, url) {
       'FROM vidyanidhi.members m ' +
       'JOIN vidyanidhi.staff_accounts actor ON actor.id=' + session.accountId + ' AND actor.society_id=m.society_id ' +
       'WHERE m.id=' + id + ' AND m.society_id=' + singleSociety +
-      " AND m.status='active' AND actor.enabled AND NOT actor.password_change_required AND (actor.role='admin' OR (actor.role IN ('manager','credit_officer') AND EXISTS (" +
-      'SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id,a.member_id)=(m.society_id,m.id) ' +
-      'AND a.officer_id=actor.id AND a.released_at IS NULL)))) m;'
+      " AND m.status='active' AND actor.enabled AND NOT actor.password_change_required AND (actor.role='admin' OR (actor.role IN ('manager','credit_officer') AND "+loanAssignmentScope('m','actor')+')) ) m;'
     );
     if (!record) return send(response, 404, render('<p>আপনার জন্য এই সদস্য পাওয়া যায়নি।</p>'));
     const member = JSON.parse(record);

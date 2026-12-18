@@ -265,6 +265,31 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(handoverLogin.status,303);
     let handoverCookie = handoverLogin.headers.get('set-cookie').split(';',1)[0];
     let from=sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='switch-manager@example.test';");
+    const supervisedId=sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='switch-co@example.test';");
+    sql('UPDATE vidyanidhi.staff_accounts SET can_manage_assignments=true WHERE id='+from+'; UPDATE vidyanidhi.staff_accounts SET supervising_manager_id='+from+' WHERE id='+supervisedId+';');
+    const newMember=number=>sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name,registered_by,area) VALUES ("+societyId+",'"+number+"','Scope test member',"+from+",'Test area') RETURNING id;");
+    const first=newMember('MANAGER-SCOPE-1'), second=newMember('MANAGER-SCOPE-2');
+    const managerHeaders={cookie:handoverCookie,origin:running.origin,'x-office-account':from,'content-type':'application/x-www-form-urlencoded'};
+    const scopePage=await fetch(running.origin+'/members/quick-assignment',{headers:managerHeaders});
+    assert.equal(scopePage.status,200);
+    assert.match(await scopePage.text(),/MANAGER-SCOPE-1/);
+    const bulk=async members=>fetch(running.origin+'/members/quick-assignment',{method:'POST',redirect:'manual',headers:managerHeaders,body:new URLSearchParams([['officer',supervisedId],...members.map(id=>['member',id+':0'])])});
+    const deniedBatch=await bulk([first,memberId]);
+    assert.match(deniedBatch.headers.get('location'),/notice=forbidden/);
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.member_assignments WHERE member_id='+first),'0','mixed scope must not partially assign');
+    const acceptedBatch=await bulk([first,second]);
+    assert.match(acceptedBatch.headers.get('location'),/notice=saved/);
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.member_assignments WHERE member_id IN ('+first+','+second+') AND officer_id='+supervisedId+' AND released_at IS NULL'),'2');
+    const picker=await fetch(running.origin+'/loans/new?q=MANAGER-SCOPE',{headers:managerHeaders});
+    assert.match(await picker.text(),/MANAGER-SCOPE-1/);
+    const form=await fetch(running.origin+'/loans/new?id='+first,{headers:managerHeaders});
+    assert.equal(form.status,200);
+    const request=/name="request_id" value="([^"]+)"/.exec(await form.text())?.[1];
+    assert.ok(request);
+    const loan=await fetch(running.origin+'/loans/new?id='+first,{method:'POST',redirect:'manual',headers:managerHeaders,body:new URLSearchParams({amount:'1000',purpose:'Scope test',frequency:'daily',request_id:request})});
+    assert.equal(loan.status,303);
+    assert.equal(sql('SELECT submitted_by FROM vidyanidhi.loan_applications WHERE member_id='+first),from);
+    assert.equal((await fetch(running.origin+'/loans/new?id='+memberId,{headers:managerHeaders})).status,404);
     for (const email of ['switch-co@example.test','switch-manager@example.test']) {
       const switchHeaders={cookie:handoverCookie,origin:running.origin,'x-office-account':from,
         'content-type':'application/x-www-form-urlencoded'};
