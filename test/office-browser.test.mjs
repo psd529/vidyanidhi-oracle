@@ -908,13 +908,26 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
 
     // Expense journal preview mirrors amount, warns past cash, routes >5000.
     await page.goto(origin + '/expenses');
-    if (!(await page.locator('.expense-entry').getAttribute('open')) && await page.locator('.expense-entry').getAttribute('open') === null) await page.locator('.expense-entry summary').click();
+    assert.notEqual(await page.locator('.expense-entry').getAttribute('open'),null);
     await page.locator('#expense-amount').fill('৬০০০');
     assert.match(await page.locator('[data-expense-warning]').textContent(), /সতর্কতা/);
     assert.match(await page.locator('[data-expense-route]').textContent(), /অনুমোদনের পর/);
     assert.match(await page.locator('[data-expense-debit]').textContent(), /৫১০১/);
     const previewAmounts = await page.locator('[data-expense-amount]').allTextContents();
     assert.equal(previewAmounts[0], previewAmounts[1], 'debit = credit in preview');
+
+    // The QR receipt arrives in the existing multipart form without navigating.
+    await page.route('**/photo-transfer/start', route => route.fulfill({json:{key:'receipt-test'}}));
+    await page.route('**/photo-transfer/status?*', route => route.fulfill({json:{ready:true}}));
+    for (const path of ['image','qr']) {
+      await page.route('**/photo-transfer/'+path+'?*', route => route.fulfill({body:logoBytes,contentType:'image/png'}));
+    }
+    await page.locator('#expense-note').fill('রসিদের খসড়া');
+    await page.locator('[data-expense-qr]').click();
+    await page.locator('[data-expense-photo-preview]').waitFor({state:'visible'});
+    assert.equal(await page.locator('#expense-photo').evaluate(input=>input.files[0]?.name),'receipt.png');
+    assert.equal(await page.locator('#expense-note').inputValue(),'রসিদের খসড়া');
+    assert.equal(await page.locator('#expense-amount').inputValue(),'৬০০০');
 
     // Stepped member form: one step visible, validation blocks empty next.
     await page.goto(origin + '/member');
