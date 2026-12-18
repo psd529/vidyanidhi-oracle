@@ -168,11 +168,11 @@ test('dashboard shows one focus, three numbers, and folds details', () => {
     monthly:[{month:'2026-11-01',total:9000},{month:'2026-12-01',total:1250}],
   }, '1');
   assert.match(admin, /এখনকার প্রধান কাজ[\s\S]*সদস্য বরাদ্দ[\s\S]*১৫৪ জন সদস্য বরাদ্দের অপেক্ষায়/);
-  assert.equal((admin.match(/<dl class="admin-kpis">[\s\S]*?<\/dl>/)?.[0].match(/class="admin-card"/g) || []).length, 4);
-  assert.match(admin, /আজকের মোট আদায়[\s\S]*গতকালের চেয়ে \+২৫%[\s\S]*মোট সঞ্চয়[\s\S]*৳৪২,০০০[\s\S]*চলমান ঋণ[\s\S]*৯৬টি[\s\S]*মাসিক আদায় \(গত ৬ মাস\)/);
+  assert.equal((admin.match(/<dl class="admin-kpis">[\s\S]*?<\/dl>/)?.[0].match(/class="admin-card"/g) || []).length, 5);
+  assert.match(admin, /আজকের আদায়[\s\S]*গতকালের চেয়ে \+২৫%[\s\S]*আজ বিতরণ[\s\S]*বকেয়া কিস্তি[\s\S]*নগদ স্থিতি[\s\S]*ঝুঁকি\/বীমা তহবিল[\s\S]*মাসিক আদায় \(গত ৬ মাস\)/);
   assert.doesNotMatch(admin, /আদায়ের হার|লক্ষ্য ৯৫/);
   assert.match(admin, /হিসাব-বৃক্ষ[\s\S]*আদায়ের ফল[\s\S]*সঞ্চয়ের ডাল[\s\S]*ঋণের ডাল[\s\S]*সদস্যের পাতা[\s\S]*শিকড় = প্রারম্ভিক হিসাব · কাণ্ড = ক্যাশবুক/);
-  assert.match(admin, /আজকের মোট আদায়[\s\S]*মোট বকেয়া[\s\S]*হাতে নগদ/);
+  assert.match(admin, /অনুমোদনের অপেক্ষায়[\s\S]*লাইভ স্টাফ/);
   assert.match(admin, /<details class="dashboard-more"><summary>আরও তথ্য দেখুন<\/summary>/);
 
   const officer = officeDashboard('credit_officer','2026-12-15',{
@@ -849,4 +849,31 @@ test('M1 login error sits under the password field with aria-describedby', () =>
   assert.ok(fieldAt < errorAt && errorAt < hintAt, 'error must be under the password field');
   assert.match(html, /value="officer@example\.com"/);
   assert.doesNotMatch(loginPage(), /password-error/);
+});
+
+test('loan/insurance note: form, chip, disbursement tick, admin panels', async () => {
+  const source = await import('node:fs').then(fs => fs.readFileSync(new URL('../server.mjs', import.meta.url), 'utf8'));
+  const css = readFileSync(new URL('../assets/app.css', import.meta.url), 'utf8');
+  // Form: cycle badge, disabled weekly/monthly, preview card, gold insurance.
+  assert.match(source, /loan-cycle-badge/);
+  assert.match(source, /নিয়ম ঠিক হয়নি/);
+  assert.match(source, /data-loan-preview/);
+  assert.match(source, /vn-gold-line/);
+  assert.match(source, /আগের ঋণ এখনো শোধ হয়নি/);
+  // Disbursement: insurance tick required, shield, fund option old loans only.
+  assert.match(source, /name="insurance_cash" value="1" required/);
+  assert.match(source, /vn-shield/);
+  assert.match(source, /d\.insurance_collected_at IS NULL/);
+  assert.match(source, /ঝুঁকি\/বীমা তহবিল/);
+  // Chip mirrors live posting with arrears warning.
+  assert.match(source, /chip-amber/);
+  assert.match(source, /বকেয়া কিস্তি থেকেই যাবে/);
+  assert.match(source, /পুরো কিস্তি ✓/);
+  // Admin: five KPIs, approvals, live staff, timeline, no GPS claim.
+  assert.match(source, /আজ বিতরণ/);
+  assert.match(source, /লাইভ স্টাফ/);
+  assert.match(source, /staff-timeline/);
+  assert.match(css, /--vn-emerald:#13795b/);
+  assert.match(css, /vn-pulse/);
+  assert.match(css, /prefers-reduced-motion:reduce\)\{\.vn-gold-line/);
 });

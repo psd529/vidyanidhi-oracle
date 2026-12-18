@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import {
-  cashbookPage, collectionDeskPage, collectionPage, loginPage, logoBytes,
+  adminMasterPage, cashbookPage, collectionDeskPage, collectionPage, loginPage, logoBytes,
   officeDashboard, photoTransferDesktopPage, profileRingPanel,
   renderMemberDirectory, renderWorkspace, workspaceSecurityPolicy,
 } from '../server.mjs';
@@ -81,11 +81,39 @@ const collection = session(collectionPage(
   { id: '11', assignment_id: '21', full_name: 'পরীক্ষার সদস্য এক', member_number: 'TEST-11',
     installment_due: '500', fund_due: false, arrears_count: 1,
     loan_remaining: '4500', savings_balance: '1000' }));
+const admin = session(adminMasterPage('2026-12-18', {
+  display_name: 'অ্যাডমিন এক', has_photo: false, total: 12500, members_collected: 42,
+  today_disbursed: 30000, today_disbursed_count: 3, overdue: 4500, outstanding: 86000,
+  active_loans: 12, cash: 52000, bank: 12000, insurance_fund: 8750, total_savings: 42000,
+  active_members: 154, members: 167, managers: 1, credit_officers: 2, shared_pc: true,
+  loan_pending: 1, second_pending: 0, settlement_pending: 1, member_changes: 0,
+  closing_pending: 0, closed: false, mobile: 5000, desktop: 7500, unknown: 0,
+  setup: { unnamed: 0, unassigned: 0, incomplete: 0, opening_posted: true,
+    dps_policy: true, fdr_policy: true, temporary_officers: 0, assigned_unready: 0, holidays: 5 },
+  trend: [{ day: '2026-12-17', total: 10000 }, { day: '2026-12-18', total: 12500 }],
+  monthly: [{ month: '2026-12-01', total: 12500 }],
+  officers: [], roster,
+  approvals: [
+    { kind: 'loan', id: '5', title: 'পরীক্ষার সদস্য এক', amount: '10000', by_name: 'অফিসার তিন',
+      at: '2026-12-18T10:30:00+06:00', href: '/loans/review?id=5' },
+    { kind: 'settlement', id: '2', title: 'DPS-TEST', amount: '11000', by_name: 'ম্যানেজার দুই',
+      at: '2026-12-18T11:00:00+06:00', href: '/reports/term-deposits/settlements' },
+  ],
+  live_staff: [
+    { id: '9', name: 'ম্যানেজার দুই', role: 'manager', has_photo: false, has_session: true,
+      last_source: 'desktop', last_event: 'loan_approved', last_event_at: '2026-12-18T11:05:00+06:00',
+      today_total: 7500, timeline: [{ kind: 'staff_signed_in', at: '2026-12-18T09:00:00+06:00' },
+        { kind: 'loan_approved', at: '2026-12-18T11:05:00+06:00' }] },
+    { id: '7', name: 'অফিসার তিন', role: 'credit_officer', has_photo: false, has_session: true,
+      last_source: 'mobile', last_event: 'collection_recorded', last_event_at: '2026-12-18T11:20:00+06:00',
+      today_total: 5000, timeline: [{ kind: 'collection_recorded', at: '2026-12-18T11:20:00+06:00' }] },
+  ],
+}, '1'), '1', true, 'admin@example.com');
 const login = loginPage('ইমেইল বা পাসওয়ার্ড মেলেনি। আবার চেষ্টা করুন।', '', '', 'manager@example.com');
 const pages = new Map([
   ['/dashboard', dashboard], ['/members', members], ['/desk', desk],
   ['/cashbook', cashbook], ['/qr', qr], ['/profile', profile],
-  ['/collection', collection], ['/login', login],
+  ['/collection', collection], ['/login', login], ['/admin', admin],
 ]);
 const assets = new Map([
   ['/assets/app.css', ['text/css', await readFile(new URL('../assets/app.css', import.meta.url))]],
@@ -140,6 +168,9 @@ try {
     ['mobile-430-collection.png', '/collection', 430, 932],
     ['mobile-430-login.png', '/login', 430, 932],
     ['mobile-390-qr-waiting.png', '/qr', 390, 844],
+    ['desktop-1366-admin.png', '/admin', 1366, 1100],
+    ['mobile-360-admin.png', '/admin', 360, 900],
+    ['mobile-430-admin.png', '/admin', 430, 932],
   ];
   for (const [file, path, width, height] of shots) {
     const page = await browser.newPage({ viewport: { width, height } });
