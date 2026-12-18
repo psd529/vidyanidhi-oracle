@@ -7,8 +7,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import {
-  adminMasterPage, cashbookPage, collectionDeskPage, collectionPage, loginPage, logoBytes,
-  officeDashboard, photoTransferDesktopPage, profileRingPanel,
+  adminMasterPage, cashbookPage, collectionDeskPage, collectionPage, expensePage, loginPage, logoBytes,
+  memberPage, officeDashboard, photoTransferDesktopPage, profileRingPanel,
   renderMemberDirectory, renderWorkspace, workspaceSecurityPolicy,
 } from '../server.mjs';
 
@@ -29,7 +29,11 @@ const dashboard = session(officeDashboard('manager', '2026-12-15', {
   display_name: 'ম্যানেজার দুই', has_photo: false, active_members: 154, collected_members: 42,
   total: '12500', savings_total: '42000', active_loans: 12, outstanding: '86000',
   cash: null, bank: null, pending: 2, new_members: 1, loans: 1, arrears_count: 3,
-  unassigned: 0, opening_posted: true, incomplete: 4, officers: [], recent: [],
+  unassigned: 0, opening_posted: true, incomplete: 4, expense_pending: 1,
+  officers: [
+    { name: 'অফিসার তিন', role: 'credit_officer', total: '7500', members: '40' },
+    { name: 'অফিসার চার', role: 'credit_officer', total: '5000', members: '32' },
+  ], recent: [],
   weekly: [{ day: '2026-12-14', amount: 10000 }, { day: '2026-12-15', amount: 12500 }],
   monthly: [42000, 51000, 48000, 63000, 58000, 72000]
     .map((total, i) => ({ month: '2026-' + String(7 + i).padStart(2, '0') + '-01', total })),
@@ -86,18 +90,23 @@ const admin = session(adminMasterPage('2026-12-18', {
   today_disbursed: 30000, today_disbursed_count: 3, overdue: 4500, outstanding: 86000,
   active_loans: 12, cash: 52000, bank: 12000, insurance_fund: 8750, total_savings: 42000,
   active_members: 154, members: 167, managers: 1, credit_officers: 2, shared_pc: true,
-  loan_pending: 1, second_pending: 0, settlement_pending: 1, member_changes: 0,
+  loan_pending: 1, second_pending: 0, settlement_pending: 1, expense_pending: 1, member_changes: 0,
   closing_pending: 0, closed: false, mobile: 5000, desktop: 7500, unknown: 0,
   setup: { unnamed: 0, unassigned: 0, incomplete: 0, opening_posted: true,
     dps_policy: true, fdr_policy: true, temporary_officers: 0, assigned_unready: 0, holidays: 5 },
   trend: [{ day: '2026-12-17', total: 10000 }, { day: '2026-12-18', total: 12500 }],
   monthly: [{ month: '2026-12-01', total: 12500 }],
-  officers: [], roster,
+  officers: [
+    { id: '7', role: 'credit_officer', display_name: 'অফিসার তিন', enabled: true, members: 40, total: 7500, pending: 0 },
+    { id: '8', role: 'credit_officer', display_name: 'অফিসার চার', enabled: true, members: 32, total: 2500, pending: 1 },
+  ], roster,
   approvals: [
     { kind: 'loan', id: '5', title: 'পরীক্ষার সদস্য এক', amount: '10000', by_name: 'অফিসার তিন',
       at: '2026-12-18T10:30:00+06:00', href: '/loans/review?id=5' },
     { kind: 'settlement', id: '2', title: 'DPS-TEST', amount: '11000', by_name: 'ম্যানেজার দুই',
       at: '2026-12-18T11:00:00+06:00', href: '/reports/term-deposits/settlements' },
+    { kind: 'expense', id: '3', title: 'ভাউচার EXP-000003 · ডিসেম্বর ভাড়া', amount: '6000',
+      by_name: 'ম্যানেজার দুই', at: '2026-12-18T11:30:00+06:00', href: '/reports/expenses' },
   ],
   live_staff: [
     { id: '9', name: 'ম্যানেজার দুই', role: 'manager', has_photo: false, has_session: true,
@@ -109,11 +118,28 @@ const admin = session(adminMasterPage('2026-12-18', {
       today_total: 5000, timeline: [{ kind: 'collection_recorded', at: '2026-12-18T11:20:00+06:00' }] },
   ],
 }, '1'), '1', true, 'admin@example.com');
+const expenses = session(expensePage(
+  { cash: '52000', bank: '12000', pending_count: 1, pending_total: '6000', posted_total: '8400',
+    rows: [
+      { id: '3', entry_day: '2026-12-18', account_code: 'expense_5101_rent', payment_method: 'cash',
+        amount: '6000', note: 'ডিসেম্বর ভাড়া', status: 'pending', requested_by: '9',
+        requester: 'ম্যানেজার দুই', journal_id: null, reverses_id: null, reversal_reason: null, decision_note: null },
+      { id: '2', entry_day: '2026-12-17', account_code: 'expense_5103_electricity', payment_method: 'bank',
+        amount: '2400', note: 'বিদ্যুৎ বিল', status: 'posted', requested_by: '9',
+        requester: 'ম্যানেজার দুই', journal_id: '44', reverses_id: null, reversal_reason: null, decision_note: null },
+    ] },
+  'admin', '1', { today: '2026-12-18' }), '1', true, 'admin@example.com');
+const register = session(memberPage([], '', true, '', 1, false, 'admin', true, false,
+  new URLSearchParams(), false, false, false, 'সদস্যের তথ্য হাতে লিখুন।', '',
+  [{ id: '7', username: 'officer@example.com', display_name: 'অফিসার তিন',
+     role: 'credit_officer', password_change_required: false }]),
+  '1', true, 'admin@example.com');
 const login = loginPage('ইমেইল বা পাসওয়ার্ড মেলেনি। আবার চেষ্টা করুন।', '', '', 'manager@example.com');
 const pages = new Map([
   ['/dashboard', dashboard], ['/members', members], ['/desk', desk],
   ['/cashbook', cashbook], ['/qr', qr], ['/profile', profile],
   ['/collection', collection], ['/login', login], ['/admin', admin],
+  ['/expenses', expenses], ['/register', register],
 ]);
 const assets = new Map([
   ['/assets/app.css', ['text/css', await readFile(new URL('../assets/app.css', import.meta.url))]],
@@ -171,6 +197,15 @@ try {
     ['desktop-1366-admin.png', '/admin', 1366, 1100],
     ['mobile-360-admin.png', '/admin', 360, 900],
     ['mobile-430-admin.png', '/admin', 430, 932],
+    ['desktop-1366-expenses.png', '/expenses', 1366, 1000],
+    ['mobile-360-expenses.png', '/expenses', 360, 900],
+    ['mobile-390-expenses.png', '/expenses', 390, 900],
+    ['mobile-430-expenses.png', '/expenses', 430, 932],
+    ['desktop-1366-register.png', '/register', 1366, 1000],
+    ['mobile-360-register.png', '/register', 360, 900],
+    ['mobile-390-register.png', '/register', 390, 900],
+    ['mobile-430-register.png', '/register', 430, 932],
+    ['mobile-390-admin.png', '/admin', 390, 900],
   ];
   for (const [file, path, width, height] of shots) {
     const page = await browser.newPage({ viewport: { width, height } });
@@ -199,6 +234,20 @@ try {
     if (file.includes('collection-desk')) {
       await page.locator('[data-collection-total]').first().focus();
       await page.waitForTimeout(300);
+    }
+    if (file.includes('expenses')) {
+      await page.locator('.expense-entry summary').click();
+      await page.locator('#expense-amount').fill('৬০০০');
+      await page.locator('.expense-entry').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+    }
+    if (file.includes('register')) {
+      await page.evaluate(() => {
+        const form = document.querySelector('form.member-registration');
+        for (const d of document.querySelectorAll('details')) d.open = d.contains(form);
+        form?.scrollIntoView();
+      });
+      await page.waitForTimeout(400);
     }
     if (file.includes('cashbook')) {
       await page.locator('#counted-cash').fill('৯৮০০');
