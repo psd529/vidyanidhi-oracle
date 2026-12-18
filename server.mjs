@@ -32,7 +32,25 @@ function inlineFunctionScript(fn) {
 
 function enhancePhonePhoto() {
   const form=document.getElementById('phone-photo');
-  if(!form)return;
+  if(!form){
+    const next=document.querySelector('[data-phone-next]');
+    if(!next)return;
+    async function checkPhase(){
+      const url=new URL(next.href);
+      url.searchParams.set('phase','1');
+      try{
+        const response=await fetch(url,{cache:'no-store'});
+        if(response.status===403||response.status===404){
+          next.textContent='QR-এর মেয়াদ শেষ। অফিসে আবার খুলুন।';
+          return;
+        }
+        if(response.ok&&(await response.json()).nid){location.replace(next.href);return;}
+      }catch{}
+      setTimeout(checkPhase,3000);
+    }
+    setTimeout(checkPhase,3000);
+    return;
+  }
   const camera=document.getElementById('phone-camera');
   const gallery=document.getElementById('phone-gallery');
   const preview=document.getElementById('phone-preview');
@@ -133,8 +151,10 @@ function pollPhotoTransfer() {
   const bnPlain=new Intl.NumberFormat('bn-BD');
   let expires=Number(box.dataset.expires)||Date.now()+300000;
   const tickCountdown=()=>{
+    if(!box.isConnected)return;
     const left=Math.max(0,Math.ceil((expires-Date.now())/1000));
-    if(countdown)countdown.textContent=bn.format(Math.floor(left/60))+':'+bn.format(left%60);
+    if(countdown)countdown.textContent=box.dataset.profileFlow==='1'&&box.dataset.ready==='1'&&left?
+      'সম্পন্ন':bn.format(Math.floor(left/60))+':'+bn.format(left%60);
     if(ring){ring.style.setProperty('--qr-left',Math.min(100,left/300*100)+'%');ring.classList.toggle('qr-urgent',left<=30);}
     if(left>0)setTimeout(tickCountdown,1000);
     else{
@@ -147,6 +167,27 @@ function pollPhotoTransfer() {
       if(confirm)confirm.disabled=true;
     }
   };
+  box.closest('[data-qr-shell]')?.querySelector('[data-qr-nid-start]')?.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const form=event.currentTarget;
+    const button=form.querySelector('button');
+    button.disabled=true;
+    try{
+      const response=await fetch(form.action,{method:'POST',body:new URLSearchParams(new FormData(form)),cache:'no-store'});
+      const page=new DOMParser().parseFromString(await response.text(),'text/html');
+      const next=page.querySelector('[data-qr-shell]');
+      if(!response.ok||!next?.querySelector('#qr-sync-box[data-nid="1"]'))throw Error('Cannot start NID');
+      const current=box.closest('[data-qr-shell]');
+      const currentCode=current.querySelector('.qr-studio-code img');
+      const nextCode=next.querySelector('.qr-studio-code img');
+      if(currentCode?.getAttribute('src')===nextCode?.getAttribute('src'))nextCode.replaceWith(currentCode);
+      current.replaceWith(next);
+      pollPhotoTransfer();
+    }catch{
+      status.textContent='NID ধাপ খোলা যায়নি। আবার চেষ্টা করুন।';
+      button.disabled=false;
+    }
+  });
   tickCountdown();
   if(box.dataset.ready==='1')return;
   const endpoint='/photo-transfer/status?key='+encodeURIComponent(box.dataset.key);
@@ -173,10 +214,20 @@ function pollPhotoTransfer() {
     if(reset)reset.textContent='আবার তুলুন (নতুন QR)';
     const phoneLink=box.querySelector('.qr-studio-phone>a');
     if(phoneLink)phoneLink.hidden=true;
+    const avatar=box.closest('[data-qr-shell]')?.querySelector('[data-qr-member-avatar]');
+    const photo=preview.querySelector('.qr-preview img');
+    if(box.dataset.profileFlow==='1' && box.dataset.nid==='0' && avatar && photo){
+      const portrait=photo.cloneNode();
+      portrait.alt='সদস্যের নতুন প্রোফাইল ছবি';
+      portrait.dataset.qrMemberAvatar='';
+      avatar.replaceWith(portrait);
+      const nidButton=box.closest('[data-qr-shell]')?.querySelector('[data-qr-nid-start] button');
+      if(nidButton)nidButton.disabled=false;
+    }
     return true;
   }
   async function check() {
-    if(box.dataset.expired==='1')return;
+    if(!box.isConnected||box.dataset.expired==='1')return;
     if(document.hidden){setTimeout(check,8000);return;}
     try {
       const response=await fetch(endpoint,{cache:'no-store'});
@@ -2256,16 +2307,24 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
   const weekday = new Intl.DateTimeFormat('bn-BD',{weekday:'short',timeZone:'Asia/Dhaka'});
   const labels = officeWeek.map(row => {
     const amount = Number(row.amount) || 0;
+    const hint = bnDay(row.day) + ' · ' + taka(amount) +
+      (row.receipts == null ? '' : ' · ' + bnNum(row.receipts) + 'টি রসিদ');
     return '<li><a href="/reports/daily?day=' + escapeHtml(row.day) + '"' +
       (row.day === date ? ' aria-current="date"' : '') +
-      ' aria-label="' + escapeHtml(bnDay(row.day) + ' · ' + taka(amount)) + '">' +
+      ' aria-label="' + escapeHtml(hint) + '">' +
+      '<span class="office-week-tip" aria-hidden="true">' + escapeHtml(hint) + '</span>' +
       '<span class="office-week-value">' + taka(amount) + '</span>' +
       '<span class="office-week-track" aria-hidden="true"><i style="--bar:' +
       Math.max(0, amount / weekPeak * 100) + '%"></i></span><time datetime="' + escapeHtml(row.day) + '">' +
       weekday.format(new Date(row.day + 'T00:00:00Z')) + '</time></a></li>';
   }).join('');
+  const recentPanel='<section class="desk-recent"><h2>সর্বশেষ ৫টি আদায়</h2>'+
+    (recent?'<ul>'+recent+'</ul>':emptyState('♧','এখনও কোনো আদায় নেই।','/collection','আদায় নিন'))+'</section>';
   const officerSummary = '<section class="desk-queue office-week-officers"><h2>অফিসারভিত্তিক আদায়</h2>' +
-    (officers ? '<ul class="desk-officers">' + officers + '</ul>' : emptyState('♧','আজ কোনো আদায় নেই।','/collection','আদায় নিন')) + '</section>';
+    (officers ? '<ul class="desk-officers">' + officers + '</ul>' : emptyState('♧','আজ কোনো আদায় নেই।','/collection','আদায় নিন')) +
+    (!officer && summary.recent.length ? '<div class="office-week-receipts"><h3>সর্বশেষ রসিদ</h3><ul>'+
+      summary.recent.slice(0,3).map(row=>'<li><a href="/print/receipt?id='+escapeHtml(row.id)+'">'+
+        escapeHtml(row.full_name)+'</a><strong>'+taka(row.amount)+'</strong></li>').join('')+'</ul></div>':'') + '</section>';
   const overview = '<div class="office-week-layout"><section class="insight-chart office-week-chart"><h2>গত সাত দিনের আদায়</h2>' +
     (labels ? '<ul class="office-week-bars">' + labels + '</ul>' : '<p>আদায়ের তথ্য নেই।</p>') +
     '</section>' + officerSummary + '</div>';
@@ -2275,7 +2334,7 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
     chart ? 'মাসিক আদায় (গত ৬ মাস)' : 'গত ৭ দিনের আদায়', chart?.labels);
   const details='<details class="dashboard-more"><summary>আরও তথ্য দেখুন</summary><div class="dashboard-more-body">'+
     (officer ? officerSummary : heroPanel + insight) +
-    '<section class="desk-recent"><h2>সর্বশেষ ৫টি আদায়</h2>'+(recent?'<ul>'+recent+'</ul>':emptyState('♧','এখনও কোনো আদায় নেই।','/collection','আদায় নিন'))+'</section>' +
+    recentPanel +
     '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল QR সিঙ্ক</h2>'+qr+'</section></div></div></details>';
   return renderWorkspace(officer ? 'আজকের কাজ' : 'দৈনিক কার্যক্রম', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · '+(officer?'আমার দিন':'অফিসের দিন')+'</p>' +
@@ -2325,7 +2384,7 @@ async function officeSummary(session, date) {
     'CROSS JOIN LATERAL (SELECT coalesce(sum(i.principal_bdt+i.profit_bdt),0) AS amount FROM vidyanidhi.loan_installments i WHERE (i.society_id,i.application_id)=(d.society_id,d.application_id) '+
     "AND i.due_on<'"+date+"'::date) due CROSS JOIN LATERAL (SELECT coalesce(sum(p.amount_bdt),0) AS amount FROM vidyanidhi.loan_receipt_postings p "+
     "WHERE (p.society_id,p.application_id)=(d.society_id,d.application_id) AND p.purpose='repayment') paid WHERE actor.role IN ('admin','manager') AND d.settled_at IS NULL)",
-    ', daily_collections AS (SELECT (c.recorded_at AT TIME ZONE \'Asia/Dhaka\')::date AS day, sum(c.amount_bdt) AS amount',
+    ', daily_collections AS (SELECT (c.recorded_at AT TIME ZONE \'Asia/Dhaka\')::date AS day, sum(c.amount_bdt) AS amount,count(*) AS receipts',
     'FROM actor JOIN vidyanidhi.member_assignments a USING (society_id)',
     'JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id)',
     "WHERE (actor.role IN ('admin','manager') OR (actor.role='credit_officer' AND a.officer_id=actor.id))",
@@ -2349,7 +2408,7 @@ async function officeSummary(session, date) {
     "'collected_members',(SELECT count(DISTINCT a.member_id)::text FROM actor JOIN vidyanidhi.member_assignments a USING(society_id) JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id) WHERE (actor.role IN ('admin','manager') OR a.officer_id=actor.id) AND c.recorded_at >= ('"+date+"'::date::timestamp AT TIME ZONE 'Asia/Dhaka') AND c.recorded_at < ((('"+date+"'::date+1)::timestamp) AT TIME ZONE 'Asia/Dhaka')),",
     "'officers',(SELECT coalesce(json_agg(o ORDER BY o.total::numeric DESC,o.name),'[]'::json) FROM (SELECT coalesce(s.display_name,s.username) AS name,s.role,sum(c.amount_bdt)::text AS total,count(DISTINCT a.member_id)::text AS members FROM actor JOIN vidyanidhi.member_assignments a USING(society_id) JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id) JOIN vidyanidhi.staff_accounts s ON (s.society_id,s.id)=(a.society_id,a.officer_id) WHERE (actor.role IN ('admin','manager') OR a.officer_id=actor.id) AND c.recorded_at >= ('"+date+"'::date::timestamp AT TIME ZONE 'Asia/Dhaka') AND c.recorded_at < ((('"+date+"'::date+1)::timestamp) AT TIME ZONE 'Asia/Dhaka') GROUP BY s.id) o),",
     "'total', coalesce((SELECT amount::text FROM daily_collections WHERE day='" + date + "'::date), '0.00'),",
-    "'weekly', (SELECT json_agg(json_build_object('day', days.day, 'amount', coalesce(d.amount,0)) ORDER BY days.day)",
+    "'weekly', (SELECT json_agg(json_build_object('day', days.day, 'amount', coalesce(d.amount,0),'receipts',coalesce(d.receipts,0)) ORDER BY days.day)",
     "FROM (SELECT '" + date + "'::date - i AS day FROM generate_series(0,6) AS offsets(i)) days LEFT JOIN daily_collections d ON d.day=days.day),",
     "'monthly', (SELECT json_agg(json_build_object('month', months.month::text, 'total', coalesce(mc.amount,0)) ORDER BY months.month)",
     "FROM (SELECT (date_trunc('month','" + date + "'::date)-((5-i)||' months')::interval)::date AS month FROM generate_series(0,5) AS offsets(i)) months LEFT JOIN monthly_collections mc ON mc.month=months.month),",
@@ -3165,8 +3224,9 @@ async function quickAssignment(request,response,url) {
     {directory:{action:'<a href="/members">সদস্য তালিকায় ফিরুন</a>'}}));
 }
 
-function photoQrButton(kind,id,label='মোবাইল দিয়ে ছবি তুলুন · QR') {
+function photoQrButton(kind,id,label='মোবাইল দিয়ে ছবি তুলুন · QR',profileFlow=false) {
   return '<form method="post" action="/photo-transfer/start"><input type="hidden" name="kind" value="'+kind+'">'+
+    (profileFlow?'<input type="hidden" name="profile_flow" value="1">':'')+
     '<input type="hidden" name="id" value="'+id+'"><button>'+label+'</button></form>';
 }
 
@@ -3177,7 +3237,7 @@ function photoTransferKeyHash(key) {
     ? createHash('sha256').update(key).digest('hex') : null;
 }
 
-async function startPhotoTransfer(session, kind, id) {
+async function startPhotoTransfer(session, kind, id, profileFlow=false) {
   if (!session?.tokenHash) return '';
   const key=randomBytes(32).toString('hex');
   // One transaction: drop expired and long-consumed rows, replace this
@@ -3190,9 +3250,9 @@ async function startPhotoTransfer(session, kind, id) {
     "SELECT pg_advisory_xact_lock(hashtextextended('photo_transfers',0));",
     "DELETE FROM vidyanidhi.photo_transfers WHERE (consumed_at IS NULL AND expires_at<=now()) OR consumed_at<=now()-interval '1 day';",
     'DELETE FROM vidyanidhi.photo_transfers WHERE session_token_hash='+sqlText(session.tokenHash)+' AND consumed_at IS NULL;',
-    'INSERT INTO vidyanidhi.photo_transfers(token_hash,society_id,staff_id,session_token_hash,kind,target_id,expires_at) '+
+    'INSERT INTO vidyanidhi.photo_transfers(token_hash,society_id,staff_id,session_token_hash,kind,target_id,profile_flow,expires_at) '+
       'SELECT '+sqlText(photoTransferKeyHash(key))+',ss.society_id,ss.staff_id,ss.token_hash,'+sqlText(kind)+','+
-      (kind==='nid'?'NULL':id)+"::bigint,now()+interval '5 minutes' FROM vidyanidhi.staff_sessions ss "+
+      (id||'NULL')+'::bigint,'+(profileFlow?'true':'false')+",now()+interval '5 minutes' FROM vidyanidhi.staff_sessions ss "+
       'WHERE ss.token_hash='+sqlText(session.tokenHash)+' AND ss.staff_id='+session.accountId+' AND ss.expires_at>now() '+
       'AND (SELECT count(*) FROM vidyanidhi.photo_transfers WHERE consumed_at IS NULL AND expires_at>now())<100 '+
       'RETURNING token_hash;',
@@ -3209,15 +3269,15 @@ async function loadPhotoTransfer(key) {
   if (!hash) return null;
   const row=await query('SELECT t.kind,coalesce(t.target_id::text,\'\'),t.staff_id::text,t.session_token_hash,'+
     'round(extract(epoch from t.expires_at)*1000)::bigint,t.phone_seen_at IS NOT NULL,'+
-    't.photo_bytes IS NOT NULL,t.back_bytes IS NOT NULL,coalesce(t.thumb_token_hash,\'\') '+
+    't.photo_bytes IS NOT NULL,t.back_bytes IS NOT NULL,coalesce(t.thumb_token_hash,\'\'),t.profile_flow '+
     'FROM vidyanidhi.photo_transfers t JOIN vidyanidhi.staff_sessions ss '+
     'ON ss.token_hash=t.session_token_hash AND ss.expires_at>now() '+
     'AND (ss.society_id,ss.staff_id)=(t.society_id,t.staff_id) '+
     'WHERE t.token_hash='+sqlText(hash)+' AND t.consumed_at IS NULL AND t.expires_at>now();');
   if (!row) return null;
-  const [kind,id,staffId,sessionTokenHash,expires,phoneSeen,hasPhoto,hasBack,thumbTokenHash]=row.split('|');
+  const [kind,id,staffId,sessionTokenHash,expires,phoneSeen,hasPhoto,hasBack,thumbTokenHash,profileFlow]=row.split('|');
   return {kind,id,staffId,sessionTokenHash,expires:Number(expires),phoneSeen:phoneSeen==='t',
-    hasPhoto:hasPhoto==='t',hasBack:hasBack==='t',thumbTokenHash,
+    hasPhoto:hasPhoto==='t',hasBack:hasBack==='t',thumbTokenHash,profileFlow:profileFlow==='t',
     session:{accountId:staffId,tokenHash:sessionTokenHash}};
 }
 
@@ -3301,7 +3361,7 @@ async function claimTransferredPhoto(request,session,kind,id,saveSql) {
       '  SELECT photo_type,photo_bytes INTO claimed_type,claimed_bytes '+
         'FROM vidyanidhi.photo_transfers WHERE token_hash='+sqlText(hash)+
         ' AND staff_id='+session.accountId+' AND session_token_hash='+sqlText(session.tokenHash)+
-        ' AND kind='+sqlText(kind)+' AND '+photoTransferTarget(kind,id)+
+        ' AND kind='+sqlText(kind)+' AND NOT profile_flow AND '+photoTransferTarget(kind,id)+
         ' AND consumed_at IS NULL AND expires_at>clock_timestamp() AND photo_bytes IS NOT NULL FOR UPDATE;',
       "  IF NOT FOUND THEN RAISE EXCEPTION 'photo transfer gone' USING ERRCODE='P0021'; END IF;",
       '  UPDATE vidyanidhi.photo_transfers SET consumed_at=clock_timestamp(),photo_bytes=NULL,'+
@@ -3324,7 +3384,7 @@ async function claimTransferredPhoto(request,session,kind,id,saveSql) {
 // on every transfer request) so an officer never photographs a member whose
 // photo they cannot save. Member scope mirrors memberProfile's editPolicy.
 async function photoTransferScope(session,kind,id,access) {
-  if (kind==='nid') return access.canRegister;
+  if (kind==='nid' && !id) return access.canRegister;
   if (kind==='officer') {
     if (access.role!=='admin' && String(session.accountId)!==id) return false;
     return Boolean(await query('SELECT id FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+' AND id='+id+
@@ -3332,6 +3392,10 @@ async function photoTransferScope(session,kind,id,access) {
       ' AND actor.id='+session.accountId+" AND actor.enabled AND NOT actor.password_change_required AND (actor.role='admin' OR actor.id="+id+'));'));
   }
   if (!(access.canEdit || access.canRegister)) return false;
+  return Boolean(await query('SELECT m.id '+photoTransferMemberScope(session,id)+';'));
+}
+
+function photoTransferMemberScope(session,id) {
   const scope='FROM vidyanidhi.members m JOIN vidyanidhi.staff_accounts a ON a.society_id=m.society_id AND a.id='+session.accountId+
     ' WHERE m.id='+id+' AND m.society_id='+singleSociety+
     " AND a.enabled AND NOT a.password_change_required AND (a.role IN ('admin','manager') OR (a.role='credit_officer' AND EXISTS"+
@@ -3340,7 +3404,7 @@ async function photoTransferScope(session,kind,id,access) {
   const ownAssignment='EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id)=(m.society_id,m.id) AND own.officer_id=a.id AND own.released_at IS NULL)';
   const managedMember='((NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments active WHERE (active.society_id,active.member_id)=(m.society_id,m.id) AND active.released_at IS NULL) AND m.registered_by=a.id) OR '+ownAssignment+')';
   const editPolicy=" AND (a.role='admin' OR ((a.can_edit_members OR (a.role='manager' AND a.can_register_members)) AND "+managedMember+'))';
-  return Boolean(await query('SELECT m.id '+scope+editPolicy+';'));
+  return scope+editPolicy;
 }
 
 function photoScopeMessage(kind) {
@@ -3362,6 +3426,13 @@ function phonePhotoPage(nid, side, uploadRoute) {
       '<p id="phone-error" role="alert"></p><script>'+phonePhotoScript+'</script>','qr-phone-page');
 }
 
+function phoneProfileTransferComplete(phone,nid) {
+  return render('<h1>পাঠানো হয়েছে ✓</h1><p>'+
+    (nid?'NID-এর দুই পাশ সদস্যের ডকুমেন্টে যুক্ত হয়েছে।':
+      'ছবি সদস্যের প্রোফাইলে যুক্ত হয়েছে। অফিসের স্ক্রিনে “NID যোগ করুন” চাপলে এই ফোনেই পরের ধাপ খুলবে।')+'</p>'+
+    (nid?'':'<a href="'+phone+'" data-phone-next>NID ধাপ খুলুন</a><script>'+phonePhotoScript+'</script>'),'qr-phone-page');
+}
+
 function photoTransferDesktopPage(transfer, key, role = 'admin', member = null) {
   const phone='/photo-transfer/phone?key='+key;
   const qr='/photo-transfer/qr?key='+key;
@@ -3370,10 +3441,13 @@ function photoTransferDesktopPage(transfer, key, role = 'admin', member = null) 
   const hasFront=Boolean(transfer.photo || transfer.hasPhoto);
   const hasBack=Boolean(transfer.back || transfer.hasBack);
   const ready=hasFront && (!nid || hasBack);
-  const route=nid?'/members/nid':(transfer.kind==='member'?'/members/profile?id=':'/admin/officer?id=')+transfer.id;
+  const route=nid&&!transfer.id?'/members/nid':
+    (transfer.kind==='officer'?'/admin/officer?id=':'/members/profile?id=')+transfer.id;
   const confirmRoute=route+(nid?'?':'&amp;')+'transfer='+key;
   const caption=nid?'NID ছবি':'প্রোফাইল ছবি';
-  const status=ready?(nid?'NID-এর দুই পাশ পাওয়া গেছে।':'ছবি পাওয়া গেছে।')
+  const status=ready?(transfer.profileFlow?
+    (nid?'NID-এর দুই পাশ এই সদস্যের ডকুমেন্টে যুক্ত হয়েছে।':'প্রোফাইলে ছবি যুক্ত হয়েছে।'):
+    (nid?'NID-এর দুই পাশ পাওয়া গেছে।':'ছবি পাওয়া গেছে।'))
     :hasFront?'সামনের ছবি এসেছে। ফোনে পেছনের ছবি পাঠান।':'ছবির অপেক্ষায়';
   const photos=hasFront
     ? '<div class="qr-preview"><figure><img src="'+image+'" alt="'+(nid?'NID-এর সামনের ছবি':'পাঠানো ছবির পূর্বরূপ')+'">'+
@@ -3381,23 +3455,27 @@ function photoTransferDesktopPage(transfer, key, role = 'admin', member = null) 
       (nid?(hasBack?'<figure><img src="'+image+'&amp;side=back" alt="NID-এর পেছনের ছবি"><figcaption>পেছনের ছবি</figcaption></figure>'
         :'<p class="qr-empty-photo">পেছনের ছবির অপেক্ষায়</p>'):'')+'</div>'
     : '<div class="qr-empty-photo">'+caption+'</div>';
-  const actions=ready?'<form method="post" action="'+confirmRoute+'"><button>'+
+  const actions=ready&&!transfer.profileFlow?'<form method="post" action="'+confirmRoute+'"><button>'+
     (nid?'তথ্য পড়ুন':'এই ছবি সংরক্ষণ করুন')+'</button></form>':'';
   const memberHeader=member?'<section class="qr-member-header">'+
-    (member.photo?'<img src="/members/photo?id='+escapeHtml(transfer.id)+'" alt="সদস্যের বর্তমান ছবি">':
-      '<span class="qr-member-placeholder">ছবি নেই</span>')+
+    (member.photo?'<img data-qr-member-avatar src="/members/photo?id='+escapeHtml(transfer.id)+'" alt="সদস্যের বর্তমান ছবি">':
+      '<span data-qr-member-avatar class="qr-member-placeholder">ছবি নেই</span>')+
     '<div><h2>'+escapeHtml(member.name)+'</h2><p>সদস্য নম্বর · '+escapeHtml(member.number)+'</p>'+
+    (transfer.profileFlow&&!nid?'<form data-qr-nid-start method="post" action="/photo-transfer/nid?key='+key+'">'+
+      '<button type="submit"'+(ready?'':' disabled')+'>NID যোগ করুন</button></form>':'')+
     '<a href="'+route+'">সদস্য প্রোফাইলে ফিরুন</a></div></section>':'';
-  const body=memberHeader+'<div class="qr-studio" id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+
+  const body='<div data-qr-shell>'+memberHeader+'<div class="qr-studio" id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+
     '" data-nid="'+(nid?'1':'0')+'"'+(transfer.phoneSeen?' data-connected="1"':'')+
+    (transfer.profileFlow?' data-profile-flow="1"':'')+
     (hasFront?' data-front-shown="1"':'')+(ready?' data-ready="1"':'')+'>'+
-    '<section class="qr-studio-scan"><h2>ফোন দিয়ে স্ক্যান করুন</h2><p class="qr-scan-note">লগইন ছাড়াই ছবি পাঠানো যাবে</p>'+
+    '<section class="qr-studio-scan"><h2>ফোন দিয়ে স্ক্যান করুন</h2><p class="qr-scan-note">'+
+    (transfer.profileFlow?'ফোনে পাঠালে ছবি এই সদস্যের প্রোফাইলে যুক্ত হবে।':'লগইন ছাড়াই ছবি পাঠানো যাবে')+'</p>'+
     '<div class="qr-studio-code"><img class="qr-assemble qr-code" src="'+qr+
     '" alt="ফোনে ছবি পাঠানোর QR" width="280" height="280"><span class="qr-studio-seal" aria-hidden="true">বি</span></div>'+
     '<div class="qr-studio-time"><div class="qr-countdown" role="img" aria-label="QR মেয়াদ"><span>০৫:০০</span><small>মেয়াদ</small></div>'+
     '<div class="qr-time-actions"><span class="qr-connection-pill" data-qr-connection>'+
     (transfer.phoneSeen?'ফোন যুক্ত হয়েছে':'ফোনের অপেক্ষায়…')+'</span>'+
-    photoQrButton(transfer.kind,transfer.id,ready?'আবার তুলুন (নতুন QR)':'নতুন QR তৈরি করুন')+'</div></div></section>'+
+    photoQrButton(transfer.kind,transfer.id,ready?'আবার তুলুন (নতুন QR)':'নতুন QR তৈরি করুন',transfer.profileFlow)+'</div></div></section>'+
     '<section class="qr-studio-preview"><h2>'+(nid?'NID-এর দুই পাশ':'ছবির পূর্বরূপ')+'</h2>'+
     '<div class="qr-studio-photos">'+photos+'</div>'+
     '<div class="qr-progress"><i style="width:'+photoTransferProgress(transfer)+'%"></i></div>'+
@@ -3407,7 +3485,7 @@ function photoTransferDesktopPage(transfer, key, role = 'admin', member = null) 
     '<img src="'+qr+'" alt="" width="128" height="128"><span class="qr-phone-upload-icon">▣</span></div>'+
     '<span class="qr-phone-state" data-qr-phone-state>'+(ready?'পাঠানো হয়েছে ✓':transfer.phoneSeen?(hasFront?'পেছনের ছবি পাঠান':'ছবি তুলুন বা বাছুন'):'QR কোডটি ফ্রেমে আনুন')+'</span></div>'+
     (!ready?'<a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a>':'')+'</aside></div>'+
-    '<p class="qr-studio-return"><a href="'+route+'">'+(nid?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p>'+
+    '<p class="qr-studio-return"><a href="'+route+'">'+(nid&&!transfer.id?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p></div>'+
     '<script>'+qrPollScript+'</script>';
   return renderWorkspace('QR দিয়ে ছবি পাঠান','qr',role,body,{qrSubtitle:caption});
 }
@@ -3419,16 +3497,18 @@ async function photoTransfer(request,response,url) {
     if (request.method!=='POST' || !isFormPost(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     const access=await officerAccess(session);
     const fields=await readForm(request);
-    const kind=fields?.get('kind'), id=kind==='nid'?'':fields?.get('id');
+    const kind=fields?.get('kind'), id=fields?.get('id')||'';
+    const profileFlow=fields?.get('profile_flow')==='1';
     if (!access || access.temporary || session.temporary)
       return send(response,403,render('<p>ছবি যোগ করার অনুমতি নেই।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
-    if (!['member','officer','nid'].includes(kind) || (kind!=='nid' && !validRecordId(id)))
+    if (!['member','officer','nid'].includes(kind) || ((kind!=='nid'||profileFlow)?!validRecordId(id):Boolean(id)) ||
+        (profileFlow&&kind==='officer'))
       return send(response,400,render('<p>সঠিক ছবির কাজ বেছে নিন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     if (!access.photoSync)
       return send(response,403,render('<p>QR ছবি সিঙ্ক বন্ধ আছে — অফিসের মাস্টার সুইচ ও আপনার QR অনুমতি, দুটোই চালু থাকতে হবে। অ্যাডমিনকে চালু করতে বলুন, অথবা সরাসরি ছবি আপলোড করুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     if (!(await photoTransferScope(session,kind,id,access)))
       return send(response,403,render('<p>'+photoScopeMessage(kind)+'</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
-    const key=await startPhotoTransfer(session,kind,id);
+    const key=await startPhotoTransfer(session,kind,id,profileFlow);
     if (!key) return send(response,429,render('<p>একটু পরে আবার চেষ্টা করুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     return redirect(response,'/photo-transfer?key='+key);
   }
@@ -3444,19 +3524,41 @@ async function photoTransfer(request,response,url) {
     return send(response,403,render('<p>QR ছবি সিঙ্ক বন্ধ আছে — অফিসের মাস্টার সুইচ ও QR অনুমতি, দুটোই চালু থাকতে হবে। অনুমতি চালু হলে মেয়াদের মধ্যে আবার চেষ্টা করুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
   if(!(await photoTransferScope(transfer.session,transfer.kind,transfer.id,transferAccess)))
     return send(response,403,render('<p>'+photoScopeMessage(transfer.kind)+'</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
+  const ownSession = session && String(session.accountId)===transfer.staffId &&
+    session.tokenHash===transfer.sessionTokenHash;
+  const token=sqlText(photoTransferKeyHash(key));
+  if(url.pathname==='/photo-transfer/nid'){
+    if(!ownSession || !isFormPost(request) || !transfer.profileFlow)
+      return send(response,403,render('<p>এই সদস্যের NID ধাপ খোলার অনুমতি নেই।</p>'));
+    if(transfer.kind==='nid')return redirect(response,'/photo-transfer?key='+key);
+    const changed=await query("UPDATE vidyanidhi.photo_transfers SET kind='nid',photo_bytes=NULL,photo_type=NULL,"+
+      'thumb_token_hash=NULL WHERE token_hash='+token+" AND kind='member' AND profile_flow AND photo_bytes IS NOT NULL "+
+      'AND consumed_at IS NULL AND expires_at>now() RETURNING token_hash;');
+    return changed?redirect(response,'/photo-transfer?key='+key):
+      send(response,409,render('<p>আগে প্রোফাইলের ছবি পাঠান, অথবা নতুন QR খুলুন।</p>'));
+  }
   const phone='/photo-transfer/phone?key='+key;
   if (url.pathname==='/photo-transfer/phone') {
+    if(request.method==='GET'&&url.searchParams.get('phase')==='1'){
+      return send(response,200,JSON.stringify({nid:transfer.profileFlow&&transfer.kind==='nid'}),'application/json; charset=utf-8');
+    }
     await query('UPDATE vidyanidhi.photo_transfers SET phone_seen_at=coalesce(phone_seen_at,now()) '+
       'WHERE token_hash='+sqlText(photoTransferKeyHash(key))+' AND consumed_at IS NULL AND expires_at>now();');
     const nid=transfer.kind==='nid';
     const side=url.searchParams.get('side')==='back'?'back':'front';
     if(nid && request.method==='GET' && side==='front' && transfer.hasPhoto && !transfer.hasBack) return redirect(response,phone+'&side=back');
+    if(request.method==='GET' && transfer.profileFlow && (!nid?transfer.hasPhoto:transfer.hasBack))
+      return send(response,200,phoneProfileTransferComplete(phone,nid));
     if(nid && request.method==='GET' && transfer.hasBack) return send(response,200,render('<p>NID-এর দুই পাশ পৌঁছেছে। কম্পিউটারে নিবন্ধনের ফরম দেখুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     if (nid ? (side==='back' ? !transfer.hasPhoto || transfer.hasBack : transfer.hasPhoto) : transfer.hasPhoto)
       return send(response,409,render('<p>এই ধাপের ছবি ইতিমধ্যে পাঠানো হয়েছে অথবা আগের ধাপ বাকি।</p><p><a href="'+phone+'">আবার চেষ্টা করুন</a> · <a href="/office">অফিসে ফিরুন</a></p>'));
-    const uploadRoute=phone+(nid && side==='back'?'&amp;side=back':'');
+    const expectedUpload=nid?'nid':'profile';
+    const uploadRoute=phone+(nid && side==='back'?'&amp;side=back':'')+
+      (transfer.profileFlow?'&amp;upload='+expectedUpload:'');
     if (request.method==='GET') return send(response,200,phonePhotoPage(nid,side,uploadRoute));
     if (!sameOrigin(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p><p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a></p>'));
+    if(transfer.profileFlow && url.searchParams.get('upload')!==expectedUpload)
+      return send(response,409,render('<p>ছবির ধাপ বদলেছে।</p><a href="'+phone+'">বর্তমান ধাপ খুলুন</a>'));
     const {photo,type,status}=await readProfilePhoto(request,nid?4000000:500000);
     if (status) return send(response,status,render('<p>'+(nid?'৪ মেগাবাইট':'৫০০ কিলোবাইট')+' এর মধ্যে JPG বা PNG ছবি দিন।</p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a>'));
     // The upload may have taken a while: recheck permission, scope and
@@ -3469,20 +3571,31 @@ async function photoTransfer(request,response,url) {
         !(await photoTransferScope(transfer.session,transfer.kind,transfer.id,uploadAccess)))
       return send(response,409,render('<p>QR সিঙ্ক এখন পাওয়া যাচ্ছে না।</p><p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a> · <a href="/office">অফিসে ফিরুন</a></p>'));
     const finalSide=!nid || side==='back';
-    const thumbToken=finalSide?randomBytes(32).toString('hex'):'';
+    const thumbToken=finalSide&&!transfer.profileFlow?randomBytes(32).toString('hex'):'';
+    const thumbUpdate=thumbToken?',thumb_token_hash='+sqlText(photoTransferKeyHash(thumbToken)):'';
     const bytes="decode('"+photo.toString('base64')+"','base64')";
     const extend="phone_seen_at=coalesce(phone_seen_at,now()),expires_at=least(now()+interval '10 minutes',expires_at+interval '5 minutes')";
-    const stored=await query('UPDATE vidyanidhi.photo_transfers SET '+
+    const memberScope=transfer.profileFlow?' AND EXISTS (SELECT 1 '+photoTransferMemberScope(transfer.session,transfer.id)+' FOR KEY SHARE OF m)':'';
+    const update='UPDATE vidyanidhi.photo_transfers SET '+
       (nid && side==='back'
-        ? 'back_bytes='+bytes+',back_type='+sqlText(type)+',thumb_token_hash='+sqlText(photoTransferKeyHash(thumbToken))+','
-        : 'photo_bytes='+bytes+',photo_type='+sqlText(type)+(finalSide?',thumb_token_hash='+sqlText(photoTransferKeyHash(thumbToken)):'')+',')+
-      extend+' WHERE token_hash='+sqlText(photoTransferKeyHash(key))+
+        ? 'back_bytes='+bytes+',back_type='+sqlText(type)+thumbUpdate+','
+        : 'photo_bytes='+bytes+',photo_type='+sqlText(type)+thumbUpdate+',')+
+      extend+' WHERE token_hash='+token+' AND kind='+sqlText(transfer.kind)+memberScope+
       ' AND consumed_at IS NULL AND expires_at>now() AND '+
       (nid && side==='back' ? "kind='nid' AND photo_bytes IS NOT NULL AND back_bytes IS NULL"
-                            : 'photo_bytes IS NULL')+
-      ' RETURNING token_hash;', {timeout:8000});
+                            : 'photo_bytes IS NULL');
+    const save=transfer.profileFlow&&finalSide?
+      (nid?'INSERT INTO vidyanidhi.member_identity_documents(society_id,member_id,front_type,front_bytes,back_type,back_bytes) '+
+        'SELECT society_id,target_id,photo_type,photo_bytes,back_type,back_bytes FROM uploaded '+
+        'ON CONFLICT(society_id,member_id) DO UPDATE SET front_type=excluded.front_type,front_bytes=excluded.front_bytes,'+
+        'back_type=excluded.back_type,back_bytes=excluded.back_bytes RETURNING member_id':
+        'UPDATE vidyanidhi.members m SET photo_type=u.photo_type,photo_bytes=u.photo_bytes FROM uploaded u '+
+        'WHERE (m.society_id,m.id)=(u.society_id,u.target_id) RETURNING m.id'):'';
+    const stored=await query(save?'WITH uploaded AS ('+update+' RETURNING *), saved AS ('+save+') SELECT * FROM saved;':
+      update+' RETURNING token_hash;', {timeout:8000});
     if (!stored) return send(response,409,render('<p>এই ধাপের ছবি ইতিমধ্যে পাঠানো হয়েছে অথবা আগের ধাপ বাকি।</p><p><a href="'+phone+'">আবার চেষ্টা করুন</a> · <a href="/office">অফিসে ফিরুন</a></p>'));
     if(nid && side==='front') return redirect(response,phone+'&side=back');
+    if(transfer.profileFlow)return send(response,200,phoneProfileTransferComplete(phone,nid));
     const thumb='<img class="phone-thumb" src="/photo-transfer/image?key='+key+'&amp;thumb='+thumbToken+'" alt="পাঠানো ছবি" width="160">';
     return send(response,200,render(thumb+(nid?'<p>NID-এর দুই পাশ পাঠানো হয়েছে। অফিসের কম্পিউটারে ফিরে পূর্বরূপ দেখে “তথ্য পড়ুন” চাপুন।</p>':'<p>ছবি পাঠানো হয়েছে। অফিসের কম্পিউটারে ফিরে পূর্বরূপ দেখে সংরক্ষণ করুন।</p>')));
   }
@@ -3492,8 +3605,6 @@ async function photoTransfer(request,response,url) {
   const thumbHash=photoTransferKeyHash(url.searchParams.get('thumb'));
   const thumbOk = url.pathname==='/photo-transfer/image' && Boolean(transfer.thumbTokenHash) &&
     Boolean(thumbHash) && timingSafeEqual(Buffer.from(thumbHash),Buffer.from(transfer.thumbTokenHash));
-  const ownSession = session && String(session.accountId)===transfer.staffId &&
-    session.tokenHash===transfer.sessionTokenHash;
   if (!ownSession && !thumbOk) return send(response,403,render('<p>যে অফিস সেশন থেকে QR খুলেছেন, সেখানে ফিরে যান।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
   if (url.pathname==='/photo-transfer/status') {
     const isNid=transfer.kind==='nid';
@@ -3517,7 +3628,7 @@ async function photoTransfer(request,response,url) {
     return send(response,200,png.stdout,'image/png');
   }
   let member=null;
-  if(transfer.kind==='member'){
+  if(transfer.kind==='member'||(transfer.kind==='nid'&&transfer.profileFlow)){
     const record=await query('SELECT row_to_json(subject) FROM (SELECT full_name AS name,member_number AS number,'+
       'photo_bytes IS NOT NULL AS photo FROM vidyanidhi.members WHERE society_id='+singleSociety+
       ' AND id='+transfer.id+') subject;');
@@ -4451,7 +4562,8 @@ async function memberProfile(request,response,url) {
     registered+(url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'')+
     '<div class="member-profile"><section class="member-profile-overview"><div class="member-identity" data-motion="flip-target">'+photo+'<div><h2>'+escapeHtml(member.full_name)+'</h2>'+
     '<p>ID: <bdi>'+escapeHtml(member.member_number)+'</bdi> '+memberStatusBadge(member.status)+'</p>'+meta+
-    (canEdit&&access.photoSync?photoQrButton('member',id,'QR দিয়ে প্রোফাইল ছবি পাঠান'):'')+
+    (canEdit&&access.photoSync?'<div class="profile-qr-actions">'+photoQrButton('member',id,'QR দিয়ে ছবি',true)+
+      photoQrButton('nid',id,member.has_nid_document?'NID বদলান':'NID যোগ করুন',true)+'</div>':'')+
     '<p class="profile-member-qr">সদস্য QR কোড <a href="'+qrPath+'"><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR"></a></p></div></div>'+
     '<div class="profile-overview-main">'+focusPanel+'<dl class="profile-metrics profile-three" aria-label="সদস্যের তিনটি প্রধান সংখ্যা">'+metrics.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+
       (note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl>'+
@@ -4760,7 +4872,9 @@ function renderMemberDirectory(rows, access, options) {
       (collectHref?' data-collect-href="'+collectHref+'"':'')+'><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
        '<small>সদস্য নম্বর: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small><span class="member-preview" role="note"><strong>'+escapeHtml(row.full_name)+'</strong><span>সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0)+'</span><span>'+escapeHtml(status)+' · '+escapeHtml(cycle)+'</span><span>'+officer+'</span></span>'+
       (row.officer_name?'<small>'+officer+'</small>':'')+'</div></div></td>'+
-      '<td data-label="দায়িত্বপ্রাপ্ত অফিসার"><span class="directory-pill">'+officer+'</span></td><td data-label="ঋণ চক্র">'+cycle+progress+'</td>'+
+      '<td data-label="এলাকা ও অফিসার"><div>'+escapeHtml(row.area||'এলাকা দেওয়া হয়নি')+'<small>'+officer+'</small></div></td>'+
+      '<td data-label="ঋণ চক্র">'+cycle+progress+
+      (row.loan_balance==null?'':'<small>ঋণ বাকি '+bnTaka(row.loan_balance)+'</small>')+'</td>'+
       '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
       '<td data-label="অবস্থা"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span></td>'+
       '<td data-label="কাজ"><div class="directory-actions">'+(canCollect&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active?'<a class="directory-primary" href="/members/collection?id='+id+'">＋ এন্ট্রি করুন</a>':'')+
@@ -4774,7 +4888,7 @@ function renderMemberDirectory(rows, access, options) {
   const misc = (canRegister?'<a href="/members?register=1">হাতে নিবন্ধন</a> · <a href="/members/nid">NID ফাইল আপলোড</a>':'')+
     (role==='admin'?' · <a href="/members/import">পুরোনো সদস্য যোগ</a> · <a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a> · <a href="'+href({former:filters.former?'':'1'})+'">'+(filters.former?'সক্রিয় সদস্য':'পুরোনো অবস্থা')+'</a>':'')+
     (role==='manager'?' <a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>':'');
-  const headers = [['সদস্য',''],['দায়িত্বপ্রাপ্ত অফিসার',''],['ঋণ চক্র',''],['সঞ্চয় স্থিতি',''],['অবস্থা',''],['কাজ','']];
+  const headers = [['সদস্য',''],['এলাকা ও অফিসার',''],['ঋণ চক্র',''],['সঞ্চয় স্থিতি',''],['অবস্থা',''],['কাজ','']];
   const profile = '/admin/officer?id='+escapeHtml(accountId);
   const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(operator.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
@@ -4824,10 +4938,11 @@ async function members(request, response, url) {
   const operator = JSON.parse(await query("SELECT json_build_object('display_name',s.display_name,'has_photo',s.photo_bytes IS NOT NULL) FROM vidyanidhi.staff_accounts s WHERE s.id="+session.accountId+" AND s.society_id="+singleSociety+" AND s.enabled AND NOT s.password_change_required;") || '{}');
   const rows = JSON.parse(await query(
     "SELECT coalesce(json_agg(m ORDER BY m.full_name, m.sort_id), '[]'::json) FROM (" +
-    'SELECT m.id::text AS id,m.id AS sort_id,m.member_number,m.full_name,m.status,m.photo_bytes IS NOT NULL AS has_photo,coalesce(o.display_name,o.username) AS officer_name,' +
+    'SELECT m.id::text AS id,m.id AS sort_id,m.member_number,m.full_name,m.area,m.status,m.photo_bytes IS NOT NULL AS has_photo,coalesce(o.display_name,o.username) AS officer_name,' +
     "assigned.officer_id::text,o.role AS officer_role,m.registered_by::text,left(m.mobile,5) AS mobile_prefix, " +
     '(SELECT count(*)::text FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS loan_cycles, ' +
     'stats.installments, stats.paid_installments, stats.late_installments, state.loan_state, ' +
+    'CASE WHEN loan.application_id IS NOT NULL THEN round(greatest(coalesce(loan.legacy_principal_due,loan.principal_bdt)+loan.profit_bdt-paid.amount,0),2)::text END AS loan_balance, ' +
      '(SELECT round(coalesce(sum(s.opening_bdt+coalesce((SELECT sum(l.amount_bdt) FROM vidyanidhi.savings_receipt_postings p ' +
       'JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(p.society_id,p.journal_id) AND j.posted_at IS NOT NULL ' +
       'JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id) AND l.side=\'credit\' AND l.account_code=\'member_savings_payable\' ' +
@@ -8684,7 +8799,7 @@ async function printFdrReceipt(request,response,url) {
   return send(response,200,fdrReceiptPage(JSON.parse(row)));
 }
 
-function printPage(response, title, body, back) {
+function printPage(response, title, body, back, receiptNumber = '') {
   response.writeHead(200, {
     ...securityHeaders,
     'Content-Type': 'text/html; charset=utf-8',
@@ -8705,10 +8820,14 @@ function printPage(response, title, body, back) {
     'tfoot th,tfoot td{font-weight:700;border-top:2px solid #333}.sum{font-size:1.45rem;font-weight:750;margin-top:.5rem}' +
     '@media print{nav,.screen-motto{display:none}.print-table,.table-scroll{overflow:visible}.print-table th,.print-table td,.table-scroll th,.table-scroll td{padding:.23rem}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0;box-shadow:none}tr{break-inside:avoid}@page{margin:14mm}}' +
     '.print-table-scroll{max-width:100%;overflow-x:auto}@media print{.print-table-scroll{overflow:visible}}' +
-    '.amount-words{border-bottom:1px solid #9db8ab;padding-bottom:.4rem}.receipt-sign{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.2rem;margin-top:3.2rem;text-align:center;font-size:.85rem}.receipt-sign div{border-top:1px solid #315b4e;padding-top:.35rem}@media print{.receipt-sign{margin-top:16mm}}</style><nav><a href="' + escapeHtml(back) + '">ফিরে যান</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
+    '.amount-words{border-bottom:1px solid #9db8ab;padding-bottom:.4rem}.receipt-sign{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.2rem;margin-top:3.2rem;text-align:center;font-size:.85rem}.receipt-sign div{border-top:1px solid #315b4e;padding-top:.35rem}@media print{.receipt-sign{margin-top:16mm}}' +
+    '@media screen{body.receipt-preview{background:#ede7d7;padding:0 0 1.5rem}.receipt-preview nav{position:sticky;top:0;z-index:2;max-width:none;margin:0 0 clamp(1rem,4vw,2rem);padding:.65rem clamp(.75rem,3vw,2rem);flex-wrap:wrap;background:#303c36;color:#fff}.receipt-preview nav span{flex:1 0 11rem}.receipt-preview nav button{color:#17312a;background:linear-gradient(105deg,#ecd08b,#c9a24a)}.receipt-preview nav a{color:#17312a;background:#f4f2e9;border-radius:.65rem;padding:.45rem .8rem;text-decoration:none}.receipt-preview main{max-width:34rem;margin-inline:auto;border-radius:.2rem;box-shadow:0 1rem 2rem #182c2830}.receipt-preview header{justify-content:center;text-align:center}.receipt-preview h2{font-size:1.15rem}.receipt-preview dl{grid-template-columns:minmax(7rem,10rem) minmax(0,1fr)}@media(max-width:36rem){.receipt-preview main{margin-inline:.75rem}}}' +
+    '</style><body' + (receiptNumber?' class="receipt-preview"':'') + '><nav>' +
+    (receiptNumber?'<span>প্রিন্ট প্রিভিউ · রসিদ '+escapeHtml(receiptNumber)+'</span>':'') +
+    '<a href="' + escapeHtml(back) + '">' + (receiptNumber?'আদায়ের তালিকায় ফিরুন':'ফিরে যান') + '</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
     printWatermark + '<main><header><img src="' + logoPath + '" alt="" width="80" height="80"><div><p class="screen-motto">' + motto +
     '</p><h1>' + escapeHtml(societyName) + '</h1></div></header><h2>' +
-    escapeHtml(title) + '</h2>' + body + '</main><script>' + printAction + '</script></html>');
+    escapeHtml(title) + '</h2>' + body + '</main><script>' + printAction + '</script></body></html>');
 }
 
 function printFacts(pairs) {
@@ -8762,7 +8881,7 @@ async function printRecord(request, response, url) {
     details +
     '<div class="receipt-sign" aria-label="স্বাক্ষরের জায়গা">' +
     ['সদস্যের স্বাক্ষর','আদায়কারী কর্মকর্তা','ম্যানেজার'].map(role => '<div>' + role + '</div>').join('') +
-    '</div>', '/reports/daily');
+    '</div>', '/reports/daily', bnNum(data.id));
   }
 
   if (!['admin', 'manager'].includes(access.role)) return send(response, 403, render('<p>ভাউচার দেখার অনুমতি নেই।</p>'));
@@ -8904,7 +9023,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
         (['/members/photo','/members/nid-image'].includes(url.pathname) && request.method === 'GET') ||
         (['/members/contact','/members/identity','/members/status','/members/basic','/members/delete'].includes(url.pathname) && request.method === 'POST')) return await memberProfile(request,response,url);
     if (['/photo-transfer','/photo-transfer/qr','/photo-transfer/image','/photo-transfer/status'].includes(url.pathname) && request.method==='GET' ||
-        url.pathname==='/photo-transfer/start' && request.method==='POST' ||
+        ['/photo-transfer/start','/photo-transfer/nid'].includes(url.pathname) && request.method==='POST' ||
         url.pathname==='/photo-transfer/phone' && ['GET','POST'].includes(request.method)) return await photoTransfer(request,response,url);
     if (url.pathname === '/admin/officer/members' && ['GET','POST'].includes(request.method)) return await officerBulkMembers(request,response,url);
     if (url.pathname === quickAssignmentPath && ['GET','POST'].includes(request.method)) return await quickAssignment(request,response,url);

@@ -28,7 +28,7 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
   assert.equal(Number(sql('SELECT count(*) FROM vidyanidhi.schema_migrations;')), files.length);
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '70');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '71');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
@@ -97,8 +97,8 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
         ...(cookie ? {cookie} : {})},
       body:new URLSearchParams(fields),
     });
-    const startTransfer = async (cookie, kind, id) => {
-      const response = await postForm('/photo-transfer/start', {kind, id}, cookie);
+    const startTransfer = async (cookie, kind, id, profileFlow = false) => {
+      const response = await postForm('/photo-transfer/start', {kind, id,...(profileFlow?{profile_flow:'1'}:{})}, cookie);
       await response.arrayBuffer();
       assert.equal(response.status, 303, 'start ' + kind);
       const key = new URL(response.headers.get('location'), running.origin).searchParams.get('key');
@@ -302,6 +302,37 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
     await startTransfer(admin, 'nid', '');
     assert.equal(sql("SELECT count(*) FROM vidyanidhi.photo_transfers WHERE token_hash='" +
       sha256(secondKey) + "';"), '0', 'expired row cleaned up on next start');
+
+    // A member's photo and both document sides use one QR and one target.
+    const memberQr=await startTransfer(admin,'member',memberId,true);
+    const phasePath='/photo-transfer/phone?key='+memberQr+'&phase=1';
+    const nextPhasePath='/photo-transfer/nid?key='+memberQr;
+    const profileUpload=jpeg('shared-qr-profile');
+    assert.equal((await postForm(nextPhasePath,{},admin)).status,409,'photo precedes the NID step');
+    assert.equal((await get(phasePath)).status,200);
+    const profileResponse=await upload(memberQr,profileUpload,'&upload=profile');
+    assert.equal(profileResponse.status,200);
+    assert.match(await profileResponse.text(),/ছবি সদস্যের প্রোফাইলে যুক্ত হয়েছে/);
+    assert.equal(sql("SELECT encode(photo_bytes,'hex') FROM vidyanidhi.members WHERE id="+memberId),
+      profileUpload.toString('hex'));
+    assert.equal((await postForm(nextPhasePath,{},officer)).status,403);
+    const nextPhase=await postForm(nextPhasePath,{},admin);
+    assert.equal(nextPhase.status,303);
+    assert.equal(nextPhase.headers.get('location'),'/photo-transfer?key='+memberQr);
+    assert.deepEqual(await (await get(phasePath)).json(),{nid:true});
+    assert.equal((await upload(memberQr,profileUpload,'&upload=profile')).status,409,'old photo form cannot upload an NID side');
+    const documentFront=jpeg('shared-qr-front');
+    const documentBack=jpeg('shared-qr-back');
+    assert.equal((await upload(memberQr,documentFront,'&upload=nid')).status,303);
+    assert.equal((await upload(memberQr,documentBack,'&side=back&upload=nid')).status,200);
+    assert.equal((await status(memberQr,admin)).body.ready,true);
+    assert.equal((await get('/photo-transfer/image?key='+memberQr+'&side=back')).status,403);
+    assert.equal(sql("SELECT encode(front_bytes,'hex')||':'||encode(back_bytes,'hex') "+
+      'FROM vidyanidhi.member_identity_documents WHERE member_id='+memberId),
+      documentFront.toString('hex')+':'+documentBack.toString('hex'));
+    assert.equal(sql("SELECT encode(photo_bytes,'hex') FROM vidyanidhi.members WHERE id="+memberId),
+      profileUpload.toString('hex'),'the NID never overwrites the profile photo');
+    assert.doesNotMatch(await (await get('/photo-transfer?key='+memberQr,admin)).text(),/তথ্য পড়ুন/);
 
     // Cap: 100 live transfers refuse a new start with 429.
     sql('INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary) ' +

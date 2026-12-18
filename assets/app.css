@@ -2263,6 +2263,11 @@ body.screenshot-shell{background:#f4f6f1!important;color:#14201a}
 .qr-member-header{display:flex;align-items:center;gap:1rem;margin-bottom:1rem;padding:1rem;border:1px solid #e2e9e3;border-radius:1rem;background:#fff}
 .qr-member-header :is(img,.qr-member-placeholder){display:grid;place-items:center;flex:none;width:clamp(3.5rem,8vw,6rem);aspect-ratio:1;object-fit:cover;border:1px dashed #c9a24a;border-radius:.8rem;background:#fcf9ed;color:#527063}
 .qr-member-header :is(h2,p){margin:0 0 .3rem}
+.profile-qr-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin:.45rem 0}
+.profile-qr-actions form,.qr-member-header form{margin:0}
+.profile-qr-actions button,.qr-member-header button{width:auto;min-height:2.4rem;padding:.3rem .75rem}
+.profile-qr-actions form:first-child button,.qr-member-header button{background:linear-gradient(105deg,#e9cb78,#c9a24a);color:#11392b}
+.profile-qr-actions form+form button{background:#e4ede5;color:#183a2d}
 .qr-studio h2{font-size:clamp(1rem,1.18vw,1.32rem);margin:0 0 .3rem;color:#142c23}
 .qr-scan-note,.qr-studio #qr-sync-status{margin:.3rem 0;color:#526d60;font-size:.9rem}
 .qr-studio-code{position:relative;display:grid;place-items:center;width:min(100%,clamp(15rem,24vw,27rem));aspect-ratio:1;margin:.3rem auto;background:#fff}
@@ -2622,7 +2627,15 @@ form.member-registration fieldset[data-step][hidden]{display:none}
 .office-week-chart{min-height:0}
 .office-week-chart h2,.office-week-officers h2{margin-top:0}
 .office-week-bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.4rem;list-style:none;padding:0;margin:.5rem 0 0}
-.office-week-bars a{display:grid;gap:.35rem;justify-items:center;text-decoration:none;text-align:center;font-size:.76rem}
+.office-week-bars a{position:relative;display:grid;gap:.35rem;justify-items:center;text-decoration:none;text-align:center;font-size:.76rem}
+.office-week-tip{display:none;position:absolute;inset:auto auto calc(100% + .25rem);z-index:2;width:max-content;max-width:14rem;padding:.34rem .55rem;border-radius:.55rem;color:#fff;background:#123b2e;box-shadow:0 .25rem .75rem #123b2e30}
+.office-week-bars a:is(:hover,:focus-visible) .office-week-tip{display:block}
+.office-week-bars li:first-child .office-week-tip{left:0}
+.office-week-bars li:last-child .office-week-tip{right:0}
+.office-week-receipts{border-top:1px solid var(--line);margin-top:.65rem;padding-top:.5rem}
+.office-week-receipts h3{margin:0;font-size:.92rem}
+.office-week-receipts ul{display:grid;gap:.2rem;margin:.3rem 0 0;padding:0;list-style:none}
+.office-week-receipts li{display:flex;justify-content:space-between;gap:.5rem;font-size:.87rem}
 .office-week-track{width:100%;height:clamp(5rem,14vw,10rem);display:flex;align-items:end;border-bottom:1px solid #cbdcd1}
 .office-week-track i{display:block;width:100%;height:max(2px,var(--bar));border-radius:.5rem .5rem 0 0;background:linear-gradient(#138c6e,#0b5544);transform-origin:center bottom;animation:office-week-grow .55s ease-out both}
 .office-week-bars a[aria-current="date"] i{background:linear-gradient(#e9cb78,#bd9442)}
