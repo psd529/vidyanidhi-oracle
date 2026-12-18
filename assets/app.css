@@ -2861,3 +2861,8 @@ body.screenshot-shell.aurora-shell .screenshot-topbar .session button{background
   .motion-workspace .officer-dashboard-kpis>div:first-child dd>span{font-size:1.8rem}
 }
 @media(prefers-reduced-motion:reduce){.permission-draft-track,.permission-draft-track::after{transition:none}}
+/* Keep the same navigation alignment on every office screen. */
+.screenshot-sidebar .simple-navigation .simple-nav-item{display:flex;align-items:center;gap:.65rem;width:100%;min-width:0}
+.screenshot-sidebar .simple-navigation .simple-nav-icon{flex:0 0 1.4rem;width:1.4rem;text-align:center}
+.screenshot-sidebar .sidebar-officer-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.screenshot-sidebar .sidebar-officer-card small{overflow-wrap:normal}
