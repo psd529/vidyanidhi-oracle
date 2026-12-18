@@ -302,10 +302,11 @@ test('live bug pass: alerts counts, calendar nav, login show/forgot, permission 
   assert.match(css,/#permission-editor[^{]*\{scroll-margin-top/);
 });
 
-test('screenshot sidebar is simple eight items', () => {
+test('desktop sidebar exposes expenses only to admin and manager', () => {
   for (const role of ['admin','manager','credit_officer']) {
     const html = simpleNavigation(role,'members');
-    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, 8);
+    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, role==='credit_officer'?8:9);
+    assert.equal(html.includes('data-simple="expenses"'),role!=='credit_officer');
     assert.match(html, /ড্যাশবোর্ড[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*ঋণ/);
     assert.match(html, /data-simple="members"[^>]*aria-current="page"/);
   }

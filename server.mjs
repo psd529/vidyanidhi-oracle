@@ -127,6 +127,8 @@ function pollPhotoTransfer() {
   const status=document.getElementById('qr-sync-status');
   const bar=box.querySelector('.qr-progress i');
   const connection=box.querySelector('[data-qr-connection]');
+  const phoneState=box.querySelector('[data-qr-phone-state]');
+  const preview=box.querySelector('.qr-studio-preview');
   const bn=new Intl.NumberFormat('bn-BD',{minimumIntegerDigits:2});
   const bnPlain=new Intl.NumberFormat('bn-BD');
   let expires=Number(box.dataset.expires)||Date.now()+300000;
@@ -138,13 +140,41 @@ function pollPhotoTransfer() {
     else{
       box.dataset.expired='1';
       if(connection)connection.textContent='মেয়াদ শেষ';
+      if(phoneState)phoneState.textContent='মেয়াদ শেষ';
       const img=box.querySelector('img.qr-code');if(img)img.hidden=true;
-      if(status&&box.dataset.ready!=='1')status.textContent='QR-এর মেয়াদ শেষ। নতুন QR তৈরি করুন।';
+      if(status)status.textContent='QR-এর মেয়াদ শেষ। নতুন QR তৈরি করুন।';
+      const confirm=preview?.querySelector('form button');
+      if(confirm)confirm.disabled=true;
     }
   };
   tickCountdown();
-  if(box.dataset.ready==='1')return; // preview shown; countdown only, no reload loop
+  if(box.dataset.ready==='1')return;
   const endpoint='/photo-transfer/status?key='+encodeURIComponent(box.dataset.key);
+  async function updatePreview(data) {
+    const response=await fetch(location.href,{cache:'no-store'});
+    if(!response.ok || box.dataset.expired==='1')return false;
+    const page=new DOMParser().parseFromString(await response.text(),'text/html');
+    const next=page.querySelector('.qr-studio-preview');
+    const nextBox=page.getElementById('qr-sync-box');
+    if(!next || !nextBox || (data.ready && nextBox.dataset.ready!=='1') ||
+      (data.hasFront && nextBox.dataset.frontShown!=='1'))return false;
+    for(const selector of ['.qr-studio-photos','[data-qr-confirm]']){
+      const content=next.querySelector(selector);
+      const current=preview.querySelector(selector);
+      if(content && current)current.replaceWith(content);
+    }
+    box.dataset.frontShown='1';
+    if(!data.ready)return false;
+    box.dataset.ready='1';
+    status.textContent=next.querySelector('#qr-sync-status').textContent;
+    if(connection)connection.textContent='ছবি পৌঁছেছে';
+    if(phoneState)phoneState.textContent='পাঠানো হয়েছে ✓';
+    const reset=box.querySelector('.qr-studio-time form button');
+    if(reset)reset.textContent='আবার তুলুন (নতুন QR)';
+    const phoneLink=box.querySelector('.qr-studio-phone>a');
+    if(phoneLink)phoneLink.hidden=true;
+    return true;
+  }
   async function check() {
     if(box.dataset.expired==='1')return;
     if(document.hidden){setTimeout(check,8000);return;}
@@ -160,6 +190,7 @@ function pollPhotoTransfer() {
         if(data.expiresAt)expires=data.expiresAt;
         if(data.phoneSeen)box.dataset.connected='1';
         if(connection && data.phoneSeen)connection.textContent='ফোন যুক্ত হয়েছে';
+        if(phoneState && data.phoneSeen)phoneState.textContent=data.hasFront?'পেছনের ছবি পাঠান':'ছবি তুলুন বা বাছুন';
         if(bar)bar.style.width=(data.progress||0)+'%';
         if(status&&!data.ready){
           const left=Math.max(0,Math.ceil((data.remaining||0)/1000));
@@ -167,10 +198,7 @@ function pollPhotoTransfer() {
             :data.phoneSeen?'ফোন QR খুলেছে। ছবি তুলে “পাঠান” চাপুন।'
             :'QR সক্রিয় আছে। ফোনে স্ক্যান করে ছবি পাঠান।')+' মেয়াদ বাকি '+bnPlain.format(left)+' সেকেন্ড।';
         }
-        if(data.ready || (box.dataset.nid==='1'&&data.hasFront&&!box.dataset.frontShown)) {
-          location.reload();
-          return;
-        }
+        if((data.ready || (data.hasFront&&!box.dataset.frontShown)) && await updatePreview(data))return;
       }
     } catch {
       // Retry when the connection returns.
@@ -345,10 +373,8 @@ function renderAuth(content) {
       place-items: center;
       padding: clamp(1rem, 4vw, 3rem);
       background:
-        radial-gradient(52rem 30rem at 108% -12%, #12a37c40, transparent 62%),
-        radial-gradient(42rem 26rem at -12% 108%, #c9a24a33, transparent 60%),
-        repeating-linear-gradient(180deg, transparent 0 2.65rem, #ffffff08 2.65rem calc(2.65rem + 1px)),
-        linear-gradient(150deg, #07392c, var(--brand-950) 74%);
+        radial-gradient(60rem 45rem at 64% 35%, #0b6350, transparent 80%),
+        linear-gradient(140deg, #0d3026, #0d3d31 74%);
     }
     main {
       width: min(100%, 76rem);
@@ -367,28 +393,27 @@ function renderAuth(content) {
 background: transparent;
     }
     .mark {
-      display: block; width: clamp(6rem, 15vw, 8rem); height: auto;
-      aspect-ratio: 1; object-fit: contain; background: #fff; padding: .55rem;
-      margin-bottom: 1.15rem; border-radius: 1.4rem;
+      display: block; width: clamp(3.2rem, 6vw, 5rem); height: auto;
+      aspect-ratio: 1; object-fit: contain; background: #e9cb78; padding: .3rem;
+      margin-bottom: .75rem; border-radius: 1rem;
       box-shadow: 0 0 0 2px #c9a24a99, 0 1rem 2.6rem #00000066;
     }
     .invocation { margin: 0 0 .55rem; color: var(--gold-300); font-size: .95rem; letter-spacing: .04em; }
     .auth-points { margin: 1.15rem 0 0; color: #cdeadd; font-size: .98rem; }
     .auth-points b { color: #fff; }
-    .auth-river { width: 4.6rem; height: .32rem; margin-top: 1.1rem; border-radius: 999px;
-      background: var(--gradient-aurora); box-shadow: 0 6px 18px #12a37c66; }
+    .auth-tagline { color: #edcf82; margin: .5rem 0; }
     h1 { margin: 0; max-width: 14ch; font-size: clamp(2.2rem, 4.6vw, 4.2rem); line-height: 1.22; font-weight:950; }
-    section { position:relative; isolation:isolate; padding: clamp(1.75rem, 4vw, 3rem); color:#12352a; background:var(--glass); backdrop-filter:blur(14px) saturate(1.2); border:1px solid #ffffff38; border-radius:1.9rem; box-shadow:0 2.2rem 5rem #00000066; } section p{color:#5b6b62} section label{color:#12352a} section input{color:#12352a;background:#fff;border-color:#cfd8cf} .remember-row{display:flex;align-items:center;gap:.6rem;font-weight:650} .remember-row input{width:1.25rem;min-height:1.25rem;accent-color:#0a6b4f} .lock-note{text-align:center;font-size:.9rem} .auth-stats{display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1.4rem} .auth-stats span{border:1px solid #ffffff33;border-radius:1rem;padding:.7rem .9rem;color:#dff2e6} .auth-stats b{display:block;color:#fff;font-size:1.25rem}
+    section { position:relative; isolation:isolate; padding: clamp(1.25rem, 3vw, 2.5rem); color:#12352a; background:#fff; border:1px solid #d9c58e; border-radius:1.2rem; box-shadow:0 1.8rem 4rem #001c1450; } section p{color:#53695f} section label{color:#12352a} section input{color:#12352a;background:#f7faf8;border-color:#cfd8cf} .remember-row{display:flex;align-items:center;gap:.6rem;font-weight:650} .remember-row input{width:1.25rem;min-height:1.25rem;accent-color:#0a6b4f} .lock-note{text-align:center;font-size:.9rem}
     h2 { margin: 0; font-size: clamp(1.45rem, 2.2vw, 1.85rem); line-height: 1.35; }
     p { margin: .5rem 0 1.2rem; color: #cdeadd; }
     label { display: block; margin: 1.1rem 0 .4rem; font-weight: 750; color: #d8f0e4; }
     input, select, button { width: 100%; min-height: 3.35rem; border-radius: .95rem; font: inherit; }
     input, select { padding: .7rem .95rem; border: 1.5px solid #ffffff40; color: #fff; background: #04291f80;
       transition: border-color 160ms, box-shadow 160ms, background 160ms; }
-    input:focus, select:focus { outline: none; border-color: #f0d48a; background: #04291fb3;
+    input:focus, select:focus { outline: none; border-color: #c9a24a; background: #fff;
       box-shadow: 0 0 0 3px #f0d48a40, 0 0 28px #f0d48a66; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid var(--gold-500); outline-offset: 3px; }
-    button { margin-top: 1.4rem; padding: .75rem 1rem; border: 0; border-radius: 999px;
+    button { margin-top: 1.4rem; padding: .75rem 1rem; border: 0; border-radius: .7rem;
       background: linear-gradient(100deg,#f0d48a,#c9a24a); color: #17301f; font-weight: 850; cursor: pointer;
       box-shadow: 0 14px 30px #0a5c4640, inset 0 1px 0 #ffffff40;
       transition: transform 160ms cubic-bezier(.22,1,.36,1), filter 160ms, box-shadow 160ms; }
@@ -397,10 +422,8 @@ background: transparent;
     @media (prefers-reduced-motion: no-preference) {
       main { animation: auth-rise 620ms cubic-bezier(.22,1,.36,1) both; } section { animation: auth-portal 760ms cubic-bezier(.22,1,.36,1) both; } @keyframes auth-portal { from { opacity:.55; transform:translateY(.7rem) scale(.985); filter:blur(2px); } to { opacity:1; transform:none; filter:none; } }
       .mark { animation: auth-seal 900ms cubic-bezier(.34,1.56,.64,1) both; }
-      .auth-river { transform-origin: left; animation: auth-river 900ms 180ms cubic-bezier(.22,1,.36,1) both; }
       @keyframes auth-rise { from { opacity: 0; transform: translateY(1.1rem) scale(.99); } to { opacity: 1; transform: none; } }
       @keyframes auth-seal { from { opacity: 0; transform: translateY(.6rem) rotate(-5deg) scale(.92); } to { opacity: 1; transform: none; } }
-      @keyframes auth-river { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
     }
     section::before { content:''; position:absolute; inset:-1px; border-radius:inherit; padding:1.5px; pointer-events:none;
       background:conic-gradient(from var(--auth-angle,0deg),transparent 0 62%,#f0d48a 78%,#fff6d8 84%,transparent 96%);
@@ -421,10 +444,13 @@ background: transparent;
     .forgot-password p { margin:.5rem 0 0; }
     @media print { .invocation { display: none; } }
     @media (max-width: 650px) {
-      main { grid-template-columns: minmax(0, 1fr); max-width: 31rem; }
-      header { padding: 1.5rem 1.75rem; }
-      .mark { width: 5.5rem; margin-bottom: .8rem; }
-      h1 { max-width: none; }
+      main { grid-template-columns: minmax(0, 1fr); max-width: 31rem; gap:1rem; }
+      header { padding: .75rem .25rem .3rem; display:grid; grid-template-columns:auto 1fr; gap:.15rem .85rem; align-items:center; }
+      .mark { grid-row:1/4; width:3.4rem; margin:0; }
+      .invocation { margin:0; font-size:.77rem; }
+      h1 { max-width:none; font-size:1.65rem; }
+      .auth-tagline { margin:0; font-size:.86rem; }
+      .auth-points { display:none; }
     }
     @media screen and (min-width:900px) and (prefers-reduced-motion:no-preference) {
       header { position:relative; isolation:isolate; overflow:hidden; }
@@ -438,9 +464,9 @@ background: transparent;
     <header>
       <img class="mark" src="${logoPath}" alt="" width="96" height="96">
       <p class="invocation">${motto}</p>
-      <h1>সমিতির প্রতিটি টাকার নির্ভুল হিসাব</h1>
-      <div class="auth-river" aria-hidden="true"></div>
-      <p class="auth-points"><b>সঞ্চয় · ঋণ · আদায় · অডিট</b><br>সদস্য, সঞ্চয়, ঋণ আর ক্যাশবুক — এক জায়গায়, বাংলায়, নিরাপদে।</p><div class="auth-stats"><span><b>সততা</b>প্রতিটি টাকা</span><span><b>সঞ্চয়</b>সদস্যের ভরসা</span><span><b>সমৃদ্ধি</b>সমিতির লক্ষ্য</span></div>
+      <h1>বিদ্যানিধি</h1>
+      <p class="auth-tagline">সমিতির প্রতিটি টাকার নির্ভুল হিসাব</p>
+      <p class="auth-points">সঞ্চয় · ঋণ · আদায় · ক্যাশবুক · রিপোর্ট</p>
     </header>
     <section aria-labelledby="auth-heading">${content}</section>
   </main>
@@ -573,8 +599,6 @@ function sectionNavigation(role, active, {moreOnly = false, expandAll = false} =
   }).join('');
 }
 
-// Screenshot structure: simple 8-item sidebar (not nested sections).
-// All other routes stay reachable via mobile More / in-page links.
 function simpleNavigation(role, active) {
   const current = navigationAliases[active] || active;
   const dash = role==='admin' ? '/office/admin-dashboard' : '/office';
@@ -583,9 +607,10 @@ function simpleNavigation(role, active) {
     ['members', '/members', 'সদস্য', '♧', ['members','assignment','savings']],
     ['collection', '/collection', 'আদায়', '◎', ['collection','collection-report']],
     ['loans', '/loans', 'ঋণ', '▤', ['loans','loan-approval','arrears']],
+    ...(role==='credit_officer'?[]:[['expenses','/reports/expenses','খরচ','◷',['expenses','payables']]]),
     role==='credit_officer'
       ? ['savings','/members?view=savings','সঞ্চয়','◍',['savings']]
-      : ['cashbook','/reports/cashbook','ক্যাশবুক','▦',['cashbook','opening','closing','payables','deposits','expenses']],
+      : ['cashbook','/reports/cashbook','ক্যাশবুক','▦',['cashbook','opening','closing','deposits']],
     ['reports', role==='credit_officer'?'/reports/daily':'/reports/annual', 'রিপোর্ট', '▥', ['annual','audit','collection-report']],
     ['qr', role==='credit_officer'?'/members':'/members/nid', 'ছবি পাঠানো (QR)', '▣', ['qr']],
     role==='admin'
@@ -1043,7 +1068,7 @@ function protectOfficeForms() {
   for (const form of document.querySelectorAll('form.member-registration[data-stepped]')) {
     const steps = [...form.querySelectorAll('fieldset[data-step]')];
     if (steps.length < 2) continue;
-    const list = form.closest('details')?.querySelector('.member-steps');
+    const list = form.closest('.member-registration-layout')?.querySelector('.member-steps');
     const submit = form.querySelector('button[type="submit"]');
     const bar = document.createElement('div');
     bar.className = 'member-step-progress';
@@ -1056,6 +1081,27 @@ function protectOfficeForms() {
     submit.before(nav);
     const back = nav.querySelector('[data-step-back]');
     const next = nav.querySelector('[data-step-next]');
+    const skipNid = form.querySelector('[data-step-skip-nid]');
+    const currentAddress = form.querySelector('#member-address');
+    const permanentAddress = form.querySelector('#member-permanent');
+    const sameAddress = form.querySelector('[data-same-address]');
+    if (sameAddress && currentAddress && permanentAddress) {
+      let previousPermanent = permanentAddress.value;
+      sameAddress.hidden = false;
+      const syncAddress = () => {
+        if (sameAddress.querySelector('input').checked) permanentAddress.value = currentAddress.value;
+      };
+      sameAddress.addEventListener('change', event => {
+        if (event.target.checked) {
+          previousPermanent = permanentAddress.value;
+          syncAddress();
+        } else {
+          permanentAddress.value = previousPermanent;
+        }
+        permanentAddress.readOnly = event.target.checked;
+      });
+      currentAddress.addEventListener('input', syncAddress);
+    }
     const badStep = steps.findIndex(step => step.querySelector('[aria-invalid="true"]'));
     let current = badStep >= 0 ? badStep : 0;
     const bn = new Intl.NumberFormat('bn-BD');
@@ -1075,7 +1121,7 @@ function protectOfficeForms() {
     };
     const stepValid = () => {
       for (const field of steps[current].querySelectorAll('input,select,textarea')) {
-        if (!field.checkValidity()) { field.reportValidity(); field.focus(); return false; }
+        if (!field.validity.valid) { field.reportValidity(); field.focus(); return false; }
       }
       return true;
     };
@@ -1083,6 +1129,13 @@ function protectOfficeForms() {
       if (stepValid()) { show(current + 1); steps[current].querySelector('input,select,textarea,a')?.focus(); }
     });
     back.addEventListener('click', () => show(current - 1));
+    if (skipNid) {
+      skipNid.hidden = false;
+      skipNid.addEventListener('click', () => {
+        form.querySelector('#member-nid').value = '';
+        next.click();
+      });
+    }
     form.addEventListener('submit', event => {
       if (current !== steps.length - 1) {
         event.preventDefault();
@@ -2887,7 +2940,9 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
     '<form method="post" action="/logout"><button>লগ আউট</button></form>':'';
   return renderWorkspace('অফিসার ও পারমিশন','officers','admin',
     '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
-    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+confirmation+form+aux+editor+table+configuration,
+    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+
+    ((confirmation||form||aux||editor)?'<div class="permissions-roster-layout">'+table+
+      '<div class="permissions-side-panel">'+confirmation+form+aux+editor+'</div></div>':table)+configuration,
     {directory:{action:created||add?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
 }
 
@@ -3286,7 +3341,7 @@ function phonePhotoPage(nid, side, uploadRoute) {
       '<p id="phone-error" role="alert"></p><script>'+phonePhotoScript+'</script>','qr-phone-page');
 }
 
-function photoTransferDesktopPage(transfer, key, role = 'admin') {
+function photoTransferDesktopPage(transfer, key, role = 'admin', member = null) {
   const phone='/photo-transfer/phone?key='+key;
   const qr='/photo-transfer/qr?key='+key;
   const image='/photo-transfer/image?key='+key;
@@ -3307,7 +3362,12 @@ function photoTransferDesktopPage(transfer, key, role = 'admin') {
     : '<div class="qr-empty-photo">'+caption+'</div>';
   const actions=ready?'<form method="post" action="'+confirmRoute+'"><button>'+
     (nid?'তথ্য পড়ুন':'এই ছবি সংরক্ষণ করুন')+'</button></form>':'';
-  const body='<div class="qr-studio" id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+
+  const memberHeader=member?'<section class="qr-member-header">'+
+    (member.photo?'<img src="/members/photo?id='+escapeHtml(transfer.id)+'" alt="সদস্যের বর্তমান ছবি">':
+      '<span class="qr-member-placeholder">ছবি নেই</span>')+
+    '<div><h2>'+escapeHtml(member.name)+'</h2><p>সদস্য নম্বর · '+escapeHtml(member.number)+'</p>'+
+    '<a href="'+route+'">সদস্য প্রোফাইলে ফিরুন</a></div></section>':'';
+  const body=memberHeader+'<div class="qr-studio" id="qr-sync-box" data-key="'+escapeHtml(key)+'" data-expires="'+transfer.expires+
     '" data-nid="'+(nid?'1':'0')+'"'+(transfer.phoneSeen?' data-connected="1"':'')+
     (hasFront?' data-front-shown="1"':'')+(ready?' data-ready="1"':'')+'>'+
     '<section class="qr-studio-scan"><h2>ফোন দিয়ে স্ক্যান করুন</h2><p class="qr-scan-note">লগইন ছাড়াই ছবি পাঠানো যাবে</p>'+
@@ -3317,12 +3377,14 @@ function photoTransferDesktopPage(transfer, key, role = 'admin') {
     '<div class="qr-time-actions"><span class="qr-connection-pill" data-qr-connection>'+
     (transfer.phoneSeen?'ফোন যুক্ত হয়েছে':'ফোনের অপেক্ষায়…')+'</span>'+
     photoQrButton(transfer.kind,transfer.id,ready?'আবার তুলুন (নতুন QR)':'নতুন QR তৈরি করুন')+'</div></div></section>'+
-    '<section class="qr-studio-preview"><h2>'+(nid?'সদস্যের প্রোফাইল':'ছবির পূর্বরূপ')+'</h2>'+
+    '<section class="qr-studio-preview"><h2>'+(nid?'NID-এর দুই পাশ':'ছবির পূর্বরূপ')+'</h2>'+
     '<div class="qr-studio-photos">'+photos+'</div>'+
     '<div class="qr-progress"><i style="width:'+photoTransferProgress(transfer)+'%"></i></div>'+
-    '<p id="qr-sync-status" role="status">'+status+'</p>'+actions+'</section>'+
-    '<aside class="qr-studio-phone"><div class="qr-phone-screen" aria-hidden="true"><div class="qr-phone-camera">'+
-    '<img src="'+qr+'" alt="" width="128" height="128"></div><span>QR কোডটি ফ্রেমে আনুন</span></div>'+
+    '<p id="qr-sync-status" role="status">'+status+'</p><div data-qr-confirm>'+actions+'</div></section>'+
+    '<aside class="qr-studio-phone"><div class="qr-phone-screen" aria-hidden="true"><span class="qr-phone-notch"></span>'+
+    '<div class="qr-phone-brand"><b>বি</b><strong>'+(member?escapeHtml(member.name)+' · ':'')+caption+'</strong></div><div class="qr-phone-camera">'+
+    '<img src="'+qr+'" alt="" width="128" height="128"><span class="qr-phone-upload-icon">▣</span></div>'+
+    '<span class="qr-phone-state" data-qr-phone-state>'+(ready?'পাঠানো হয়েছে ✓':transfer.phoneSeen?(hasFront?'পেছনের ছবি পাঠান':'ছবি তুলুন বা বাছুন'):'QR কোডটি ফ্রেমে আনুন')+'</span></div>'+
     (!ready?'<a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a>':'')+'</aside></div>'+
     '<p class="qr-studio-return"><a href="'+route+'">'+(nid?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p>'+
     '<script>'+qrPollScript+'</script>';
@@ -3433,7 +3495,14 @@ async function photoTransfer(request,response,url) {
     const png=await promisify(execFile)('/usr/bin/qrencode',['-l','H','-s','6','-m','4','--foreground=0D2F27','-o','-',origin+phone],{encoding:'buffer',timeout:2000});
     return send(response,200,png.stdout,'image/png');
   }
-  return send(response,200,photoTransferDesktopPage(transfer,key,transferAccess.role));
+  let member=null;
+  if(transfer.kind==='member'){
+    const record=await query('SELECT row_to_json(subject) FROM (SELECT full_name AS name,member_number AS number,'+
+      'photo_bytes IS NOT NULL AS photo FROM vidyanidhi.members WHERE society_id='+singleSociety+
+      ' AND id='+transfer.id+') subject;');
+    if(record)member=JSON.parse(record);
+  }
+  return send(response,200,photoTransferDesktopPage(transfer,key,transferAccess.role,member));
 }
 
 async function readProfilePhoto(request, maxBytes=500000) {
@@ -3859,22 +3928,31 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
       : '<p class="member-meta">' + (canAssign
           ? 'বরাদ্দ দেওয়ার মতো সক্রিয় অফিসার এখন নেই — সদস্য তৈরি করে পরে বরাদ্দ করুন।'
           : 'বরাদ্দের অনুমতি আপনার নেই — সদস্য তৈরি হলে অ্যাডমিন বা অনুমতিপ্রাপ্ত ম্যানেজার বরাদ্দ করবেন।') + '</p>');
-  const createForm = canCreate ? '<details class="member-registration-panel"' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><div class="member-registration-layout"><ol class="member-steps"><li class="current">পরিচয়</li><li>যোগাযোগ ও ঠিকানা</li><li>NID (ঐচ্ছিক)</li><li>নমিনি ও অফিসার</li></ol><form class="member-registration" data-stepped action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset data-step><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
-    '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required'+feedback.number.attributes+'>'+feedback.number.text +
-    '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required'+feedback.name.attributes+'>'+feedback.name.text +
-    '<label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" value="'+draftValue('birth_on')+'" required>' +
-    '<label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+draftValue('joined_on',localReportDate.format(new Date()))+'" required></div></fieldset>' +
-    '<fieldset data-step><legend>ঠিকানা ও যোগাযোগ</legend><div class="member-fields"><label for="member-address">বর্তমান ঠিকানা</label><input id="member-address" name="current_address" maxlength="180" value="'+draftValue('current_address')+'" required>' +
-    '<label for="member-area">এলাকা (ঐচ্ছিক)</label><input id="member-area" name="area" maxlength="80" value="'+draftValue('area')+'">'+
-    '<label for="member-permanent">স্থায়ী ঠিকানা</label><input id="member-permanent" name="permanent_address" maxlength="180" value="'+draftValue('permanent_address')+'" required>' +
-    '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" value="'+draftValue('mobile')+'" inputmode="tel" maxlength="20" required'+feedback.mobile.attributes+'>'+feedback.mobile.text +
+  const registrationView = canCreate && Boolean(error || registrationNotice);
+  const createForm = canCreate ? '<div class="member-registration-layout"><ol class="member-steps"><li class="current">পরিচয়</li><li>যোগাযোগ ও ঠিকানা</li><li>NID (ঐচ্ছিক)</li><li>নমিনি ও অফিসার</li></ol><form class="member-registration" data-stepped action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset data-step><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
+    '<div><label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required'+feedback.number.attributes+'>'+feedback.number.text + '</div>' +
+    '<div><label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required'+feedback.name.attributes+'>'+feedback.name.text + '</div>' +
+    '<div><label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" value="'+draftValue('birth_on')+'" required></div>' +
+    '<div><label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+draftValue('joined_on',localReportDate.format(new Date()))+'" required></div></div></fieldset>' +
+    '<fieldset data-step><legend>যোগাযোগ ও ঠিকানা</legend><div class="member-fields">' +
+    '<div><label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" value="'+draftValue('mobile')+'" inputmode="tel" maxlength="20" required'+feedback.mobile.attributes+'>'+feedback.mobile.text + '</div>' +
+    '<div><label for="member-area">এলাকা (ঐচ্ছিক)</label><input id="member-area" name="area" maxlength="80" value="'+draftValue('area')+'"></div>'+
+    '<div class="member-field-wide"><label for="member-address">বর্তমান ঠিকানা</label><input id="member-address" name="current_address" maxlength="180" value="'+draftValue('current_address')+'" required></div>' +
+    '<div class="member-field-wide"><label for="member-permanent">স্থায়ী ঠিকানা</label><label class="member-same-address" data-same-address hidden><input type="checkbox">বর্তমান ঠিকানার মতোই</label>' +
+    '<input id="member-permanent" name="permanent_address" maxlength="180" value="'+draftValue('permanent_address')+'" required></div>' +
     '</div></fieldset><fieldset data-step><legend>NID (ঐচ্ছিক)</legend><div class="member-fields">' +
     '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'"'+feedback.nid.attributes+'>'+feedback.nid.text+
-    '</div><p>ফোন থেকে ছবি যুক্ত করতে <a href="/members/nid">QR দিয়ে শুরু করুন</a>। সদস্য সংরক্ষণের পরেও প্রোফাইল থেকে QR খোলা যাবে।</p>' +
+    '</div>'+(nidDocument?'':'<button class="profile-link" type="button" data-step-skip-nid hidden>এখন নয়, পরে দেব</button>')+
+    '<p>ফোন থেকে ছবি যুক্ত করতে <a href="/members/nid">QR দিয়ে শুরু করুন</a>। সদস্য সংরক্ষণের পরেও প্রোফাইল থেকে QR খোলা যাবে।</p>' +
     '</fieldset><fieldset data-step><legend>নমিনি ও আদায়ের অফিসার</legend><div class="member-fields"><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required>' +
     '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" value="'+draftValue('nominee_relationship')+'" required>' +
     '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required'+feedback.nominee_mobile.attributes+'>'+feedback.nominee_mobile.text +
-    '</div>' + officerField + '</fieldset><button type="submit">সদস্য যোগ করুন</button></form></div></details>' : '';
+    '</div>' + officerField + '</fieldset><button type="submit">সদস্য যোগ করুন</button></form></div>' : '';
+  if(registrationView)return renderWorkspace('নতুন সদস্য','members',role,
+    '<section class="member-registration-panel">' +
+    (error?'<p role="alert">'+error+'</p>':'') +
+    (registrationNotice?'<p role="status">'+registrationNotice+'</p>':'') + createForm +
+    '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p></section>');
   const filterParams = (showUnassigned,showIncomplete) => ({
     q:term,...(former?{former:'1'}:{}),...(mine?{mine:'1'}:{}),...(showUnassigned?{unassigned:'1'}:{}),...(showIncomplete?{incomplete:'1'}:{}),...(officerFilter?{officer:officerFilter}:{}),
   });
@@ -3897,7 +3975,8 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     '<input type="search" id="member-search" name="q" value="'+escapeHtml(term)+'" maxlength="100">'+
     ((role==='admin'||role==='manager')?'<label class="officer-filter-label" for="member-officer">অফিসারভিত্তিক</label><select id="member-officer" name="officer"><option value="">সকল কর্মকর্তা</option>'+officerOptions.map(item=>'<option value="'+escapeHtml(item.id)+'"'+(item.id===officerFilter?' selected':'')+'>'+escapeHtml(item.display_name||item.username)+' · '+officeRoles[item.role]+'</option>').join('')+'</select>':'')+
     '<button type="submit">অনুসন্ধান</button></form>'+filters+'</div>'+
-    (canCreate || role==='admin'?'<div class="member-list-tools">'+createForm+
+    (canCreate || role==='admin'?'<div class="member-list-tools">'+
+      (createForm?'<details><summary>নতুন সদস্য যোগ করুন</summary>'+createForm+'</details>':'')+
       (canCreate?'<a href="/members/nid">NID ছবি দিয়ে শুরু</a>':'')+
       (role==='admin'?'<a href="/members/import">পুরোনো সদস্য যোগ করুন</a>':'')+'</div>':'')+
     '<section class="member-directory-results" aria-labelledby="member-results-heading"><h2 id="member-results-heading">সদস্য নিবন্ধন তালিকা</h2>'+
@@ -4231,7 +4310,7 @@ async function memberProfile(request,response,url) {
   const form = canEdit ? '<details class="profile-panel"><summary>' + (member.photo ? 'ছবি বদলান' : 'ছবি যোগ করুন') +
     '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
-    '<button type="submit">ছবি সংরক্ষণ করুন</button></form>'+(access.photoSync?photoQrButton('member',id):'')+'</details>' : '';
+    '<button type="submit">ছবি সংরক্ষণ করুন</button></form></details>' : '';
   const identity = access.role==='credit_officer' && !canEdit?'':'<section class="profile-panel"><h3>নিবন্ধনের তথ্য</h3><dl>'+
     '<dt>জন্মতারিখ</dt><dd>'+memberDate(member.birth_on)+'</dd><dt>যোগদানের তারিখ</dt><dd>'+memberDate(member.joined_on)+'</dd>'+
     '<dt>বর্তমান ঠিকানা</dt><dd>'+escapeHtml(member.current_address??'তথ্য বাকি')+'</dd>'+
@@ -4351,6 +4430,7 @@ async function memberProfile(request,response,url) {
     registered+(url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'')+
     '<div class="member-profile"><section class="member-profile-overview"><div class="member-identity" data-motion="flip-target">'+photo+'<div><h2>'+escapeHtml(member.full_name)+'</h2>'+
     '<p>ID: <bdi>'+escapeHtml(member.member_number)+'</bdi> '+memberStatusBadge(member.status)+'</p>'+meta+
+    (canEdit&&access.photoSync?photoQrButton('member',id,'QR দিয়ে প্রোফাইল ছবি পাঠান'):'')+
     '<p class="profile-member-qr">সদস্য QR কোড <a href="'+qrPath+'"><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR"></a></p></div></div>'+
     '<div class="profile-overview-main">'+focusPanel+'<dl class="profile-metrics profile-three" aria-label="সদস্যের তিনটি প্রধান সংখ্যা">'+metrics.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+
       (note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl>'+
@@ -7131,8 +7211,8 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     ' · ব্যাংক স্থিতি ' + bnTaka(data.bank ?? 0) + '।</p>' +
     '<p data-expense-warning role="alert"></p><p class="member-meta" data-expense-route>' +
     '৳৫,০০০ বা কম হলে সরাসরি পোস্ট, বেশি হলে অন্য অ্যাডমিন/ম্যানেজারের অনুমোদনের পর পোস্ট।</p></section>' +
-    '<label><input type="checkbox" name="confirm" value="yes" required> তারিখ, খাত ও টাকা মিলিয়ে দেখেছি</label>' +
-    '<button type="submit">খরচ সংরক্ষণ করুন</button></form></details>';
+    '<div class="expense-submit"><label><input type="checkbox" name="confirm" value="yes" required> তারিখ, খাত ও টাকা মিলিয়ে দেখেছি</label>' +
+    '<button type="submit">খরচ সংরক্ষণ করুন</button></div></form></details>';
   return renderWorkspace('খরচ এন্ট্রি ও অনুমোদন', 'expenses', role,
     moduleFocusPanel({eyebrow:'খরচ ও দায়',
       title:Number(data.pending_count) > 0 ? 'খরচ অনুমোদন বাকি' : 'নতুন খরচ এন্ট্রি করুন',

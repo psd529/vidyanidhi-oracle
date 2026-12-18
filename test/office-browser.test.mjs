@@ -660,6 +660,11 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     // QR synthetic sync: phone upload -> desktop preview.
     const desktop = await browser.newPage({viewport:{width:390,height:844}});
     await desktop.goto(origin+'/qr');
+    let previewNavigations = 0;
+    const countPreviewNavigation = frame => {
+      if(frame===desktop.mainFrame())previewNavigations++;
+    };
+    desktop.on('framenavigated',countPreviewNavigation);
     assert.equal(await desktop.locator('.qr-progress i').evaluate(node=>node.style.width), '0%');
     const phone = await browser.newPage({viewport:{width:390,height:844}});
     await phone.goto(origin+'/photo-transfer/phone?key=test');
@@ -677,6 +682,8 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     assert.equal(await phone.locator('.phone-thumb').count(), 1, 'success page shows thumbnail');
     await desktop.locator('.qr-preview img').waitFor({timeout:8000});
     assert.match(await desktop.locator('body').textContent(), /আবার তুলুন \(নতুন QR\)/);
+    assert.equal(previewNavigations,0,'the image arrives without navigating the desktop');
+    desktop.off('framenavigated',countPreviewNavigation);
     // Wrong type upload is rejected with a retry link.
     const wrong = await phone.evaluate(async () => {
       const body = new FormData();
@@ -694,6 +701,7 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     Object.assign(transfer,{kind:'nid',expires:Date.now()+300000,phoneSeen:false});
     await desktop.setViewportSize({width:1366,height:900});
     await desktop.goto(origin+'/qr');
+    desktop.on('framenavigated',countPreviewNavigation);
     await desktop.locator('.screenshot-sidebar [data-simple="qr"][aria-current="page"]').waitFor();
     await desktop.locator('.qr-phone-camera img').waitFor();
     Object.assign(transfer,{photo:png,phoneSeen:true});
@@ -703,6 +711,7 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     await desktop.getByAltText('NID-এর পেছনের ছবি').waitFor();
     assert.equal(await desktop.locator('.qr-studio-preview .qr-preview img:visible').count(),2);
     assert.equal(await desktop.getByRole('button',{name:'তথ্য পড়ুন'}).count(),1);
+    assert.equal(previewNavigations,0,'both NID sides arrive without navigating the desktop');
     await phone.close(); await desktop.close();
 
     // Reduced motion: hold becomes a plain click; touch targets are 44px.
@@ -910,6 +919,18 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     await page.locator('#member-birth').fill('1990-01-01');
     await page.locator('[data-step-next]').click();
     assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ২ \/ ৪/);
+    await page.locator('#member-address').fill('নমুনা বর্তমান ঠিকানা');
+    await page.getByRole('checkbox',{name:'বর্তমান ঠিকানার মতোই'}).check();
+    assert.equal(await page.locator('#member-permanent').inputValue(),'নমুনা বর্তমান ঠিকানা');
+    await page.locator('#member-address').fill('পরিবর্তিত নমুনা ঠিকানা');
+    assert.equal(await page.locator('#member-permanent').inputValue(),'পরিবর্তিত নমুনা ঠিকানা');
+    await page.locator('#member-mobile').fill('01700000000');
+    await page.locator('[data-step-next]').click();
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ৩ \/ ৪/);
+    await page.getByRole('button',{name:'এখন নয়, পরে দেব'}).click();
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ৪ \/ ৪/);
+    await page.locator('[data-step-back]').click();
+    await page.locator('[data-step-back]').click();
     await page.locator('[data-step-back]').click();
     assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ১ \/ ৪/);
 
