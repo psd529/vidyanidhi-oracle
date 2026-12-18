@@ -119,7 +119,8 @@ test('one nine-section shell is filtered by role without hiding daily work', () 
   const manager = sectionNavigation('manager','deposits');
   assert.match(manager, /সঞ্চয় ও আমানত/);
   assert.match(manager, /ডিপিএস ও এফডিআর/);
-  assert.doesNotMatch(manager, /প্রারম্ভিক হিসাব|অফিসার ও পারমিশন|দ্রুত সদস্য বরাদ্দ/);
+  assert.doesNotMatch(manager, /প্রারম্ভিক হিসাব|অফিসার ও পারমিশন/);
+  assert.match(manager,/দ্রুত সদস্য বরাদ্দ/);
 
   const officer = sectionNavigation('credit_officer','collection');
   assert.match(officer, /সদস্যভিত্তিক সঞ্চয়/);
@@ -305,7 +306,7 @@ test('live bug pass: alerts counts, calendar nav, login show/forgot, permission 
 test('desktop sidebar exposes expenses only to admin and manager', () => {
   for (const role of ['admin','manager','credit_officer']) {
     const html = simpleNavigation(role,'members');
-    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, role==='credit_officer'?8:role==='admin'?10:9);
+    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, role==='credit_officer'?8:10);
     assert.equal(html.includes('data-simple="expenses"'),role!=='credit_officer');
     assert.match(html, /ড্যাশবোর্ড[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*ঋণ/);
     assert.match(html, /data-simple="members"[^>]*aria-current="page"/);
@@ -507,7 +508,7 @@ test('permission switch shows stored value, QR photo survives failed save, dead 
   // Sidebar QR goes to the real QR/NID page (member list for credit officers,
   // whose photo QR lives on the member profile), never a fake /members jump.
   assert.match(simpleNavigation('admin','members'),/data-simple="qr" href="\/members\/nid"/);
-  assert.match(simpleNavigation('manager','members'),/data-simple="qr" href="\/members\/nid"/);
+  assert.doesNotMatch(simpleNavigation('manager','members'),/data-simple="qr"/);
   assert.match(simpleNavigation('credit_officer','members'),/data-simple="qr" href="\/members"/);
 
   // Collection desk: only admin gets the quick-assignment link.

@@ -575,7 +575,7 @@ const workspaceSections = [
   ]},
   {key:'members', label:'সদস্য', icon:'♧', primary:true, items:[
     ['members','/members','সদস্য তালিকা'],
-    ['assignment','/members/quick-assignment','দ্রুত সদস্য বরাদ্দ',['admin']],
+    ['assignment','/members/quick-assignment','দ্রুত সদস্য বরাদ্দ',['admin','manager']],
   ]},
   {key:'loans', label:'ঋণ', icon:'৳', primary:true, items:[
     ['loans','/loans','আবেদন ও চক্র'],
@@ -663,11 +663,10 @@ function simpleNavigation(role, active) {
     role==='credit_officer'
       ? ['savings','/members?view=savings','সঞ্চয়','◍',['savings']]
       : ['cashbook','/reports/cashbook','ক্যাশবুক','▦',['cashbook','opening','closing','deposits']],
-    ['reports', role==='credit_officer'?'/reports/daily':'/reports/annual', 'রিপোর্ট', '▥', ['annual','audit','collection-report']],
-    ['qr', role==='credit_officer'?'/members':'/members/nid', 'ছবি পাঠানো (QR)', '▣', ['qr']],
-    role==='admin'
-      ? ['settings', adminSettingsPath, 'সেটিংস', '⚙', ['settings','calendar']]
-      : ['alerts','/loans?pending=1','সতর্কতা','✦',['alert-pending','alert-loans','alert-arrears','alert-settlement','alert-expense']],
+    ['reports', role==='credit_officer'?'/reports/daily':'/reports/annual', 'রিপোর্ট', '▥', role==='manager'?['annual','collection-report']:['annual','audit','collection-report']],
+    ...(role==='manager'?[['staff','/office#officer-switch','স্টাফ','♙',['staff']],['audit','/reports/audit','অডিট','▤',['audit']],['settings','/office/calendar','সেটিংস','⚙',['calendar','settings']]]:[
+      ['qr', role==='credit_officer'?'/members':'/members/nid', 'ছবি পাঠানো (QR)', '▣', ['qr']],
+      role==='admin'?['settings', adminSettingsPath, 'সেটিংস', '⚙', ['settings','calendar']]:['alerts','/loans?pending=1','সতর্কতা','✦',['alert-pending','alert-loans','alert-arrears','alert-settlement','alert-expense']]]),
   ];
   return items.map(([key,href,label,icon,aliases]) =>
     '<a class="simple-nav-item" data-simple="'+key+'" href="'+href+'"'+
@@ -1102,6 +1101,14 @@ function protectOfficeForms() {
     for (const group of document.querySelectorAll('.section-group[data-section="alerts"]')) {
       const visible=[...group.querySelectorAll('[data-alert-key]')].some(a=>!a.hidden);
       if(!visible) group.hidden=true;
+    }
+    for (const menu of document.querySelectorAll('.topbar-alert-menu')) {
+      const total=[...menu.querySelectorAll('[data-alert-key]')].reduce((sum,link)=>sum+Math.max(0,Number(counts[link.dataset.alertKey]||0)),0);
+      const badge=menu.querySelector('.topbar-alert-count');
+      badge.textContent=new Intl.NumberFormat('bn-BD').format(total);
+      badge.hidden=total===0;
+      menu.querySelector('.topbar-alert-empty').hidden=total!==0;
+      document.addEventListener('click',event=>{if(!menu.contains(event.target))menu.open=false;});
     }
   }).catch(()=>{});
   // Expense journal preview: debit head / credit cash-or-bank mirror the
@@ -1748,6 +1755,10 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     dashboard?'office-dashboard':'', directory?'directory-page':'', directory?.admin?'admin-master':'',
     directory?.permissions?'permissions-page':'', qrSubtitle?'qr-workspace':'', 'aurora-shell', 'screenshot-shell', motion?'motion-workspace':'',
   ].filter(Boolean).join(' ');
+  const alertItems = role==='credit_officer'?
+    [['alert-pending','/reports/daily?pending=1','রসিদ পোস্ট বাকি'],['alert-arrears','/members?loan=overdue','বকেয়া কিস্তি']]:
+    [['alert-new-members','/members','আজকের নতুন সদস্য নিবন্ধন'],['alert-loans','/loans?pending=1','চলমান ঋণ অনুমোদন'],['alert-arrears','/reports/loan-arrears','বকেয়া কিস্তি']];
+  const alertMenu='<details class="topbar-alert-menu"><summary class="topbar-bell" aria-label="আজকের বাকি কাজ">🔔<span class="topbar-alert-count" hidden></span></summary><div class="topbar-alert-panel"><strong>আজকের বাকি কাজ</strong>'+alertItems.map(([key,href,label])=>'<a href="'+href+'" data-alert-key="'+key+'">'+label+'<span class="alert-count" hidden></span></a>').join('')+'<p class="topbar-alert-empty" hidden>কোনো কাজ বাকি নেই।</p><form method="post" action="/logout"><button type="submit">লগ আউট</button></form></div></details>';
   return `<!doctype html>
 <html lang="bn">
 <head>
@@ -1774,7 +1785,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
       <header class="topbar screenshot-topbar">
         <div class="topbar-title"><h1>${title}</h1>${qrSubtitle?'<small>'+escapeHtml(qrSubtitle)+'</small>':'<time>'+headerDate+'</time>'}</div>
         <form class="topbar-search" method="get" action="/office/search"><span aria-hidden="true">⌕</span><input name="q" type="search" maxlength="100" required aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
-        <a class="topbar-bell" href="/loans?pending=1" aria-label="সতর্কতা দেখুন">🔔<i aria-hidden="true"></i></a>
+        ${alertMenu}
         ${showOfficerSwitch?'<a class="topbar-officer-switch" href="/office#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদল</a>':''}
         <div class="session">${deskSession || '<span class="topbar-officer"><strong data-officer-name>'+officeRoles[role]+'</strong><small data-officer-role>'+officeRoles[role]+'</small></span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
       </header>
@@ -2395,6 +2406,7 @@ async function alertCounts(request,response) {
   if(!access)return send(response,401,JSON.stringify({error:'expired'}),'application/json; charset=utf-8');
   const summary=await officeSummary(session,localReportDate.format(new Date()));
   const counts={
+    'alert-new-members':Number(summary.new_members||0),
     'alert-pending':Number(summary.pending||0),
     'alert-loans':Number(summary.loans||0),
     'alert-settlement':Number(summary.settlement_pending||0),
@@ -8201,7 +8213,7 @@ async function loanRoutes(request, response, url) {
       'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=m.society_id AND actor.id='+session.accountId,
       "WHERE m.society_id="+singleSociety+" AND actor.enabled AND NOT actor.password_change_required AND m.status='active'",
       "AND (actor.role='admin' OR "+loanAssignmentScope('m','actor')+')',
-      'AND (strpos(lower(normalize(m.full_name)),lower('+sqlText(term)+'))>0 OR strpos(lower(m.member_number),lower('+sqlText(term)+'))>0)',
+    'AND (strpos(lower(normalize(m.full_name)),lower('+sqlText(term)+'))>0 OR strpos(lower(m.member_number),lower('+sqlText(term)+'))>0)',
       'ORDER BY m.full_name,m.id LIMIT 30) m;'
     ].join(' ')));
     const list=members.map(member=>'<li><a href="/loans/new?id='+escapeHtml(member.id)+'">'+escapeHtml(member.full_name)+' · '+escapeHtml(member.member_number)+'</a></li>').join('');
