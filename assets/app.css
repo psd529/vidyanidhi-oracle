@@ -2570,6 +2570,20 @@ form.member-registration fieldset[data-step][hidden]{display:none}
 @media (prefers-reduced-motion:reduce){.member-step-progress b{transition:none}}
 
 /* Loan installment schedule preview */
+.office-week-layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:1rem;margin:1rem 0}
+.office-week-chart,.office-week-officers{border:1px solid var(--line,#dde7e1);border-radius:1rem;background:#fff;padding:1rem}
+.office-week-chart{min-height:0}
+.office-week-chart h2,.office-week-officers h2{margin-top:0}
+.office-week-bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.4rem;list-style:none;padding:0;margin:.5rem 0 0}
+.office-week-bars a{display:grid;gap:.35rem;justify-items:center;text-decoration:none;text-align:center;font-size:.76rem}
+.office-week-track{width:100%;height:clamp(5rem,14vw,10rem);display:flex;align-items:end;border-bottom:1px solid #cbdcd1}
+.office-week-track i{display:block;width:100%;height:max(2px,var(--bar));border-radius:.5rem .5rem 0 0;background:linear-gradient(#138c6e,#0b5544);transform-origin:center bottom;animation:office-week-grow .55s ease-out both}
+.office-week-bars a[aria-current="date"] i{background:linear-gradient(#e9cb78,#bd9442)}
+.office-week-bars a:is(:hover,:focus-visible) i{filter:brightness(1.08)}
+.office-week-value{overflow-wrap:anywhere;color:#244337}
+@keyframes office-week-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@media(max-width:820px){.office-week-layout{grid-template-columns:minmax(0,1fr)}.office-week-bars a{font-size:.67rem}}
+@media(prefers-reduced-motion:reduce){.office-week-track i{animation:none}}
 .cashbook-workspace{display:grid;grid-template-columns:minmax(0,2fr) minmax(17rem,1fr);align-items:start;gap:1rem}
 .cashbook-day-ledger,.cashbook-workspace .balance-scale{min-width:0}
 .cashbook-workspace .balance-scale{margin:0;background:#fff}

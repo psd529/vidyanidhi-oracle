@@ -2129,9 +2129,9 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
     [kpiIcon('✓','green'),'আদায় হয়েছে',money.format(Number(summary.collected_members))+' জন','/reports/daily','আজকের সদস্য'],
     [kpiIcon('↗','green'),'আজকের মোট আদায়',taka(summary.total),'/reports/daily',changeNote],
   ] : [
+    [kpiIcon('৳','green'),'হাতে নগদ',taka(summary.cash),'/reports/cashbook','খাতার নগদ স্থিতি'],
+    [kpiIcon('▤','green'),'ব্যাংকের স্থিতি',taka(summary.bank),'/reports/cashbook','খাতার ব্যাংক স্থিতি'],
     [kpiIcon('↗','green'),'আজকের মোট আদায়',taka(summary.total),'/reports/daily',changeNote+' · '+money.format(Number(summary.collected_members))+' জন সদস্য'],
-    [kpiIcon('♧',''),'মোট সঞ্চয়',taka(summary.savings_total),'/members?view=savings','সদস্যভিত্তিক সঞ্চয়'],
-    [kpiIcon('▤',''),'চলমান ঋণ',money.format(Number(summary.active_loans||0))+'টি','/loans','অবশিষ্ট '+taka(summary.outstanding)],
   ];
   const officerPeak = Math.max(0, ...summary.officers.map(row => Number(row.total) || 0));
   const officers = summary.officers.map(row => '<li><span>'+escapeHtml(row.name)+'<small>'+officeRoles[row.role]+'</small>'+
@@ -2177,19 +2177,37 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
     ['সদস্যের পাতা','সদস্য তালিকা','/members'],
   ],focusTitle:hero.title,focusDetail:hero.detail,focusHref:hero.href,focusAction:hero.action});
   const nextTasks=tasks.filter(([,count,href])=>Number(count)>0 && href!==hero.href);
-  const nextPanel='<section class="desk-queue dashboard-next" aria-label="এরপরের কাজ"><h2>এরপরের কাজ</h2>'+
-    (nextTasks.length?nextTasks.map(([label,count,href])=>'<a href="'+href+'"><span>'+label+'</span><strong>'+money.format(Number(count))+'</strong></a>').join(''):
-      '<p class="dashboard-clear">আর কোনো বাকি কাজ নেই।</p>')+'</section>';
+  const officeWeek = summary.weekly || [];
+  const weekPeak = Math.max(1, ...officeWeek.map(row => Number(row.amount) || 0));
+  const weekday = new Intl.DateTimeFormat('bn-BD',{weekday:'short',timeZone:'Asia/Dhaka'});
+  const labels = officeWeek.map(row => {
+    const amount = Number(row.amount) || 0;
+    return '<li><a href="/reports/daily?day=' + escapeHtml(row.day) + '"' +
+      (row.day === date ? ' aria-current="date"' : '') +
+      ' aria-label="' + escapeHtml(bnDay(row.day) + ' · ' + taka(amount)) + '">' +
+      '<span class="office-week-value">' + taka(amount) + '</span>' +
+      '<span class="office-week-track" aria-hidden="true"><i style="--bar:' +
+      Math.max(0, amount / weekPeak * 100) + '%"></i></span><time datetime="' + escapeHtml(row.day) + '">' +
+      weekday.format(new Date(row.day + 'T00:00:00Z')) + '</time></a></li>';
+  }).join('');
+  const officerSummary = '<section class="desk-queue office-week-officers"><h2>অফিসারভিত্তিক আদায়</h2>' +
+    (officers ? '<ul class="desk-officers">' + officers + '</ul>' : emptyState('♧','আজ কোনো আদায় নেই।','/collection','আদায় নিন')) + '</section>';
+  const overview = '<div class="office-week-layout"><section class="insight-chart office-week-chart"><h2>গত সাত দিনের আদায়</h2>' +
+    (labels ? '<ul class="office-week-bars">' + labels + '</ul>' : '<p>আদায়ের তথ্য নেই।</p>') +
+    '</section>' + officerSummary + '</div>';
+  const chart = monthlyChart(summary.monthly);
+  const insight = dashboardInsight(chart?.points || officeWeek.map(row=>row.amount),
+    nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href})),
+    chart ? 'মাসিক আদায় (গত ৬ মাস)' : 'গত ৭ দিনের আদায়', chart?.labels);
   const details='<details class="dashboard-more"><summary>আরও তথ্য দেখুন</summary><div class="dashboard-more-body">'+
-    '<div class="desk-overview"><section class="desk-balance"><h2>আদায়ের হিসাব</h2><p>গত ৭ দিনের চার্ট উপরে আছে।</p><a href="/reports/daily">আদায়ের হিসাব দেখুন <span aria-hidden="true">→</span></a></section>' +
-    '<section class="desk-queue"><h2>অফিসারভিত্তিক আদায়</h2>'+(officers?'<ul class="desk-officers">'+officers+'</ul>':emptyState('♧','আজ কোনো আদায় নেই।','/collection','আদায় নিন'))+'</section></div>' +
+    (officer ? officerSummary : heroPanel + insight) +
     '<section class="desk-recent"><h2>সর্বশেষ ৫টি আদায়</h2>'+(recent?'<ul>'+recent+'</ul>':emptyState('♧','এখনও কোনো আদায় নেই।','/collection','আদায় নিন'))+'</section>' +
     '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল QR সিঙ্ক</h2>'+qr+'</section></div></div></details>';
-  return renderWorkspace('আজকের কাজ', 'office', role,
+  return renderWorkspace(officer ? 'আজকের কাজ' : 'দৈনিক কার্যক্রম', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · '+(officer?'আমার দিন':'অফিসের দিন')+'</p>' +
-    heroPanel +
+    (officer ? heroPanel : '') +
     '<dl class="dashboard-kpis dashboard-three" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div data-motion="tilt">'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
-    (()=>{const chart=monthlyChart(summary.monthly);const tasks=nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href}));return chart?dashboardInsight(chart.points,tasks,'মাসিক আদায় (গত ৬ মাস)',chart.labels):dashboardInsight(summary.weekly.map(r=>r.amount),tasks,'গত ৭ দিনের আদায়');})()+
+    (officer ? insight : overview) +
     (summary.roster?.length ? officerSwitchPanel(summary.roster,accountId,sharedPc)
       : '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><p>কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে হবে।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>')+details,
     {dashboard: true, deskSession});

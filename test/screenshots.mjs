@@ -212,7 +212,7 @@ try {
     await page.goto(origin + path);
     await page.waitForTimeout(700);
     if (file.includes('dashboard-chart')) {
-      await page.locator('.insight-chart').scrollIntoViewIfNeeded();
+      await page.locator('.insight-chart').first().scrollIntoViewIfNeeded();
       await page.waitForTimeout(1000); // tracer rides 900ms
     }
     if (file.includes('officer-switch')) {
