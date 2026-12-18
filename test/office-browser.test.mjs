@@ -416,6 +416,14 @@ test('signature motion: magnetic, tilt, waterfall, flip, drag-confirm, reduced a
     await page.mouse.up();
     await page.waitForTimeout(600);
     assert.equal(submissions, 0, 'releasing mid-drag must not submit');
+    const cancelTrack = await page.locator('.drag-confirm').boundingBox();
+    const cancelKnob = await knob.boundingBox();
+    await page.mouse.move(cancelKnob.x + cancelKnob.width/2, cancelKnob.y + cancelKnob.height/2);
+    await page.mouse.down();
+    await page.mouse.move(cancelTrack.x + cancelTrack.width - 10, cancelKnob.y + cancelKnob.height/2, {steps:8});
+    await knob.dispatchEvent('pointercancel',{pointerId:1,pointerType:'mouse',isPrimary:true});
+    await page.mouse.up();
+    assert.equal(submissions, 0, 'cancelling a full drag must leave the collection unsaved');
     await knob.focus();
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');

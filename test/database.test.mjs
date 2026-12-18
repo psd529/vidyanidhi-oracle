@@ -113,6 +113,12 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       const cashbook=await fetch(running.origin+'/reports/cashbook',{headers,redirect:'manual'});
       assert.equal(cashbook.status,200);
       assert.match(await cashbook.text(),/দিন বন্ধ করার আগে প্রারম্ভিক হিসাব যাচাই করুন/);
+      const ledger=await fetch(running.origin+'/reports/cashbook?view=ledger',{headers,redirect:'manual'});
+      assert.equal(ledger.status,200);
+      const ledgerHtml=await ledger.text();
+      assert.match(ledgerHtml, /খাতাভিত্তিক স্থিতি/);
+      assert.match(ledgerHtml, /name="view" value="ledger"/);
+      assert.doesNotMatch(ledgerHtml, /data-closing-paisa|name="counted"/);
     }
     // Officer creation, password reset and disable/enable through the panel.
     const panelPath='/office/admin/officers-permissions';

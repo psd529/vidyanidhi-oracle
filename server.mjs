@@ -656,14 +656,14 @@ function simpleNavigation(role, active) {
   const items = [
     ['today', dash, 'ড্যাশবোর্ড', '⌂', ['today-admin','today-office','office','admin-dashboard']],
     ...(role==='admin'?[['officers','/office/admin/officers-permissions','অফিসার ও পারমিশন','♙',['officers']]]:[]),
-    ['members', '/members', 'সদস্য', '♧', ['members','assignment','savings']],
-    ['collection', '/collection', 'আদায়', '◎', ['collection','collection-report']],
-    ['loans', '/loans', 'ঋণ', '▤', ['loans','loan-approval','arrears']],
+    ['members', '/members', 'সদস্য', '♧', role==='credit_officer'?['members','assignment']:['members','assignment','savings']],
+    ['collection', '/collection', 'আদায়', '◎', ['collection']],
+    ['loans', '/loans', 'ঋণ', '▤', ['loans','loan-approval']],
     ...(role==='credit_officer'?[]:[['expenses','/reports/expenses','খরচ','◷',['expenses','payables']]]),
     role==='credit_officer'
       ? ['savings','/members?view=savings','সঞ্চয়','◍',['savings']]
       : ['cashbook','/reports/cashbook','ক্যাশবুক','▦',['cashbook','opening','closing','deposits']],
-    ['reports', role==='credit_officer'?'/reports/daily':'/reports/annual', 'রিপোর্ট', '▥', role==='manager'?['annual','collection-report']:['annual','audit','collection-report']],
+    ['reports', '/reports/daily', 'রিপোর্ট', '▥', ['annual','collection-report','arrears',...(role==='admin'?['audit']:[])]],
     ...(role==='manager'?[['staff','/office#officer-switch','স্টাফ','♙',['staff']],['audit','/reports/audit','অডিট','▤',['audit']],['settings','/office/calendar','সেটিংস','⚙',['calendar','settings']]]:[
       ['qr', role==='credit_officer'?'/members':'/members/nid', 'ছবি পাঠানো (QR)', '▣', ['qr']],
       role==='admin'?['settings', adminSettingsPath, 'সেটিংস', '⚙', ['settings','calendar']]:['alerts','/loans?pending=1','সতর্কতা','✦',['alert-pending','alert-loans','alert-arrears','alert-settlement','alert-expense']]]),
@@ -1779,7 +1779,8 @@ function enhanceSignatureMotion() {
         form.requestSubmit(submit);
       };
       knob.addEventListener('pointerdown', event => {
-        if (done) return;
+        if (done || !event.isPrimary || event.button !== 0) return;
+        suppressClick = false;
         dragging = {x:event.clientX, ratio};
         knob.setPointerCapture(event.pointerId);
       });
@@ -1797,9 +1798,17 @@ function enhanceSignatureMotion() {
         else { ratio = 0; settle(); }
       };
       knob.addEventListener('pointerup', release);
-      knob.addEventListener('pointercancel', release);
-      knob.addEventListener('click', () => {
-        if (suppressClick) { suppressClick = false; return; }
+      const cancel = () => {
+        if (!dragging) return;
+        dragging = null;
+        suppressClick = true;
+        ratio = 0;
+        settle();
+      };
+      knob.addEventListener('pointercancel', cancel);
+      knob.addEventListener('lostpointercapture', cancel);
+      knob.addEventListener('click', event => {
+        if (event.detail !== 0 && suppressClick) { suppressClick = false; return; }
         confirm();
       });
       knob.addEventListener('keydown', event => {
@@ -1828,7 +1837,7 @@ const officeSessionHash = createHash('sha256').update(officeSessionScript).diges
 function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = '', navActive = '', qrSubtitle = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
-  const motion = !printable;
+  const motion = !printable && active !== 'arrears';
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const currentNav = navActive || adminSection || active;
   const links = simpleNavigation(role, currentNav);
@@ -5572,6 +5581,18 @@ function reportDate(input) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === input ? input : null;
 }
 
+function reportTabs(role, current, date) {
+  const day = '?day=' + encodeURIComponent(date);
+  const tabs = [['daily','/reports/daily'+day,'দৈনিক']];
+  if (role !== 'credit_officer') {
+    tabs.push(['ledger','/reports/cashbook'+day+'&amp;view=ledger','খাতার স্থিতি'],
+      ['arrears','/reports/loan-arrears','বকেয়া ঋণ']);
+  }
+  if (tabs.length === 1) return '';
+  return '<nav class="report-view-tabs" aria-label="রিপোর্টের ধরন">'+tabs.map(([id,href,label])=>
+    '<a href="'+href+'"'+(current===id?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>';
+}
+
 function dailyReportPage(date, report, role, error = '', pending = false, page = 1) {
   const bn = new Intl.NumberFormat('bn-BD');
   const currency = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
@@ -5656,7 +5677,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
 
   return renderWorkspace('দৈনিক আদায় ও অডিট', 'reports', role,
     (error ? '<p role="alert">' + error + '</p>' : '') +
-    '<p class="desk-date">অফিসারদের মোবাইল ও ডেস্কটপ আদায় নিরীক্ষা, যাচাইকরণ এবং অডিট ক্লোজিং · তারিখ: <time datetime="' + escapeHtml(date) + '">' + new Intl.DateTimeFormat('bn-BD',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z')) + '</time></p>' +
+    reportTabs(role,'daily',date) +
     kpis + auditTable + activityLog,{adminSection:'reports'});
 }
 
@@ -5810,7 +5831,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       '<td data-label="আজকের হিসাব">'+account+'</td><td data-label="কাজ">'+submit+receipt+entryState+'</td></tr>';
   }).join('');
   const hasEntry = entryDay && report.rows.some(row=>canEnterForRow(row) && row.eligible);
-  const entryNotice = hasEntry ? '<p class="collection-one-path">একটাই পথ: সদস্য খুঁজুন → মোট টাকা লিখুন → জমা করুন। কিস্তি ও সঞ্চয়ের ভাগ অ্যাপ নিজে দেখাবে।</p>' :
+  const entryNotice = hasEntry ? '' :
     '<p class="collection-one-path">'+(!entryDay?'পুরোনো দিনের আদায় শুধু দেখা যাবে। নতুন জমা আজকের তারিখে করুন।':
       !canCollect?(role==='admin'?'অ্যাডমিন হিসেবে সরাসরি আদায় নেওয়া যায় না। সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার আদায় নেবেন। <a href="/members/quick-assignment">সদস্য বরাদ্দ করুন</a> · <a href="/reports/daily">আজকের রসিদ দেখুন</a>':'এই অ্যাকাউন্টে আদায় এন্ট্রির অনুমতি নেই। অ্যাডমিনকে অনুমতি চালু করতে বলুন। <a href="/reports/daily">রসিদ দেখুন</a>'):Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি বলে আদায় আটকে আছে। '+(role==='admin'?'<a href="/members/quick-assignment">আগে সদস্য বরাদ্দ করুন</a>':'অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন।'):'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য পাওয়া যায়নি।')+'</p>';
   const headers = ['সদস্য','অবস্থা','আজকের হিসাব','কাজ'];
@@ -5818,17 +5839,16 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+
     '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧',Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি। বরাদ্দ না হলে আদায় এন্ট্রি খুলবে না। '+(role==='admin'?'আগে সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।':'অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।'):'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য নেই। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই এখানে এন্ট্রি খুলবে।',
       term?'/collection':role==='admin'?'/members/quick-assignment':'/members',term?'সব সদস্য দেখুন':role==='admin'?'সদস্য বরাদ্দ করুন':'সদস্য তালিকা দেখুন'))+'</div>';
-  const todayAside = '<aside class="collection-col collection-today-card"><h2>আজকের তালিকা</h2><nav class="video-collection-members" aria-label="আদায়ের সদস্য বাছাই" hidden></nav><p class="collection-today-count">'+bn.format(collectedCount)+'/'+bn.format(report.rows.length)+'</p><p>জমা হয়েছে '+bn.format(collectedCount)+' জন · বাকি '+bn.format(remainingCount)+' জন</p><a href="/reports/daily?day='+date+'">আজকের রসিদ দেখুন</a></aside>';
-  const hisabAside = '<aside class="collection-col collection-hisab-card"><h2>আমার আজকের হিসাব</h2><p class="collection-hisab-total">'+taka(report.total)+'</p><p>বাকি '+bn.format(remainingCount)+' জন</p>'+(notice||'')+'</aside>';
+  const todayAside = '<aside class="collection-col collection-today-card"><h2>আজকের তালিকা</h2><nav class="video-collection-members" aria-label="আদায়ের সদস্য বাছাই" hidden></nav></aside>';
   return renderWorkspace('আদায় নিন','collection',role,summary+
-    entryNotice+
+    entryNotice+(notice||'')+
     '<div class="collection-3col video-collection-desk">'+todayAside+
     '<section class="directory-frame collection-desk-single collection-col-main"><div class="directory-filters collection-reference-filters">'+officerTabs+
     '<form method="get" action="/collection">'+(officer?'<input type="hidden" name="officer" value="'+escapeHtml(officer)+'">':'')+
     '<input id="collection-member-search" type="search" name="q" aria-label="সদস্যের নাম বা নম্বর" placeholder="নাম বা সদস্য নম্বর" maxlength="100" value="'+escapeHtml(term)+'"'+(filters.focusSearch?' autofocus':'')+'>'+
     '<label for="collection-day">তারিখ</label><input id="collection-day" type="date" name="day" value="'+date+'" max="'+today+'" required><button>দেখুন</button></form></div>'+
     table+(report.rows.length>100?'<p class="approval-empty">প্রথম ১০০ জন দেখানো হয়েছে। নির্দিষ্ট সদস্যের নাম বা নম্বর দিয়ে খুঁজুন।</p>':'')+
-    '<div class="directory-pagination"><a href="/reports/daily?day='+date+'">দিনের সব রসিদ দেখুন</a></div></section>'+hisabAside+'</div><script>'+allocationPreviewScript+'</script>',
+    '<div class="directory-pagination"><a href="/reports/daily?day='+date+'">দিনের সব রসিদ দেখুন</a></div></section></div><script>'+allocationPreviewScript+'</script>',
     {directory:{action:''},deskSession:operator});
 }
 async function collectionDesk(request,response,url) {
@@ -7802,17 +7822,14 @@ function cashbookPage(date, report, role, notice = '', countedInput = '') {
   const summary = '<dl class="ledger-summary">' +
     [['আগের বইয়ের নগদ', report.opening], ['দিনের প্রাপ্তি', report.received], ['দিনের প্রদান', report.paid], ['দিনশেষের বইয়ের নগদ', report.closing]]
       .map(([label, amount]) => '<div><dt>' + label + '</dt><dd>' + money(amount) + '</dd></div>').join('') + '</dl>';
-  const accounts = report.accounts.map(row => '<tr><th scope="row">' + escapeHtml(row.label) + '</th>' +
-    '<td class="amount">' + money(row.debit_balance) + '</td><td class="amount">' + money(row.credit_balance) + '</td></tr>').join('');
   const recent = report.recent.map((row,index) => '<tr class="cashbook-row" style="--row-i:'+Math.min(index,9)+'"><td><a href="/print/voucher?id=' + escapeHtml(row.id) + '">' + escapeHtml(row.id) + '</a></td><th scope="row">' +
     escapeHtml(row.memo) + '</th><td class="amount amount-in">' + (Number(row.received)?'+'+money(row.received):'—') +
     '</td><td class="amount amount-out">' + (Number(row.paid)?'−'+money(row.paid):'—') + '</td></tr>').join('');
-  return renderWorkspace('ক্যাশবুক ও ট্রায়াল ব্যালেন্স', 'cashbook', role,
+  return renderWorkspace('ক্যাশবুক', 'cashbook', role,
     (notice ? '<p role="alert">' + escapeHtml(notice) + '</p>' : '') +
-    '<nav class="cashbook-tabs" aria-label="সময় বাছুন"><a href="/reports/cashbook">আজ</a><a href="/reports/cashbook?day='+date+'" aria-current="true">নির্বাচিত দিন</a><span>তারিখ বাছুন</span></nav><p class="closing-warning">⚠ দিন শেষ করার আগে গণনা মিলিয়ে নিন — হাতে গোনা নগদ ক্যাশবুকের সঙ্গে মেলান।</p><form action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
+    '<form class="cashbook-date-filter" action="/reports/cashbook" method="get"><label for="cashbook-day">হিসাবের তারিখ</label>' +
     '<input id="cashbook-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
-    '<button type="submit">হিসাব দেখুন</button></form>' +
-    '<p>হিসাবের তারিখ: <time datetime="' + escapeHtml(date) + '">' + new Intl.DateTimeFormat('bn-BD',{dateStyle:'long',timeZone:'Asia/Dhaka'}).format(new Date(date+'T00:00:00Z')) + '</time></p>' +
+    '<button type="submit">হিসাব দেখুন</button><a href="/reports/cashbook?day='+escapeHtml(date)+'&amp;view=ledger">খাতার স্থিতি</a></form>' +
     '<div class="cashbook-workspace"><div class="cashbook-day-ledger">' + summary +
     '<h2>দিনের পোস্ট করা নগদ লেনদেন</h2>' +
     (recent ? '<div class="table-scroll"><table><thead><tr><th scope="col">জার্নাল</th><th scope="col">বিবরণ</th>' +
@@ -7860,8 +7877,17 @@ function cashbookPage(date, report, role, notice = '', countedInput = '') {
          '<small>নিজে গুনে লিখুন</small></span></div></div>' +
          '<p class="scale-diff" data-scale-diff role="status">' + diffText + '</p>' +
          stamp + '</section>';
-     })() + '</div><script>' + cashbookScaleScript + '</script>' +
-    '<h2>তারিখ পর্যন্ত ট্রায়াল ব্যালেন্স</h2>' +
+     })() + '</div><script>' + cashbookScaleScript + '</script>');
+}
+
+function ledgerReportPage(date, report, role) {
+  const money = bnTaka;
+  const accounts = report.accounts.map(row => '<tr><th scope="row">' + escapeHtml(row.label) + '</th>' +
+    '<td class="amount">' + money(row.debit_balance) + '</td><td class="amount">' + money(row.credit_balance) + '</td></tr>').join('');
+  return renderWorkspace('খাতাভিত্তিক স্থিতি','reports',role,reportTabs(role,'ledger',date)+
+    '<form class="cashbook-date-filter" action="/reports/cashbook" method="get"><input type="hidden" name="view" value="ledger">'+
+    '<label for="ledger-day">হিসাবের তারিখ</label><input id="ledger-day" name="day" type="date" value="'+escapeHtml(date)+'" required>'+
+    '<button type="submit">রিপোর্ট দেখুন</button></form>'+
     (accounts ? '<div class="table-scroll"><table><thead><tr><th scope="col">খাত</th><th scope="col">ডেবিট ব্যালেন্স</th>' +
       '<th scope="col">ক্রেডিট ব্যালেন্স</th></tr></thead><tbody>' + accounts + '</tbody><tfoot><tr><th scope="row">মোট</th>' +
       '<td class="amount">' + money(report.debit) + '</td><td class="amount">' + money(report.credit) +
@@ -7955,6 +7981,9 @@ async function cashbookReport(request, response, url) {
   ].join('\n'),reportQueryOptions);
   if (!result) return send(response, 403, render('<p>ক্যাশবুকের অনুমতি যাচাই করা যায়নি।</p>'));
   const report = JSON.parse(result);
+  if (request.method === 'GET' && url.searchParams.get('view') === 'ledger') {
+    return send(response, 200, ledgerReportPage(date, report, access.role));
+  }
   if (mismatch && countedPaisa !== null) {
     const diffPaisa = countedPaisa - Math.round((Number(report.closing)||0)*100);
     notice = 'হাতে গোনা নগদ ও বইয়ের নগদ মিলছে না — পার্থক্য ' + bnTaka(Math.abs(diffPaisa)/100) +
@@ -8822,7 +8851,7 @@ async function loanArrearsReport(request,response,url) {
     (page < lastPage ? '<p><a href="' + path + (page+1) + '">পরের পৃষ্ঠা</a></p>' : '');
   if (url.searchParams.get('view') === 'print') return printPage(response,'ঋণের বকেয়া রিপোর্ট',content,path+page);
   return send(response,200,renderWorkspace('ঋণের বকেয়া রিপোর্ট','arrears',access.role,
-    '<p><a href="' + path + page + '&amp;view=print">প্রিন্ট / PDF পৃষ্ঠা খুলুন</a></p>' + content + paging));
+    reportTabs(access.role,'arrears',today)+'<p><a href="' + path + page + '&amp;view=print">প্রিন্ট / PDF পৃষ্ঠা খুলুন</a></p>' + content + paging));
 }
 
 async function annualAudit(request, response, url) {

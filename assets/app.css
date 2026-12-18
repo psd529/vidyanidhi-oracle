@@ -2889,3 +2889,13 @@ body.screenshot-shell.aurora-shell .screenshot-topbar .session button{background
   .expense-entry .expense-preview{grid-row:2}
   .expense-submit{grid-row:3}
 }
+
+.report-view-tabs,.cashbook-date-filter{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:0 0 1rem}
+.report-view-tabs a,.cashbook-date-filter a{padding:.45rem .8rem;border-radius:999px;background:#e9eee7;color:#285544;text-decoration:none}
+.report-view-tabs a[aria-current=page]{background:#e6c574;color:#173a2b}
+.video-collection-desk{grid-template-columns:minmax(13rem,1fr) minmax(0,2.25fr)}
+@media(max-width:900px){.video-collection-desk{grid-template-columns:minmax(0,1fr)}.video-collection-desk .collection-today-card{order:0}}
+@media print{.report-view-tabs,.cashbook-date-filter{display:none!important}}
+
+.video-collection-desk:not(:has(.video-collection-members:not([hidden]))){grid-template-columns:minmax(0,1fr)}
+.collection-today-card:has(.video-collection-members[hidden]){display:none}
