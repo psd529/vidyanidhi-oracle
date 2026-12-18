@@ -268,8 +268,8 @@ test('verification gaps: login history decoupled, QR expiry, permissions, office
   assert.doesNotMatch(emptyChart,/insight-line/);
   assert.match(dashboardInsight([100,200],[]),/insight-tracer[\s\S]*animateMotion dur="0\.9s"/);
   const panel=officerPanel({accounts:[{id:'9',email:'m@example.com',display_name:'ম্যানেজার এক',role:'manager',enabled:true,password_change_required:false,member_count:0,can_register_members:true,can_manage_assignments:false,can_collect_members:true,can_edit_members:true,can_delete_members:false,allow_desktop_collection:true,allow_mobile_collection:false,allow_photo_sync:true,supervising_manager_id:null}],settings:{mobile_photo_sync:true},edit:'9',accountId:'1',operator:{}});
-  for (const label of ['ডেস্কটপ এন্ট্রি','মোবাইল কালেকশন','ঋণ অনুমোদন','সদস্য সম্পাদনা','বরাদ্দকৃত সদস্যের আদায়','সদস্য নিবন্ধন','সদস্য বরাদ্দ','স্থায়ীভাবে মুছা']) assert.match(panel,new RegExp(label));
-  assert.match(panel,/নিজের জমা দেওয়া আবেদনে নয়[\s\S]*বরাদ্দ না থাকলে আদায় এন্ট্রি বন্ধ/);
+  for (const label of ['ডেস্কটপ এন্ট্রি','মোবাইল কালেকশন','সদস্য সম্পাদনা','বরাদ্দকৃত সদস্যের আদায়','সদস্য নিবন্ধন','সদস্য বরাদ্দ','স্থায়ীভাবে মুছা']) assert.match(panel,new RegExp(label));
+  assert.match(panel,/permission-batch-form[\s\S]*সংরক্ষণ করুন/);
   const desk=collectionDeskPage('2026-12-15',{display_name:'অফিসার',has_photo:false,total:'0',rows:[],officers:[],unassigned:154},{role:'credit_officer',canCollect:true,sharedPc:false},'7',{today:'2026-12-15',officer:'',term:'',device:'mobile',notice:''});
   assert.match(desk,/১৫৪ জন সদস্য বরাদ্দ হয়নি[\s\S]*আদায় এন্ট্রি খুলবে না[\s\S]*অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন/);
   assert.doesNotMatch(desk,/quick-assignment/,'credit officer must not get the admin-only assignment link');
@@ -286,7 +286,7 @@ test('live bug pass: alerts counts, calendar nav, login show/forgot, permission 
   assert.match(source,/vn-nav-open/);
   assert.match(source,/আগের মাস[\s\S]*পরের মাস/); assert.match(source,/invalidMonth/);
   assert.match(source,/password-toggle[\s\S]*পাসওয়ার্ড ভুলে গেছেন/);
-  assert.match(source,/permission-state/); assert.match(source,/সুইচ বদলালেই সঙ্গে সঙ্গে সংরক্ষিত/);
+  assert.match(source,/permission-draft-switch/); assert.match(source,/permission-batch-form/);
   assert.match(source,/এই তালিকায় জমা বাকি/);
   assert.match(source,/জন প্রস্তুত অফিসার \(পাসওয়ার্ড বদলানো\)/);
   assert.match(source,/enabled AND NOT password_change_required AND role='manager'/);
@@ -305,7 +305,7 @@ test('live bug pass: alerts counts, calendar nav, login show/forgot, permission 
 test('desktop sidebar exposes expenses only to admin and manager', () => {
   for (const role of ['admin','manager','credit_officer']) {
     const html = simpleNavigation(role,'members');
-    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, role==='credit_officer'?8:9);
+    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, role==='credit_officer'?8:role==='admin'?10:9);
     assert.equal(html.includes('data-simple="expenses"'),role!=='credit_officer');
     assert.match(html, /ড্যাশবোর্ড[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*ঋণ/);
     assert.match(html, /data-simple="members"[^>]*aria-current="page"/);
@@ -486,19 +486,19 @@ test('officer account actions, temporary notice, sidebar card and closing anchor
 });
 
 test('permission switch shows stored value, QR photo survives failed save, dead links fixed', async () => {
-  // Stored ON + master OFF: editor switch must read ON and offer allowed=0,
-  // otherwise the permission can never be turned off.
+  // Stored ON + master OFF: the draft switch still starts checked and can
+  // be turned off before the entire permission form is saved.
   const account={id:'9',email:'m@example.com',display_name:'ম্যানেজার',role:'manager',enabled:true,
     password_change_required:false,member_count:0,can_register_members:false,can_manage_assignments:false,
     can_collect_members:false,can_edit_members:false,can_delete_members:false,allow_desktop_collection:true,
     allow_mobile_collection:true,allow_photo_sync:true,supervising_manager_id:null};
   const panel=officerPanel({accounts:[account],settings:{mobile_photo_sync:false},edit:'9',accountId:'1',operator:{}});
   for (const kind of ['desktop','mobile','photo']) {
-    assert.match(panel,new RegExp('name="permission_kind" value="'+kind+'"><input type="hidden" name="allowed" value="0"'),
-      kind+' switch must offer turning the stored ON value off');
+    assert.match(panel,new RegExp('name="previous_'+kind+'" value="1"'));
+    assert.match(panel,new RegExp('name="permission_'+kind+'" value="1" role="switch"[^>]* checked'),kind+' stored permission must start checked');
   }
-  assert.match(panel,/aria-checked="true" aria-label="ডেস্কটপ এন্ট্রি"/);
-  assert.match(panel,/ডেস্কটপ এন্ট্রি<span class="permission-state"> · চালু \(মাস্টার বন্ধ — এখন কার্যকর নয়\)/);
+  assert.match(panel,/class="permission-batch-form"/);
+  assert.match(panel,/class="permission-save" type="submit">সংরক্ষণ করুন/);
   assert.match(panel,/মাস্টার সুইচ বন্ধ — মাস্টার চালু না হলে এন্ট্রি কার্যকর হবে না/);
   assert.match(panel,/অফিসের QR সিঙ্ক মাস্টার সুইচ বন্ধ/);
   // Topbar search cannot be submitted empty.
