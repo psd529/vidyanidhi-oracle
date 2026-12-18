@@ -20,7 +20,7 @@ test('expense maker-checker: limit, approval, reject, reverse, idempotency, cash
   assert.equal(sql("SELECT to_regnamespace('vidyanidhi') IS NULL;"), 't', 'Test database must be empty');
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '70');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '72');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
@@ -116,6 +116,26 @@ test('expense maker-checker: limit, approval, reject, reverse, idempotency, cash
   assert.throws(() => sql(`SELECT vidyanidhi.reverse_expense(1,1,${direct},${uuid(11)},'আবার');`),
     /23505|Only a posted/);
   assert.ok(journalOf(direct), 'original journal untouched');
+
+  // Beat 54 (071): receipt photo stored with its type; the same request
+  // with the same photo is idempotent, a different photo is refused.
+  const photoA = "decode('89504e470d0a1a0a','hex')";
+  const photoB = "decode('ffd8ffe0','hex')";
+  const withPhoto = (photo, type) => sql(
+    `SELECT vidyanidhi.record_expense(1,2,${uuid(20)},'${today}'::date,` +
+    `'expense_other','bank',100,'রসিদসহ খরচ',${photo},'${type}');`);
+  const receipt = withPhoto(photoA, 'image/png');
+  assert.equal(status(receipt), 'posted');
+  assert.equal(sql(`SELECT receipt_photo_type FROM vidyanidhi.expense_vouchers WHERE id=${receipt};`),
+    'image/png');
+  assert.equal(withPhoto(photoA, 'image/png'), receipt, 'same photo retry returns same voucher');
+  assert.throws(() => withPhoto(photoB, 'image/jpeg'), /23505|already used/);
+  assert.throws(() => sql(
+    `SELECT vidyanidhi.record_expense(1,2,${uuid(21)},'${today}'::date,` +
+    `'expense_other','bank',100,'ছবি ছাড়া ধরন',NULL,'image/png');`), /22023|Invalid/);
+  // Guardian column (071) exists and is nullable for existing members.
+  assert.equal(sql(`SELECT is_nullable FROM information_schema.columns
+    WHERE table_schema='vidyanidhi' AND table_name='members' AND column_name='guardian_name';`), 'YES');
 
   // Backdating into a closed day is refused for record and approval alike.
   sql(`INSERT INTO vidyanidhi.cash_closings(society_id,business_day,expected_bdt,counted_bdt,closed_by)

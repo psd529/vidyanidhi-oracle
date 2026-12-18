@@ -68,13 +68,19 @@ test('shipped migrations are a consistent sequence including checksums', () => {
     name,
     content: name.endsWith('.sql') ? readFileSync(new URL(name, directory), 'utf8') : '',
   })));
-  // 001-064 plus 066-070; 065 stays reserved for the D1 branch.
-  assert.equal(migrations[migrations.length - 1].version, 70);
-  assert.equal(migrations.length, 69);
+  // 001-064 plus 066-072; 065 stays reserved for the D1 branch.
+  assert.equal(migrations[migrations.length - 1].version, 72);
+  assert.equal(migrations.length, 71);
   assert.equal(migrations.some(migration => migration.version === 65), false);
   const photoTransfers = migrations.find(migration => migration.version === 66);
   assert.match(photoTransfers.content, /CREATE TABLE vidyanidhi\.photo_transfers/);
   assert.match(photoTransfers.content, /REFERENCES vidyanidhi\.staff_sessions\(token_hash\) ON DELETE CASCADE/);
+  const pinMigration = migrations.find(migration => migration.version === 72);
+  assert.match(pinMigration.content, /CREATE TABLE vidyanidhi\.office_devices/);
+  assert.match(pinMigration.content, /CREATE TABLE vidyanidhi\.staff_pins/);
+  assert.match(pinMigration.content, /'office_device_marked','office_device_revoked','pin_issued','pin_locked','pin_unlocked'/);
+  assert.match(pinMigration.content, /'expense_recorded','expense_requested','expense_approved','expense_rejected','expense_reversed'/,
+    '072 keeps the full 070 audit list');
   const checksumMigration = migrations.find(migration => migration.version === 63);
   assert.match(checksumMigration.content, /ADD COLUMN IF NOT EXISTS checksum text/);
   const runner = readFileSync(new URL('../scripts/migrate.mjs', import.meta.url), 'utf8');

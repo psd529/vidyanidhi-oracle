@@ -643,7 +643,7 @@ function protectOfficeForms() {
   if (!account) return;
   const warningTime = 120000;
   const notice = document.createElement('section');
-  notice.className = 'session-notice';
+  notice.className = 'session-notice session-island';
   notice.hidden = true;
   const message = document.createElement('p');
   message.setAttribute('role', 'status');
@@ -682,8 +682,15 @@ function protectOfficeForms() {
       needsLogin = true;
       show('সেশনের মেয়াদ শেষ। এই ট্যাব খোলা রাখুন। নতুন ট্যাবে একই অ্যাকাউন্টে লগইন করে এখানে ফিরে জমা দিন।', true);
     } else if (time <= warningTime) {
-      show('সেশনের মেয়াদ শিগগির শেষ হবে। কাজ চালাতে সেশন চালু রাখুন।');
-      timer = setTimeout(tick, time);
+      // Beat 52: island warning two minutes out, with a live mm:ss
+      // countdown in Bengali digits; the draft stays in the tab.
+      const seconds = Math.ceil(time / 1000);
+      const mmss = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' +
+        String(seconds % 60).padStart(2, '0');
+      const bnMmss = mmss.replace(/[0-9]/g, d => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+      show('সেশন ২ মিনিটের মধ্যে শেষ হবে · বাকি ' + bnMmss +
+        ' — খসড়া হারাবে না, কাজ চালাতে সেশন চালু রাখুন।');
+      timer = setTimeout(tick, Math.min(1000, time));
     } else {
       if (!sending) notice.hidden = true;
       timer = setTimeout(tick, time - warningTime);
@@ -881,7 +888,9 @@ function protectOfficeForms() {
   if (success) {
     const island=document.createElement('div'); island.className='dynamic-island'; island.setAttribute('role','status');
     island.innerHTML='<span aria-hidden="true">✓</span><span></span><button type="button" aria-label="বন্ধ করুন">×</button>';
-    island.children[1].textContent=success.querySelector('strong')?.textContent||'আদায় সংরক্ষিত';
+    island.children[1].textContent=(success.querySelector('strong')?.textContent||'আদায় সংরক্ষিত')+
+      (success.dataset.receipt?' · রসিদ নং '+success.dataset.receipt.replace(/[0-9]/g,d=>'০১২৩৪৫৬৭৮৯'[Number(d)]):'')+
+      (success.dataset.receiver?' · গ্রহণ: '+success.dataset.receiver:'');
     island.querySelector('button').addEventListener('click',()=>island.remove());
     document.body.append(island);
     setTimeout(()=>island.classList.add('island-shrink'),4200);
@@ -910,7 +919,42 @@ function protectOfficeForms() {
       const visible=[...group.querySelectorAll('[data-alert-key]')].some(a=>!a.hidden);
       if(!visible) group.hidden=true;
     }
+    let bellVisible=0;
+    for (const item of document.querySelectorAll('[data-bell-key]')) {
+      const n=Number(counts[item.dataset.bellKey]||0);
+      item.hidden=n===0;
+      if(n>0){bellVisible++;const c=item.querySelector('[data-bell-count]');
+        if(c)c.textContent=new Intl.NumberFormat('bn-BD').format(n);}
+    }
+    const bellEmpty=document.querySelector('.bell-empty');
+    if(bellEmpty)bellEmpty.hidden=bellVisible>0;
+    const bellDot=document.querySelector('.topbar-bell i');
+    if(bellDot)bellDot.hidden=bellVisible===0;
   }).catch(()=>{});
+  // Search Esc clears and leaves the field; bell popover closes on
+  // outside click or Esc (native <details> keeps it usable without JS).
+  document.addEventListener('keydown',event=>{
+    if(event.key!=='Escape')return;
+    const search=event.target.closest?.('.topbar-search input[type="search"]');
+    if(search){search.value='';search.blur();return;}
+    const bell=document.querySelector('.topbar-bell-wrap[open]');
+    if(bell){bell.open=false;bell.querySelector('summary')?.focus();}
+  });
+  document.addEventListener('click',event=>{
+    const bell=document.querySelector('.topbar-bell-wrap[open]');
+    if(bell&&!bell.contains(event.target))bell.open=false;
+  });
+  document.addEventListener('click',event=>{
+    const card=event.target.closest?.('button.nid-flip');
+    if(card){card.classList.toggle('is-back');
+      card.setAttribute('aria-pressed',String(card.classList.contains('is-back')));}
+  });
+  for (const bar of document.querySelectorAll('.week-bar')) {
+    const tip=bar.closest('.week-chart')?.querySelector('.week-tooltip');
+    const show=()=>{if(tip)tip.textContent=bar.dataset.label;};
+    bar.addEventListener('pointerover',show);bar.addEventListener('focus',show);
+    bar.addEventListener('click',show);
+  }
   // Expense journal preview: debit head / credit cash-or-bank mirror the
   // amount as it is typed, with a plain warning past the available balance.
   // Display only; the database function re-checks balance and closed days.
@@ -994,6 +1038,67 @@ function protectOfficeForms() {
         if (stepValid()) show(current + 1);
       }
     });
+    // Beats 12-14: green tick on each correct field, live mobile check
+    // with a Bengali reason, draft chip once typing starts, permanent
+    // address mirroring, and the optional-NID skip that folds the step.
+    const draftChip = form.closest('details')?.querySelector('[data-draft-chip]');
+    const mobileOk = value => /^01[3-9][0-9]{8}$/.test(value.trim()
+      .replace(/[০-৯]/g, d => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+      .replace(/[ -]/g, '').replace(/^(?:\+88|88)(?=01)/, ''));
+    for (const field of form.querySelectorAll('input,select')) {
+      if (field.type === 'hidden' || field.type === 'checkbox') continue;
+      const tick = document.createElement('span');
+      tick.className = 'field-tick'; tick.textContent = '✓';
+      tick.setAttribute('aria-hidden', 'true'); tick.hidden = true;
+      field.after(tick);
+      let error = null;
+      if (field.hasAttribute('data-mobile-field')) {
+        error = document.createElement('p');
+        error.className = 'field-live-error'; error.setAttribute('role', 'alert');
+        error.hidden = true; tick.after(error);
+      }
+      const check = () => {
+        const filled = field.value.trim() !== '';
+        const mobileBad = error && filled && !mobileOk(field.value);
+        if (error) {
+          error.hidden = !mobileBad;
+          error.textContent = mobileBad ? 'মোবাইল নম্বর ঠিক নয়' : '';
+          field.setCustomValidity(mobileBad ? 'মোবাইল নম্বর ঠিক নয়' : '');
+          if (mobileBad) field.setAttribute('aria-invalid', 'true');
+          else field.removeAttribute('aria-invalid');
+        }
+        tick.hidden = !(filled && field.checkValidity());
+      };
+      field.addEventListener('input', () => {
+        if (draftChip) draftChip.hidden = false;
+        check();
+      });
+      field.addEventListener('change', check);
+      check();
+    }
+    const sameBox = form.querySelector('[data-permanent-same]');
+    const currentAddress = form.querySelector('#member-address');
+    const permanentAddress = form.querySelector('#member-permanent');
+    if (sameBox && currentAddress && permanentAddress) {
+      const mirror = () => {
+        if (sameBox.checked) {
+          permanentAddress.value = currentAddress.value;
+          permanentAddress.readOnly = true;
+          permanentAddress.dispatchEvent(new Event('input', {bubbles:true}));
+        } else permanentAddress.readOnly = false;
+      };
+      sameBox.addEventListener('change', mirror);
+      currentAddress.addEventListener('input', mirror);
+      mirror();
+    }
+    const nidSkip = form.querySelector('[data-nid-skip]');
+    if (nidSkip) nidSkip.addEventListener('click', () => {
+      const step = nidSkip.closest('fieldset');
+      step.classList.add('nid-folded');
+      const nidField = step.querySelector('#member-nid');
+      if (nidField) { nidField.value = ''; nidField.dispatchEvent(new Event('input', {bubbles:true})); }
+      if (current < steps.length - 1) show(current + 1);
+    });
     show(current);
   }
   // Officer card carousel: prev/next buttons (keyboard-focusable) scroll
@@ -1039,7 +1144,7 @@ function protectOfficeForms() {
     if (dirtyForm && !submittingForm) { event.preventDefault(); event.returnValue = ''; }
   });
   document.addEventListener('click', event => {
-    const link = event.target.closest?.('a[href*="#officer-switch"]');
+    const link = event.target.closest?.('a[href*="#officer-switch"],a[href^="/office/switch"]');
     if (link && dirtyForm && !window.confirm(dirtyMessage)) event.preventDefault();
   });
 
@@ -1112,8 +1217,9 @@ function protectOfficeForms() {
   document.addEventListener('submit', event => {
     const form = event.target;
     const action = form.getAttribute?.('action') || '';
-    if (!action.startsWith('/logout')) return;
-    const switching = action.includes('next_email=') || action.includes('next_role=');
+    if (!action.startsWith('/logout') && action !== '/office/switch') return;
+    const switching = action === '/office/switch' ||
+      action.includes('next_email=') || action.includes('next_role=');
     let hasDraft = false;
     try { hasDraft = Object.keys(sessionStorage).some(key => key.startsWith('vn-draft:')); } catch {}
     const warnings = [
@@ -1129,10 +1235,13 @@ function protectOfficeForms() {
     clearVnStorage();
   }, true);
 
-  // --- Shared-PC idle lock ----------------------------------------------
-  // Five idle minutes on a shared PC: blur the content, revoke the session
-  // on the server (not just a UI veil), then land on this officer's login.
-  if (document.body.dataset.sharedPc === '1') {
+  // --- Idle lock --------------------------------------------------------
+  // Marked office PC: three idle minutes park this officer and land on the
+  // PIN switch panel (beat 53). Unmarked shared PC: the existing five idle
+  // minutes revoke the session and land on this officer's password login.
+  // Either way the server ends the session, not just a UI veil.
+  if (document.body.dataset.officeDevice === '1' || document.body.dataset.sharedPc === '1') {
+    const officeDevice = document.body.dataset.officeDevice === '1';
     const idleMs = Number(document.body.dataset.lockIdleMs) || 300000;
     const lockEmail = document.body.dataset.lockEmail || '';
     let idleTimer;
@@ -1145,12 +1254,16 @@ function protectOfficeForms() {
       overlay.className = 'idle-lock';
       overlay.setAttribute('role', 'alertdialog');
       overlay.setAttribute('aria-label', 'নিষ্ক্রিয়তার কারণে লক হয়েছে');
-      overlay.innerHTML = '<div class="idle-lock-card"><h2>লক হয়েছে</h2>' +
-        '<p>৫ মিনিট নিষ্ক্রিয় থাকায় এই অফিসারের সেশন বন্ধ করা হচ্ছে। আবার পাসওয়ার্ড দিয়ে লগইন করুন।</p></div>';
+      overlay.innerHTML = '<div class="idle-lock-card"><h2>লক হয়েছে</h2><p>' +
+        (officeDevice
+          ? '৩ মিনিট কোনো কাজ না হওয়ায় পিসি লক হচ্ছে। ফিরতে PIN দিন।'
+          : '৫ মিনিট নিষ্ক্রিয় থাকায় এই অফিসারের সেশন বন্ধ করা হচ্ছে। আবার পাসওয়ার্ড দিয়ে লগইন করুন।') +
+        '</p></div>';
       document.body.append(overlay);
       const workspace = document.querySelector('.workspace');
       if (workspace) workspace.style.filter = 'blur(14px)';
-      let login = '/login' + (lockEmail ? '?email=' + encodeURIComponent(lockEmail) : '');
+      let login = officeDevice ? '/office/switch?lock=1'
+        : '/login' + (lockEmail ? '?email=' + encodeURIComponent(lockEmail) : '');
       try {
         const response = await fetch('/office/lock', { method:'POST', headers:{ 'X-Office-Account':account } });
         if (response.ok) login = (await response.json()).login || login;
@@ -1364,7 +1477,7 @@ function enhanceSignatureMotion() {
       sheet.querySelector('.collect-sheet-number').textContent =
         'সদস্য নম্বর: ' + (row.dataset.memberNumber || '');
       sheet.querySelector('.collect-sheet-summary').textContent = row.dataset.memberSummary || '';
-      goLink.href = row.dataset.collectHref;
+      goLink.href = row.dataset.collectHref + '&focus=amount#amount';
       profileLink.href = row.dataset.profileHref || '#';
       if (!sheet.open) sheet.showModal();
       goLink.focus({preventScroll:true});
@@ -1535,7 +1648,7 @@ const officeSessionHash = createHash('sha256').update(officeSessionScript).diges
 
 function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = '', navActive = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
-  const printable = ['reports', 'cashbook', 'audit'].includes(active);
+  const printable = ['reports', 'cashbook', 'audit', 'arrears', 'annual', 'expenses'].includes(active);
   const motion = !printable;
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const currentNav = navActive || adminSection || active;
@@ -1556,7 +1669,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   <link rel="stylesheet" href="${workspaceStyleUrl}">
   ${printable ? '<style>'+watermarkStyle+'</style>' : ''}
 </head>
-<body${pageClasses?' class="'+pageClasses+'"':''} data-shared-pc="" data-lock-email="" data-lock-idle-ms="300000">
+<body${pageClasses?' class="'+pageClasses+'"':''} data-shared-pc="" data-lock-email="" data-lock-idle-ms="300000" data-office-device="">
   <a class="skip" href="#main-content">মূল অংশে যান</a>
   ${printable ? printWatermark : ''}
   <div class="workspace screenshot-workspace">
@@ -1570,7 +1683,13 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
       <header class="topbar screenshot-topbar">
         <div class="topbar-title"><h1>${title}</h1><time>${headerDate}</time></div>
         <form class="topbar-search" method="get" action="/office/search"><span aria-hidden="true">⌕</span><input name="q" type="search" maxlength="100" required aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
-        <a class="topbar-bell" href="/loans?pending=1" aria-label="সতর্কতা দেখুন">🔔<i aria-hidden="true"></i></a>
+        <details class="topbar-bell-wrap"><summary class="topbar-bell" aria-label="বিজ্ঞপ্তি দেখুন">🔔<i aria-hidden="true"></i></summary><div class="bell-popover" role="group" aria-label="আজকের বাকি কাজ"><h2>আজকের বাকি কাজ</h2><ul>
+          <li data-bell-key="bell-new-members"><a href="/members">আজকের নতুন সদস্য নিবন্ধন <strong data-bell-count></strong></a></li>
+          <li data-bell-key="bell-loans"><a href="/loans?pending=1">চলমান ঋণ অনুমোদন <strong data-bell-count></strong></a></li>
+          <li data-bell-key="bell-arrears"><a href="/reports/loan-arrears">বকেয়া কিস্তি <strong data-bell-count></strong></a></li>
+          <li data-bell-key="bell-expense"><a href="/reports/expenses">খরচ অনুমোদন <strong data-bell-count></strong></a></li>
+          <li data-bell-key="bell-pending"><a href="/reports/daily?pending=1">হিসাবভুক্তির অপেক্ষায় রসিদ <strong data-bell-count></strong></a></li>
+          </ul><p class="bell-empty" hidden>আজকের বাকি কাজ নেই।</p></div></details>
         <a class="topbar-officer-switch" href="${role==='admin'?'/office/admin-dashboard':'/office'}#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদল</a>
         <div class="session">${deskSession || '<span class="topbar-officer"><strong data-officer-name>'+officeRoles[role]+'</strong><small data-officer-role>'+officeRoles[role]+'</small></span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
       </header>
@@ -1737,6 +1856,27 @@ function monthlyChart(monthly) {
     labels: rows.map(row => monthName.format(new Date(row.month + 'T00:00:00Z')))};
 }
 
+// Storyboard beat 6: last seven days as bars, each bar labelled with its
+// weekday and taka amount (title + focus/hover tooltip line).
+function sevenDayChart(rows) {
+  const list = (Array.isArray(rows) ? rows : []).slice(-7);
+  if (!list.length) return '';
+  const bn = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+  const weekday = new Intl.DateTimeFormat('bn-BD',{weekday:'short',timeZone:'UTC'});
+  const peak = Math.max(1, ...list.map(row => Number(row.amount ?? row.total) || 0));
+  const bars = list.map(row => {
+    const amount = Number(row.amount ?? row.total) || 0;
+    const label = weekday.format(new Date(row.day + 'T00:00:00Z')) + ': ৳' + bn.format(amount);
+    const height = Math.max(3, Math.round(amount / peak * 100));
+    return '<button type="button" class="week-bar" style="--h:' + height + '%" data-label="' +
+      escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '" title="' + escapeHtml(label) +
+      '"><span aria-hidden="true"></span><small>' +
+      escapeHtml(weekday.format(new Date(row.day + 'T00:00:00Z'))) + '</small></button>';
+  }).join('');
+  return '<section class="week-chart" aria-label="গত সাত দিনের আদায়"><h2>গত সাত দিনের আদায়</h2>' +
+    '<div class="week-bars">' + bars + '</div>' +
+    '<p class="week-tooltip" role="status">বারে ছোঁয়ালে বা ফোকাস করলে সেই দিনের অঙ্ক দেখুন।</p></section>';
+}
 function dashboardInsight(points, tasks, chartTitle='মাসিক আদায়', labels=[]) {
   const nums=points.map(v=>Number(v)||0); const actualPeak=Math.max(0,...nums); const peak=Math.max(1,actualPeak);
   const xAt=i=>Math.round(16+i*(nums.length>1?528/(nums.length-1):528)); const coords=nums.map((v,i)=>xAt(i)+','+Math.round(150-(v/peak)*130)).join(' ');
@@ -1855,7 +1995,7 @@ function adminMasterPage(date, data, accountId) {
   const sharedWarning = data.shared_pc
     ? '<p class="member-meta" role="note">শেয়ার্ড পিসি মোড চালু আছে। অ্যাডমিন নিজের ডিভাইস থেকে ঢুকলে হিসাব সবচেয়ে নিরাপদ থাকে।</p>' : '';
   return renderWorkspace('আজকের কাজ',
-    'admin-dashboard','admin','<div class="admin-overview dashboard-guchano">'+sharedWarning+heroPanel+kpis+approvalsPanel+livePanel+(()=>{const chart=monthlyChart(data.monthly);return chart?dashboardInsight(chart.points,nextActions,'মাসিক আদায় (গত ৬ মাস)',chart.labels):dashboardInsight(data.trend.map(r=>r.total),nextActions,'গত ৭ দিনের আদায়');})()+nextPanel+(data.roster?.length?officerSwitchPanel(data.roster,accountId,Boolean(data.shared_pc)):'')+details+'</div>',
+    'admin-dashboard','admin','<div class="admin-overview dashboard-guchano">'+sharedWarning+heroPanel+kpis+sevenDayChart(data.trend)+approvalsPanel+livePanel+(()=>{const chart=monthlyChart(data.monthly);return chart?dashboardInsight(chart.points,nextActions,'মাসিক আদায় (গত ৬ মাস)',chart.labels):dashboardInsight(data.trend.map(r=>r.total),nextActions,'গত ৭ দিনের আদায়');})()+nextPanel+(data.roster?.length?officerSwitchPanel(data.roster,accountId,Boolean(data.shared_pc)):'')+details+'</div>',
     {directory:{action:'',admin:true},deskSession});
 }
 function moduleFocusPanel({eyebrow,title,detail,href,action,numbers=[]}) {
@@ -2005,11 +2145,21 @@ async function adminMaster(request,response,url) {
   return send(response,200,adminMasterPage(date,dashboard,session.accountId));
 }
 
-// Name-based officer switch for one shared PC: every enabled officer (admin
-// included) gets a card; tapping another person logs out and lands on the
-// login form with their email prefilled. Password only, never a PIN.
-function officerSwitchPanel(roster, accountId, sharedPc) {
+// Officer switch panel. On a marked office PC this is the PIN panel: only
+// manager/credit_officer cards (never admin), each opening the PIN keypad.
+// On an unmarked PC the existing name-based shared-PC panel is unchanged:
+// every enabled officer (admin included) gets a card and tapping another
+// person logs out to the password login with their email prefilled.
+function officerSwitchPanel(roster, accountId, sharedPc, device = null) {
   const head = '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>';
+  if (device) {
+    const cards = (roster || []).filter(person => switchableRole(person.role))
+      .map(person => pinCard(person, {currentId:accountId, href:'/office/switch?staff='})).join('');
+    return head + '<p class="pin-device-chip">🔒 ' + escapeHtml(device.label) +
+      ' · PIN দিয়ে বদলান</p>' + pinCarousel(cards) +
+      '<p>কার্ডে চাপ দিয়ে PIN দিন অথবা Alt+O চাপুন। অ্যাডমিন এই পিসিতে ঢোকেন না। ' +
+      'বদলালে এই পিসিতে রাখা আদায়ের খসড়া মুছে যাবে।</p></section>';
+  }
   if (!sharedPc) return head + '<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p></section>';
   const cards = (roster || []).map(person => {
     const name = person.name || person.display_name || person.email || 'অফিসার';
@@ -2036,7 +2186,7 @@ function officerSwitchPanel(roster, accountId, sharedPc) {
     '<p>কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে তাঁর ইমেইল বসানো থাকবে, শুধু পাসওয়ার্ড দিতে হবে। বদলালে এই পিসিতে রাখা আদায়ের খসড়া মুছে যাবে।</p></section>';
 }
 
-function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true) {
+function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true, device=null, notice='') {
   const money = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
   const day = new Intl.DateTimeFormat('bn-BD', {dateStyle: 'long', timeZone: 'Asia/Dhaka'});
   const officer = role === 'credit_officer';
@@ -2114,11 +2264,14 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
     '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল QR সিঙ্ক</h2>'+qr+'</section></div></div></details>';
   return renderWorkspace('আজকের কাজ', 'office', role,
     '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · '+(officer?'আমার দিন':'অফিসের দিন')+'</p>' +
+    (notice ? '<p class="dashboard-notice" role="status">' + escapeHtml(notice) +
+      (role==='manager' ? ' <a href="/reports/audit">অডিট দেখুন</a>' : '') + '</p>' : '') +
     heroPanel +
     '<dl class="dashboard-kpis dashboard-three" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div data-motion="tilt">'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
+    sevenDayChart(summary.weekly) +
     (()=>{const chart=monthlyChart(summary.monthly);const tasks=nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href}));return chart?dashboardInsight(chart.points,tasks,'মাসিক আদায় (গত ৬ মাস)',chart.labels):dashboardInsight(summary.weekly.map(r=>r.amount),tasks,'গত ৭ দিনের আদায়');})()+
-    (summary.roster?.length ? officerSwitchPanel(summary.roster,accountId,sharedPc)
-      : '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><p>কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে হবে।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>')+details,
+    (summary.roster?.length ? officerSwitchPanel(summary.roster,accountId,sharedPc,device)
+      : '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><p>কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে হবে।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>')+staffPinPanel({role, accountId, roster:summary.roster || [], device})+details,
     {dashboard: true, deskSession});
 }
 async function officeSearch(request,response,url){
@@ -2191,7 +2344,7 @@ async function officeSummary(session, date) {
     "'savings_total', (SELECT round(coalesce(sum(s.opening_bdt+coalesce((SELECT sum(l.amount_bdt) FROM vidyanidhi.savings_receipt_postings p JOIN vidyanidhi.journal_entries j ON (j.society_id,j.id)=(p.society_id,p.journal_id) AND j.posted_at IS NOT NULL JOIN vidyanidhi.journal_lines l ON (l.society_id,l.journal_id)=(j.society_id,j.id) AND l.side='credit' AND l.account_code='member_savings_payable' WHERE (p.society_id,p.savings_account_id)=(s.society_id,s.id)),0)-coalesce((SELECT sum(w.amount_bdt) FROM vidyanidhi.savings_withdrawals w WHERE (w.society_id,w.account_id)=(s.society_id,s.id)),0)),0),2)::text FROM actor JOIN vidyanidhi.savings_accounts s USING (society_id) WHERE actor.role IN ('admin','manager') OR EXISTS(SELECT 1 FROM vidyanidhi.member_assignments a WHERE (a.society_id,a.member_id,a.officer_id)=(s.society_id,s.member_id,actor.id) AND a.released_at IS NULL)),",
     "'active_loans', (SELECT loan_count FROM active_loans), 'outstanding', (SELECT outstanding FROM active_loans),",
     "'recent',(SELECT coalesce(json_agg(r ORDER BY r.recorded_at DESC,r.id DESC),'[]'::json) FROM (SELECT c.id::text AS id,m.full_name,m.member_number,coalesce(s.display_name,s.username) AS officer,c.amount_bdt::text AS amount,to_char(c.recorded_at AT TIME ZONE 'Asia/Dhaka','HH24:MI') AS time,c.recorded_at FROM actor JOIN vidyanidhi.member_assignments a USING(society_id) JOIN vidyanidhi.member_collections c ON (c.society_id,c.assignment_id)=(a.society_id,a.id) JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id) JOIN vidyanidhi.staff_accounts s ON (s.society_id,s.id)=(a.society_id,a.officer_id) WHERE actor.role IN ('admin','manager') OR a.officer_id=actor.id ORDER BY c.recorded_at DESC,c.id DESC LIMIT 5) r),",
-    "'roster',(SELECT coalesce(json_agg(r ORDER BY r.role_order,r.name),'[]'::json) FROM (SELECT s.id::text,coalesce(nullif(btrim(s.display_name),''),s.username) AS name,s.username AS email,s.role,s.photo_bytes IS NOT NULL AS has_photo,CASE s.role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END AS role_order FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.enabled AND NOT s.password_change_required) r),",
+    "'roster',(SELECT coalesce(json_agg(r ORDER BY r.role_order,r.name),'[]'::json) FROM (SELECT s.id::text,coalesce(nullif(btrim(s.display_name),''),s.username) AS name,s.username AS email,s.role,s.photo_bytes IS NOT NULL AS has_photo,CASE s.role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END AS role_order,p.staff_id IS NOT NULL AS pin_has,p.temporary AS pin_temporary,p.expires_at AS pin_expires_at,p.locked_until AS pin_locked_until FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) LEFT JOIN vidyanidhi.staff_pins p ON (p.society_id,p.staff_id)=(s.society_id,s.id) WHERE s.enabled AND NOT s.password_change_required) r),",
     "'pending', (SELECT count(*) FROM actor pending_actor JOIN vidyanidhi.member_assignments pa USING (society_id)",
     'JOIN vidyanidhi.member_collections pc ON (pc.society_id,pc.assignment_id)=(pa.society_id,pa.id)',
     "WHERE (pending_actor.role IN ('admin','manager') OR pa.officer_id=pending_actor.id) AND NOT EXISTS",
@@ -2224,6 +2377,11 @@ async function alertCounts(request,response) {
     'alert-assignment':Number(summary.unassigned||0),
     'alert-opening':summary.opening_posted?0:1,
     'alert-incomplete':Number(summary.incomplete||0),
+    'bell-new-members':Number(summary.new_members||0),
+    'bell-loans':Number(summary.loans||0),
+    'bell-arrears':Number(summary.arrears_count||0),
+    'bell-expense':Number(summary.expense_pending||0),
+    'bell-pending':Number(summary.pending||0),
   };
   return send(response,200,JSON.stringify(counts),'application/json; charset=utf-8');
 }
@@ -2289,7 +2447,7 @@ function loginPage(error = '', targetRole = '', next = '', email = '') {
 }
 
 function workspaceSecurityPolicy() {
-  return "default-src 'none'; connect-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + loanApplicationPreviewHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + cashbookScaleHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "' 'sha256-" + authScriptHash + "' 'sha256-" + signatureMotionHash + "'";
+  return "default-src 'none'; connect-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + loanApplicationPreviewHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + cashbookScaleHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "' 'sha256-" + authScriptHash + "' 'sha256-" + signatureMotionHash + "' 'sha256-" + pinKeypadHash + "'";
 }
 
 // Sent on every response (pages, redirects, assets, CSV/TSV, healthz): the
@@ -2315,7 +2473,9 @@ function send(response, status, body, contentType = 'text/html; charset=utf-8') 
         .replace(/(<[^>]*data-officer-role[^>]*>)[^<]*(<)/g, '$1' + escapeHtml(officeRoles[identity.role] || '') + '$2')
         .replace(/(<[^>]*data-officer-avatar[^>]*>)[^<]*(<)/g, '$1' + escapeHtml(initial) + '$2')
         .replace('data-shared-pc=""', 'data-shared-pc="' + (identity.sharedPc ? '1' : '0') + '"')
-        .replace('data-lock-email=""', 'data-lock-email="' + escapeHtml(identity.email) + '"');
+        .replace('data-lock-email=""', 'data-lock-email="' + escapeHtml(identity.email) + '"')
+        .replace('data-office-device=""', 'data-office-device="' + (identity.officeDevice ? '1' : '0') + '"')
+        .replace('data-lock-idle-ms="300000"', 'data-lock-idle-ms="' + (identity.officeDevice ? OFFICE_IDLE_LOCK_MS : 300000) + '"');
     }
   }
   response.writeHead(status, {
@@ -2501,6 +2661,13 @@ async function login(request, response, targetRole = '', next = '') {
     if (!(await verifyPassword(password, hash))) {
       return send(response, 401, loginPage(loginError,targetRole,next,submittedEmail));
     }
+    if (accountRole === 'admin') {
+      let marked = null;
+      try { marked = await officeDevice(request); } catch { marked = null; }
+      if (marked) return send(response, 403, loginPage(
+        'অ্যাডমিন অফিস পিসিতে লগইন করেন না — নিজের ডিভাইস থেকে লগইন করুন।',
+        targetRole, next, submittedEmail));
+    }
 
     const token = randomBytes(32).toString('hex');
     const temporary = changeRequired === 't';
@@ -2580,7 +2747,7 @@ async function loadOfficeSession(request, response, renew) {
   const hash=hashOfficeToken(token);
   const eligible='ss.token_hash='+sqlText(hash)+' AND ss.expires_at>now() AND (a.society_id,a.id)=(ss.society_id,ss.staff_id)'+
     ' AND a.enabled AND a.password_change_required=ss.temporary';
-  const fields="ss.staff_id::text,ss.temporary,round(extract(epoch from ss.expires_at)*1000)::bigint,ss.return_path";
+  const fields="ss.staff_id::text,ss.temporary,round(extract(epoch from ss.expires_at)*1000)::bigint,ss.pin_setup_required,ss.return_path";
   // Temporary accounts still expire from the time of sign-in.
   const refresh=renew?'CASE WHEN ss.temporary THEN ss.expires_at ELSE now()+make_interval(secs=>'+sessionAgeSeconds+') END':'';
   const result=await query(renew?
@@ -2591,12 +2758,12 @@ async function loadOfficeSession(request, response, renew) {
     delete request.officeSession;
     return;
   }
-  const [accountId,temporary,expires,...path] = result.split('|');
+  const [accountId,temporary,expires,pinSetup,...path] = result.split('|');
   const session=sessionState.get(hash) || {};
   // tokenHash identifies this exact staff session (not just the officer):
   // photo transfers are bound to it, so a restart with the same cookie
   // keeps the transfer while a fresh login does not inherit it.
-  Object.assign(session,{accountId,tokenHash:hash,temporary:temporary==='t',expiresAt:Number(expires),returnPath:path.join('|')});
+  Object.assign(session,{accountId,tokenHash:hash,temporary:temporary==='t',pinSetup:pinSetup==='t',expiresAt:Number(expires),returnPath:path.join('|')});
   sessionState.set(hash,session);
   request.officeSession=session;
   if (renew && !session.temporary) {
@@ -2645,17 +2812,814 @@ async function officerAccess(session) {
 async function loadOfficerIdentity(request, response, session) {
   if (!session.identity || Date.now() - (session.identityAt || 0) > 60000) {
     try {
-      const raw = await query("SELECT json_build_object('name',coalesce(nullif(btrim(a.display_name),''),a.username),'email',a.username,'role',a.role,'has_photo',a.photo_bytes IS NOT NULL,'shared_pc',s.shared_pc_mode) FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id WHERE a.enabled AND NOT a.password_change_required AND a.id=" + session.accountId + ' AND a.society_id=' + singleSociety + ';');
+      const devToken = deviceToken(request);
+      const raw = await query("SELECT json_build_object('name',coalesce(nullif(btrim(a.display_name),''),a.username),'email',a.username,'role',a.role,'has_photo',a.photo_bytes IS NOT NULL,'shared_pc',s.shared_pc_mode,'office_device',d.label) FROM vidyanidhi.staff_accounts a JOIN vidyanidhi.societies s ON s.id=a.society_id LEFT JOIN vidyanidhi.office_devices d ON d.society_id=a.society_id AND d.revoked_at IS NULL AND d.token_hash=" + sqlText(devToken ? hashOfficeToken(devToken) : '') + " WHERE a.enabled AND NOT a.password_change_required AND a.id=" + session.accountId + ' AND a.society_id=' + singleSociety + ';');
       if (raw) {
         const parsed = JSON.parse(raw);
         session.identity = { name:parsed.name, email:parsed.email, role:parsed.role,
-          hasPhoto:Boolean(parsed.has_photo), sharedPc:Boolean(parsed.shared_pc) };
+          hasPhoto:Boolean(parsed.has_photo), sharedPc:Boolean(parsed.shared_pc), officeDevice:parsed.office_device || null };
         session.identityAt = Date.now();
       }
     } catch { /* identity is decoration; handlers surface real DB errors */ }
   }
   if (session.identity) response.officeIdentity = session.identity;
 }
+
+
+// --- PIN officer switch on a marked office PC (storyboard note 5) --------
+// Email/password login is unchanged and a PIN never logs anyone in from an
+// unmarked device: it only switches between manager/credit_officer on a PC
+// a manager marked with their password. Admins never appear in the PIN
+// list, cannot be switched to (403) and cannot password-login on a marked
+// PC; they issue/reset PINs from their own device with password proof
+// (admins have no PIN of their own, so there is nothing else to check).
+const PIN_LOCK_MS = 15 * 60_000;
+const PIN_MAX_FAIL = 5;
+const PIN_TEMP_MS = 24 * 60 * 60_000;
+const PARKED_MAX = 4;
+const PARKED_MS = 10 * 60 * 60_000;
+const OFFICE_IDLE_LOCK_MS = 3 * 60_000;
+const deviceCookieName = '__Host-vidyanidhi-device';
+const deviceCookieFlags = '; Path=/; HttpOnly; Secure; SameSite=Strict';
+
+function switchableRole(role) {
+  return role === 'manager' || role === 'credit_officer';
+}
+function normalizePin(value) {
+  return String(value ?? '').trim()
+    .replace(/[০-৯]/g, digit => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)))
+    .replace(/[\s-]/g, '');
+}
+// Storyboard weak-PIN rule: same digit, a straight run either way, or a
+// birth year. Anything else of four digits is the officer's own choice.
+function weakPin(pin) {
+  return /^(\d)\1{3}$/.test(pin) || '0123456789'.includes(pin) ||
+    '9876543210'.includes(pin) || /^(19|20)\d\d$/.test(pin);
+}
+function bnDigits(value) {
+  return String(value).replace(/[0-9]/g, digit => '০১২৩৪৫৬৭৮৯'[Number(digit)]);
+}
+function deviceToken(request) {
+  return new RegExp('(?:^|;\\s*)' + deviceCookieName + '=([a-f0-9]{64})(?:;|$)')
+    .exec(request.headers.cookie ?? '')?.[1];
+}
+// The marked office PC this browser is on, or null. Only the sha256 of the
+// cookie token is stored; a revoked device stops PIN switch at once.
+async function officeDevice(request) {
+  if (request.officeDevice !== undefined) return request.officeDevice;
+  const token = deviceToken(request);
+  let device = null;
+  if (token) {
+    const raw = await query("SELECT json_build_object('id',id::text,'label',label," +
+      "'society_id',society_id::text) FROM vidyanidhi.office_devices WHERE token_hash=" +
+      sqlText(hashOfficeToken(token)) + ' AND revoked_at IS NULL AND society_id=' + singleSociety + ';');
+    if (raw) device = JSON.parse(raw);
+  }
+  request.officeDevice = device;
+  return device;
+}
+async function pinAudit(actorId, eventType, target) {
+  await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) ' +
+    'SELECT society_id,id,' + sqlText(eventType) + ',' + sqlText(target) +
+    ' FROM vidyanidhi.staff_accounts WHERE id=' + actorId + ' AND society_id=' + singleSociety + ';');
+}
+async function staffPinRow(staffId) {
+  const raw = await query("SELECT json_build_object('pin_hash',p.pin_hash,'temporary',p.temporary," +
+    "'expires_at',p.expires_at,'locked_until',p.locked_until,'failed_count',p.failed_count) " +
+    'FROM vidyanidhi.staff_pins p JOIN vidyanidhi.staff_accounts a ' +
+    'ON (a.society_id,a.id)=(p.society_id,p.staff_id) WHERE p.staff_id=' + staffId +
+    ' AND p.society_id=' + singleSociety +
+    " AND a.enabled AND NOT a.password_change_required AND a.role IN ('manager','credit_officer');");
+  return raw ? JSON.parse(raw) : null;
+}
+// Verify one PIN. Wrong well-formed tries count atomically in SQL (parallel
+// guesses cannot slip past the counter); the fifth locks for 15 minutes and
+// a correct PIN resets the counter. A locked or expired PIN is refused
+// without counting. The PIN itself is never logged or audited.
+async function verifyStaffPin(staffId, pin, deviceLabel) {
+  const row = await staffPinRow(staffId);
+  if (!row) return {ok:false, reason:'none'};
+  const now = Date.now();
+  if (row.locked_until && Date.parse(row.locked_until) > now) {
+    return {ok:false, reason:'locked', lockedUntil:row.locked_until};
+  }
+  if (row.temporary && row.expires_at && Date.parse(row.expires_at) <= now) {
+    return {ok:false, reason:'expired'};
+  }
+  if (!/^\d+$/.test(pin) || pin.length !== (row.temporary ? 6 : 4)) {
+    return {ok:false, reason:'format', temporary:row.temporary};
+  }
+  if (await verifyPassword(pin, row.pin_hash)) {
+    await query('UPDATE vidyanidhi.staff_pins SET failed_count=0,locked_until=NULL ' +
+      'WHERE staff_id=' + staffId + ' AND society_id=' + singleSociety +
+      ' AND pin_hash=' + sqlText(row.pin_hash) + ';');
+    return {ok:true, mustSet:Boolean(row.temporary)};
+  }
+  const counted = await query('UPDATE vidyanidhi.staff_pins SET ' +
+    'failed_count=CASE WHEN failed_count+1>=' + PIN_MAX_FAIL + ' THEN 0 ELSE failed_count+1 END,' +
+    'locked_until=CASE WHEN failed_count+1>=' + PIN_MAX_FAIL +
+    " THEN now()+interval '15 minutes' ELSE locked_until END " +
+    'WHERE staff_id=' + staffId + ' AND society_id=' + singleSociety +
+    ' AND pin_hash=' + sqlText(row.pin_hash) +
+    ' AND (locked_until IS NULL OR locked_until<=now()) ' +
+    'RETURNING failed_count,coalesce(locked_until::text,\'\');');
+  if (!counted) return {ok:false, reason:'locked', lockedUntil:row.locked_until};
+  const [failed, lockedUntil] = counted.split('|');
+  const locked = Boolean(lockedUntil) && Date.parse(lockedUntil) > Date.now();
+  await pinAudit(staffId, 'pin_login_failed', deviceLabel);
+  if (locked) await pinAudit(staffId, 'pin_locked', deviceLabel);
+  return {ok:false, reason:'wrong', locked, lockedUntil:locked ? lockedUntil : null,
+    left:locked ? 0 : PIN_MAX_FAIL - Number(failed)};
+}
+function pinLockMinutes(lockedUntil) {
+  return Math.max(1, Math.ceil((Date.parse(lockedUntil) - Date.now()) / 60000));
+}
+function pinErrorMessage(result) {
+  if (result.reason === 'locked') {
+    return 'PIN লক আছে · আরও ' + bnNum(pinLockMinutes(result.lockedUntil)) +
+      ' মিনিট · ম্যানেজারকে জানান';
+  }
+  if (result.reason === 'expired') return 'অস্থায়ী PIN-এর মেয়াদ শেষ · ম্যানেজারকে নতুন PIN দিতে বলুন';
+  if (result.reason === 'none') return 'এই অফিসারের PIN দেওয়া হয়নি · ম্যানেজারকে বলুন';
+  if (result.reason === 'format') {
+    return result.temporary ? 'অস্থায়ী PIN ৬ অঙ্কের' : 'PIN ৪ অঙ্কের';
+  }
+  if (result.locked) return 'PIN ভুল · ১৫ মিনিটের জন্য লক · ম্যানেজারকে জানান';
+  return 'PIN ভুল · আরও ' + bnNum(result.left) + ' বার চেষ্টা করা যাবে';
+}
+// Park the outgoing officer on this device (max 4, 10 hours, oldest evicted)
+// so they can return with their PIN. No token is kept: returning always
+// needs the PIN and always creates a fresh session.
+async function parkOfficer(device, staffId) {
+  await query('INSERT INTO vidyanidhi.office_parked_sessions(society_id,device_id,staff_id,expires_at) ' +
+    'VALUES (' + device.society_id + ',' + device.id + ',' + staffId +
+    ",now()+interval '10 hours') ON CONFLICT (device_id,staff_id) " +
+    'DO UPDATE SET parked_at=now(),expires_at=EXCLUDED.expires_at;');
+  await query('DELETE FROM vidyanidhi.office_parked_sessions WHERE device_id=' + device.id +
+    ' AND expires_at<=now();');
+  await query('DELETE FROM vidyanidhi.office_parked_sessions WHERE device_id=' + device.id +
+    ' AND staff_id IN (SELECT staff_id FROM vidyanidhi.office_parked_sessions WHERE device_id=' +
+    device.id + ' ORDER BY parked_at DESC,staff_id DESC OFFSET ' + PARKED_MAX + ');');
+}
+async function unparkOfficer(device, staffId) {
+  await query('DELETE FROM vidyanidhi.office_parked_sessions WHERE device_id=' + device.id +
+    ' AND (expires_at<=now() OR staff_id=' + staffId + ');');
+}
+// A fresh staff session for a PIN-switched officer. pinSetup sessions may
+// only set their own PIN (or log out) until the flag clears.
+async function createPinSession(staffId, pinSetup) {
+  const token = randomBytes(32).toString('hex');
+  const saved = await query('WITH eligible AS (SELECT society_id,id FROM vidyanidhi.staff_accounts ' +
+    'WHERE society_id=' + singleSociety + ' AND enabled AND NOT password_change_required AND id=' +
+    staffId + " AND role IN ('manager','credit_officer') FOR SHARE), " +
+    'cleanup AS (DELETE FROM vidyanidhi.staff_sessions WHERE expires_at<=now()), ' +
+    'saved AS (INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary,return_path,pin_setup_required) ' +
+    'SELECT ' + sqlText(hashOfficeToken(token)) + ',society_id,id,now()+make_interval(secs=>' +
+    sessionAgeSeconds + '),false,\'\',' + Boolean(pinSetup) + ' FROM eligible RETURNING staff_id) ' +
+    'SELECT staff_id FROM saved;');
+  return saved ? token : null;
+}
+async function pinRoster(device) {
+  const raw = await query("SELECT coalesce(json_agg(r ORDER BY r.role_order,r.name),'[]'::json) FROM (" +
+    "SELECT s.id::text,coalesce(nullif(btrim(s.display_name),''),s.username) AS name," +
+    's.username AS email,s.role,s.photo_bytes IS NOT NULL AS has_photo,' +
+    "CASE s.role WHEN 'manager' THEN 1 ELSE 2 END AS role_order," +
+    'p.staff_id IS NOT NULL AS pin_has,p.temporary AS pin_temporary,' +
+    'p.expires_at AS pin_expires_at,p.locked_until AS pin_locked_until,' +
+    'EXISTS(SELECT 1 FROM vidyanidhi.office_parked_sessions pk WHERE pk.device_id=' + device.id +
+    ' AND pk.staff_id=s.id AND pk.expires_at>now()) AS parked ' +
+    'FROM vidyanidhi.staff_accounts s LEFT JOIN vidyanidhi.staff_pins p ' +
+    'ON (p.society_id,p.staff_id)=(s.society_id,s.id) ' +
+    "WHERE s.society_id=" + singleSociety +
+    " AND s.enabled AND NOT s.password_change_required AND s.role IN ('manager','credit_officer')) r;");
+  return raw ? JSON.parse(raw) : [];
+}
+function pinStatusText(person) {
+  if (!person.pin_has) return 'PIN দেওয়া হয়নি';
+  if (person.pin_locked_until && Date.parse(person.pin_locked_until) > Date.now()) {
+    return 'লক · আরও ' + bnNum(pinLockMinutes(person.pin_locked_until)) + ' মিনিট';
+  }
+  if (person.pin_temporary) {
+    return person.pin_expires_at && Date.parse(person.pin_expires_at) <= Date.now()
+      ? 'অস্থায়ী PIN-এর মেয়াদ শেষ' : 'অস্থায়ী PIN দেওয়া হয়েছে';
+  }
+  return 'PIN চালু আছে';
+}
+function pinCard(person, {currentId = '', selectedId = '', href = ''} = {}) {
+  const name = person.name || person.display_name || person.email || 'অফিসার';
+  const current = String(person.id) === String(currentId);
+  const locked = person.pin_locked_until && Date.parse(person.pin_locked_until) > Date.now();
+  const initial = new Intl.Segmenter('bn').segment(name)[Symbol.iterator]().next().value?.segment || '●';
+  const avatar = person.has_photo
+    ? '<img class="officer-avatar officer-avatar-photo" src="/admin/officer/photo?id=' + escapeHtml(person.id) + '" alt="">'
+    : '<span class="officer-avatar" aria-hidden="true">' + escapeHtml(initial) + '</span>';
+  const badge = current ? '<span class="officer-current-badge">এখন সক্রিয়</span>'
+    : locked ? '<span class="pin-badge pin-badge-locked">🔒 লক · ' + bnNum(pinLockMinutes(person.pin_locked_until)) + ' মিনিট</span>'
+    : !person.pin_has ? '<span class="pin-badge">PIN দেওয়া হয়নি</span>'
+    : person.parked ? '<span class="pin-badge">পার্ক করা আছে</span>' : '';
+  const inner = avatar + '<strong>' + escapeHtml(name) + '</strong><small>' +
+    escapeHtml(officeRoles[person.role] || 'কর্মকর্তা') + '</small>' + badge;
+  const classes = 'officer-card pin-card' + (current ? ' is-current' : '') +
+    (String(person.id) === String(selectedId) ? ' is-selected' : '') + (locked ? ' is-locked' : '');
+  const data = ' data-pin-card data-staff-id="' + escapeHtml(person.id) + '" data-staff-name="' +
+    escapeHtml(name) + '" data-staff-email="' + escapeHtml(person.email || '') +
+    '" data-pin-length="' + (person.pin_temporary ? '6' : '4') + '"' +
+    (locked ? ' data-pin-locked="1"' : '') + (!person.pin_has ? ' data-pin-none="1"' : '');
+  if (href) {
+    return '<a class="' + classes + '"' + data + ' href="' + href + escapeHtml(person.id) +
+      '" aria-label="' + escapeHtml(name) + ' · PIN দিয়ে বদলুন">' + inner + '</a>';
+  }
+  return '<button type="button" class="' + classes + '"' + data +
+    ' aria-pressed="' + (String(person.id) === String(selectedId)) + '" aria-label="' +
+    escapeHtml(name) + ' বাছুন">' + inner + '</button>';
+}
+function pinCarousel(cards) {
+  return '<div class="officer-carousel-wrap"><button type="button" class="officer-carousel-btn" ' +
+    'data-carousel-prev aria-label="আগের অফিসার কার্ড">‹</button>' +
+    '<div class="desk-modes officer-carousel officer-roster pin-roster" tabindex="0" ' +
+    'aria-label="অফিসার কার্ডের তালিকা">' + cards + '</div>' +
+    '<button type="button" class="officer-carousel-btn" data-carousel-next ' +
+    'aria-label="পরের অফিসার কার্ড">›</button></div>';
+}
+// Keypad enhancement: Bengali-digit buttons fill the PIN field, dots pop as
+// digits land, a wrong PIN shakes (server-rendered class), physical keyboard
+// digits work, and without JS the plain field + submit still posts. The PIN
+// field itself stays a normal password input, so nothing here is required.
+function enhancePinKeypad() {
+  for (const form of document.querySelectorAll('[data-pin-form]')) {
+    const input = form.querySelector('[data-pin-input]');
+    const dotsBox = form.querySelector('[data-pin-dots]');
+    const staffField = form.querySelector('[name="staff_id"]');
+    const nameBox = form.querySelector('[data-pin-name]');
+    const loginLink = form.querySelector('[data-pin-login]');
+    let active = input;
+    const expected = () => Number(form.dataset.pinLength) || 4;
+    const renderDots = () => {
+      if (!dotsBox) return;
+      const filled = (input?.value || '').replace(/[^0-9০-৯]/g, '').length;
+      dotsBox.replaceChildren(...Array.from({length:expected()}, (_, index) => {
+        const dot = document.createElement('span');
+        if (index < filled) dot.className = 'is-filled';
+        return dot;
+      }));
+    };
+    const append = digit => {
+      const field = active || input;
+      if (!field) return;
+      const current = field.value.replace(/[^0-9০-৯]/g, '');
+      const limit = field === input ? expected() : 4;
+      if (current.length >= limit) return;
+      field.value = current + digit;
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+      if (field === input) {
+        renderDots();
+        if (field.value.length >= expected() && staffField) form.requestSubmit();
+      } else if (field.value.length >= 4) {
+        const fields = [...form.querySelectorAll('[data-pin-input]')];
+        const next = fields[fields.indexOf(field) + 1];
+        if (next) { active = next; next.focus(); }
+      }
+    };
+    const erase = () => {
+      const field = active || input;
+      if (!field) return;
+      field.value = field.value.slice(0, -1);
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+      if (field === input) renderDots();
+    };
+    for (const field of form.querySelectorAll('[data-pin-input]')) {
+      field.addEventListener('focus', () => { active = field; });
+      field.addEventListener('input', () => { if (field === input) renderDots(); });
+    }
+    for (const button of form.querySelectorAll('[data-pin-digit]')) {
+      button.addEventListener('click', () => append(button.dataset.pinDigit));
+    }
+    form.querySelector('[data-pin-erase]')?.addEventListener('click', erase);
+    document.addEventListener('keydown', event => {
+      if (!form.isConnected || event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target;
+      if (target.closest?.('input,textarea,select,[contenteditable]') &&
+          !target.hasAttribute?.('data-pin-input')) return;
+      if (/^[0-9]$/.test(event.key)) { event.preventDefault(); append(event.key); }
+      else if (/^[০-৯]$/.test(event.key)) {
+        event.preventDefault();
+        append(String('০১২৩৪৫৬৭৮৯'.indexOf(event.key)));
+      } else if (event.key === 'Backspace' && !target.hasAttribute?.('data-pin-input')) {
+        event.preventDefault(); erase();
+      }
+    });
+    const panel = form.closest('[data-pin-panel]') || document;
+    for (const card of panel.querySelectorAll('[data-pin-card]')) {
+      card.addEventListener('click', () => {
+        for (const other of panel.querySelectorAll('[data-pin-card]')) {
+          other.classList.toggle('is-selected', other === card);
+          other.setAttribute('aria-pressed', String(other === card));
+        }
+        if (staffField) staffField.value = card.dataset.staffId;
+        form.dataset.pinLength = card.dataset.pinLength || '4';
+        if (nameBox) nameBox.textContent = card.dataset.staffName || '';
+        if (loginLink && card.dataset.staffEmail) {
+          loginLink.href = '/login?email=' + encodeURIComponent(card.dataset.staffEmail);
+        }
+        if (input) { input.value = ''; renderDots(); input.focus(); }
+      });
+    }
+    renderDots();
+  }
+  for (const wrap of document.querySelectorAll('.officer-carousel-wrap')) {
+    const track = wrap.querySelector('.officer-carousel');
+    if (!track || track.dataset.pinCarousel) continue;
+    track.dataset.pinCarousel = '1';
+    const step = () => Math.max(160, (track.firstElementChild?.offsetWidth || 160) + 12);
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const move = direction => track.scrollBy({left:direction * step(),
+      behavior:reduced ? 'auto' : 'smooth'});
+    wrap.querySelector('[data-carousel-prev]')?.addEventListener('click', () => move(-1));
+    wrap.querySelector('[data-carousel-next]')?.addEventListener('click', () => move(1));
+    track.addEventListener('keydown', event => {
+      if (event.key === 'ArrowRight') { event.preventDefault(); move(1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); move(-1); }
+    });
+  }
+}
+const pinKeypadScript = inlineFunctionScript(enhancePinKeypad);
+const pinKeypadHash = createHash('sha256').update(pinKeypadScript).digest('base64');
+
+function pinPageShell(title, content) {
+  return '<!doctype html><html lang="bn"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
+    '<title>' + escapeHtml(title) + ' | বিদ্যানিধি</title>' + fontPreload + favicon +
+    '<link rel="stylesheet" href="' + workspaceStyleUrl + '"></head>' +
+    '<body class="pin-page"><main class="pin-page-main">' + content + '</main>' +
+    '<script>' + pinKeypadScript + '</script></body></html>';
+}
+function pinKeypadButtons() {
+  const keys = ['১','২','৩','৪','৫','৬','৭','৮','৯'];
+  return '<div class="pin-keypad" role="group" aria-label="PIN কিপ্যাড">' +
+    keys.map((label, index) => '<button type="button" data-pin-digit="' + (index + 1) +
+      '" aria-label="' + label + '">' + label + '</button>').join('') +
+    '<button type="button" data-pin-erase aria-label="শেষ অঙ্ক মুছুন">⌫</button>' +
+    '<button type="button" data-pin-digit="0" aria-label="০">০</button>' +
+    '<button type="submit" class="pin-enter" aria-label="প্রবেশ করুন">প্রবেশ</button></div>';
+}
+// The switch panel (beats 35, 38, 49, 53): only manager/credit_officer
+// cards, the selected officer's keypad, lock state on the card itself, and
+// a password-login path that works with JS off or a forgotten PIN.
+function pinSwitchPage({device, roster, selectedId = '', currentId = '', error = '', lockNotice = false}) {
+  const selected = roster.find(person => String(person.id) === String(selectedId)) || roster[0];
+  const length = selected?.pin_temporary ? 6 : 4;
+  const cards = roster.map(person => pinCard(person, {currentId, selectedId:selected?.id})).join('');
+  const dots = '<div class="pin-dots' + (error ? ' pin-shake' : '') + '" data-pin-dots aria-hidden="true">' +
+    '<span></span>'.repeat(length) + '</div>';
+  const form = selected ? '<form class="pin-keypad-form" method="post" action="/office/switch" ' +
+    'data-pin-form data-pin-length="' + length + '">' +
+    '<input type="hidden" name="staff_id" value="' + escapeHtml(selected.id) + '">' +
+    '<p class="pin-who"><strong data-pin-name>' + escapeHtml(selected.name) + '</strong> · ' +
+    escapeHtml(officeRoles[selected.role]) + '</p>' + dots +
+    '<label class="pin-field-label" for="pin-input">PIN দিন' +
+    (selected.pin_temporary ? ' (অস্থায়ী, ৬ অঙ্ক)' : ' (৪ অঙ্ক)') + '</label>' +
+    '<input id="pin-input" name="pin" type="password" inputmode="numeric" autocomplete="off" ' +
+    'maxlength="6" required data-pin-input aria-label="PIN">' +
+    (error ? '<p class="field-error" role="alert">' + escapeHtml(error) + '</p>' : '') +
+    pinKeypadButtons() +
+    '<p class="pin-alt"><a data-pin-login href="/login?email=' +
+    encodeURIComponent(selected.email || '') + '">পাসওয়ার্ড দিয়ে লগইন করুন</a>' +
+    ' · PIN ভুলে গেলে ম্যানেজারকে বলুন</p></form>' : '<p>কোনো ম্যানেজার বা ক্রেডিট অফিসার নেই।</p>';
+  return pinPageShell('অফিসার বদল', '<section class="pin-panel" data-pin-panel aria-label="PIN দিয়ে অফিসার বদল">' +
+    '<p class="pin-device-chip">🔒 ' + escapeHtml(device.label) + '</p>' +
+    '<h1>' + (lockNotice ? 'লক হয়েছে' : 'অফিসার বদলুন') + '</h1>' +
+    '<p>' + (lockNotice
+      ? '৩ মিনিট কোনো কাজ না হওয়ায় পিসি লক হয়েছে। ফিরতে নিজের কার্ড বেছে PIN দিন।'
+      : 'নিজের কার্ড বেছে PIN দিন। অ্যাডমিন এই পিসিতে ঢোকেন না।') + '</p>' +
+    pinCarousel(cards) + form +
+    '<form method="post" action="/logout" class="pin-logout"><button>সবাই লগ আউট</button></form>' +
+    '</section>');
+}
+function pinSetPage({name = '', error = ''}) {
+  return pinPageShell('নিজের PIN সেট করুন',
+    '<section class="pin-panel" aria-label="নিজের PIN সেট করুন">' +
+    '<h1>নিজের ৪ অঙ্কের PIN দিন</h1>' +
+    '<p>' + escapeHtml(name) + ', অস্থায়ী PIN দিয়ে ঢুকেছেন। ডেস্কে যাওয়ার আগে নিজের PIN সেট করুন। ' +
+    '১২৩৪, একই অঙ্ক বা জন্মসালের মতো সহজ PIN চলবে না।</p>' +
+    (error ? '<p class="field-error" role="alert">' + escapeHtml(error) + '</p>' : '') +
+    '<form class="pin-keypad-form" method="post" action="/office/pin/set" data-pin-form data-pin-length="4">' +
+    '<label class="pin-field-label" for="pin-new">নতুন PIN</label>' +
+    '<input id="pin-new" name="new_pin" type="password" inputmode="numeric" autocomplete="new-password" ' +
+    'maxlength="4" required data-pin-input>' +
+    '<label class="pin-field-label" for="pin-confirm">আবার একই PIN</label>' +
+    '<input id="pin-confirm" name="confirm_pin" type="password" inputmode="numeric" autocomplete="new-password" ' +
+    'maxlength="4" required data-pin-input>' +
+    pinKeypadButtons() + '</form>' +
+    '<form method="post" action="/logout" class="pin-logout"><button>লগ আউট</button></form></section>');
+}
+// Shown exactly once, in the POST response itself: nothing is stored, a
+// refresh cannot bring it back, and it never reaches a log or the audit.
+function temporaryPinPage({pin, staffName, backHref}) {
+  const grouped = bnDigits(pin.slice(0, 3)) + ' ' + bnDigits(pin.slice(3));
+  return pinPageShell('অস্থায়ী PIN',
+    '<section class="pin-panel temporary-pin-panel" aria-label="অস্থায়ী PIN">' +
+    '<h1>' + escapeHtml(staffName) + ' · অস্থায়ী PIN</h1>' +
+    '<p class="temporary-pin" role="status">' + grouped + '</p>' +
+    '<p>এটা একবারই দেখায়, ২৪ ঘণ্টা চলে। এখনই অফিসারকে দিন — পরে আর কোথাও পাওয়া যাবে না। ' +
+    'প্রথমবার এই PIN দিয়ে বদলালে তিনি নিজের ৪ অঙ্কের PIN সেট করবেন।</p>' +
+    '<a class="pin-done" href="' + escapeHtml(backHref) + '">দেওয়া হয়েছে</a></section>');
+}
+function pinProofFields(role) {
+  return role === 'manager'
+    ? '<label>আপনার PIN<input name="own_pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" required></label>' +
+      '<label>আপনার পাসওয়ার্ড<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>'
+    : '<label>আপনার পাসওয়ার্ড<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>';
+}
+function staffPinListRow(person, role, accountId) {
+  const name = person.name || person.display_name || person.email || 'অফিসার';
+  if (String(person.id) === String(accountId)) return '';
+  const locked = person.pin_locked_until && Date.parse(person.pin_locked_until) > Date.now();
+  const issue = '<details class="pin-issue"><summary>' +
+    (person.pin_has ? 'PIN রিসেট' : 'অস্থায়ী PIN দিন') + '</summary>' +
+    '<form method="post" action="/office/staff/' + escapeHtml(person.id) + '/pin">' +
+    pinProofFields(role) + '<button>নিশ্চিত</button></form></details>';
+  const unlock = locked ? '<details class="pin-issue"><summary>লক খুলুন</summary>' +
+    '<form method="post" action="/office/staff/' + escapeHtml(person.id) + '/pin/unlock">' +
+    pinProofFields(role) + '<button>লক খুলুন</button></form></details>' : '';
+  return '<li class="staff-pin-row"><span><strong>' + escapeHtml(name) + '</strong><small>' +
+    escapeHtml(officeRoles[person.role] || '') + ' · ' + escapeHtml(pinStatusText(person)) +
+    '</small></span><span class="staff-pin-actions">' + unlock + issue + '</span></li>';
+}
+// Dashboard "স্টাফ ও PIN" (beats 33-34, 50): device marking for the manager,
+// own-PIN set/change, and the staff list a manager issues/resets from. On an
+// unmarked PC a credit officer sees nothing here; the manager sees only the
+// marking form, because PIN itself runs only on the marked PC.
+function staffPinPanel({role, accountId, roster = [], device = null}) {
+  const me = roster.find(person => String(person.id) === String(accountId));
+  if (!device && role !== 'manager') return '';
+  let deviceBlock = '';
+  if (device) {
+    deviceBlock = '<p class="pin-device-chip">🔒 ' + escapeHtml(device.label) +
+      ' · PIN শুধু এই পিসিতে</p>' +
+      (role === 'manager'
+        ? '<details class="pin-issue"><summary>এই পিসির চিহ্ন তুলুন</summary>' +
+          '<form method="post" action="/office/device/unmark">' +
+          '<label>আপনার পাসওয়ার্ড<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>' +
+          '<button>চিহ্ন তুলুন</button></form></details>' : '');
+  } else if (role === 'manager') {
+    deviceBlock = '<p>PIN চলবে শুধু চিহ্নিত অফিস পিসিতে। পাসওয়ার্ড দিয়ে এই পিসিটা চিহ্নিত করুন।</p>' +
+      '<form class="pin-mark-form" method="post" action="/office/device/mark">' +
+      '<label>আপনার পাসওয়ার্ড<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>' +
+      '<button>এই পিসিকে অফিস পিসি হিসেবে চিহ্নিত করুন</button></form>';
+  }
+  let ownBlock = '';
+  if (device && me) {
+    const proof = me.pin_has && !me.pin_temporary
+      ? '<label>বর্তমান PIN<input name="current_pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" required></label>'
+      : me.pin_temporary
+        ? '<label>অস্থায়ী PIN<input name="temporary_pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" required></label>'
+        : '<label>আপনার পাসওয়ার্ড<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>';
+    ownBlock = '<div class="own-pin"><h3>আমার PIN</h3><p>' + escapeHtml(pinStatusText(me)) + '</p>' +
+      '<details class="pin-issue"><summary>' +
+      (me.pin_has && !me.pin_temporary ? 'PIN বদলান' : 'নিজের PIN সেট করুন') + '</summary>' +
+      '<form method="post" action="/office/pin/set">' + proof +
+      '<label>নতুন ৪ অঙ্কের PIN<input name="new_pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" required></label>' +
+      '<label>আবার একই PIN<input name="confirm_pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" required></label>' +
+      '<button>সংরক্ষণ</button></form></details></div>';
+  }
+  const staffBlock = device && role === 'manager'
+    ? '<h3>স্টাফ ও PIN</h3><ul class="staff-pin-list">' +
+      roster.filter(person => switchableRole(person.role))
+        .map(person => staffPinListRow(person, role, accountId)).join('') + '</ul>'
+    : '';
+  return '<section class="staff-pin-panel" id="staff-pin" aria-label="স্টাফ ও PIN">' +
+    '<h2>স্টাফ ও PIN</h2>' + deviceBlock + ownBlock + staffBlock + '</section>';
+}
+// Admin side (beat 51): issue/reset/unlock from the admin's own device with
+// password proof, plus the marked-device list with revoke.
+function adminPinPanel(accounts = [], devices = []) {
+  const rows = accounts.filter(account => switchableRole(account.role) && account.enabled &&
+    !account.password_change_required)
+    .map(account => staffPinListRow({...account, name:staffLabel(account)}, 'admin', '')).join('');
+  const deviceRows = devices.map(device => '<li class="staff-pin-row"><span><strong>' +
+    escapeHtml(device.label) + '</strong><small>চিহ্নিত করেছেন ' + escapeHtml(device.marked_by_name || '') +
+    '</small></span><details class="pin-issue"><summary>চিহ্ন বাতিল</summary>' +
+    '<form method="post" action="/office/device/revoke">' +
+    '<input type="hidden" name="device_id" value="' + escapeHtml(device.id) + '">' +
+    '<label>আপনার পাসওয়ার্ড<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>' +
+    '<button>বাতিল করুন</button></form></details></li>').join('');
+  return '<section class="staff-pin-panel" id="staff-pin" aria-label="স্টাফ ও PIN">' +
+    '<h2>স্টাফ ও PIN</h2><p>অস্থায়ী PIN ৬ অঙ্কের, ২৪ ঘণ্টা চলে, একবারই দেখায়। ' +
+    'অ্যাডমিন নিজের ডিভাইস থেকে পাসওয়ার্ড দিয়ে দেন; অফিস পিসিতে অ্যাডমিন ঢোকেন না।</p>' +
+    '<ul class="staff-pin-list">' + (rows || '<li>কোনো সক্রিয় ম্যানেজার বা ক্রেডিট অফিসার নেই।</li>') + '</ul>' +
+    '<h3>চিহ্নিত অফিস পিসি</h3><ul class="staff-pin-list">' +
+    (deviceRows || '<li>এখনো কোনো পিসি চিহ্নিত হয়নি। ম্যানেজার অফিস পিসি থেকে চিহ্নিত করবেন।</li>') +
+    '</ul></section>';
+}
+async function verifyOwnPassword(session, password) {
+  if (!password || Buffer.byteLength(password) > maximumPasswordBytes) return false;
+  const hash = await query('SELECT password_hash FROM vidyanidhi.staff_accounts WHERE id=' +
+    session.accountId + ' AND society_id=' + singleSociety +
+    ' AND enabled AND NOT password_change_required;');
+  return Boolean(hash) && verifyPassword(password, hash);
+}
+function pinForbidden(response, message) {
+  return send(response, 403, pinPageShell('PIN', '<section class="pin-panel"><h1>PIN</h1>' +
+    '<p role="alert">' + escapeHtml(message) + '</p>' +
+    '<p><a href="/login">পাসওয়ার্ড দিয়ে লগইন করুন</a> · <a href="/office">অফিসে ফিরুন</a></p></section>'));
+}
+async function officeSwitch(request, response, url) {
+  const device = await officeDevice(request);
+  if (!device) {
+    return pinForbidden(response, 'PIN শুধু চিহ্নিত অফিস পিসিতে চলে। এই পিসি চিহ্নিত নয়।');
+  }
+  const session = activeSession(request);
+  if (request.method === 'GET') {
+    const roster = await pinRoster(device);
+    return send(response, 200, pinSwitchPage({device, roster,
+      selectedId:url.searchParams.get('staff') || session?.accountId || '',
+      currentId:session?.accountId || '', lockNotice:url.searchParams.get('lock') === '1'}));
+  }
+  if (!isFormPost(request)) return pinForbidden(response, 'অনুমোদন যাচাই করা যায়নি।');
+  const fields = await readForm(request, 4096, formReadDeadlineMs);
+  if (!fields) return send(response, 413, pinPageShell('PIN', '<section class="pin-panel"><p role="alert">তথ্য অনেক বড়।</p></section>'));
+  const targetId = fields.get('staff_id') || '';
+  if (!validRecordId(targetId)) return pinForbidden(response, 'সঠিক অফিসার বাছুন।');
+  const targetRaw = await query("SELECT json_build_object('name',coalesce(nullif(btrim(display_name),''),username)," +
+    "'role',role) FROM vidyanidhi.staff_accounts WHERE id=" + targetId + ' AND society_id=' + singleSociety +
+    ' AND enabled AND NOT password_change_required;');
+  if (!targetRaw) return pinForbidden(response, 'অফিসার পাওয়া যায়নি।');
+  const target = JSON.parse(targetRaw);
+  // Admins are never switchable: not in the list, and a forged POST is 403.
+  if (!switchableRole(target.role)) {
+    return pinForbidden(response, 'অ্যাডমিন অফিস পিসিতে বদলানো যায় না — অ্যাডমিন নিজের ডিভাইসে থাকেন।');
+  }
+  if (session?.temporary) return redirect(response, '/password/change');
+  if (session && (await officerAccess(session))?.role === 'admin') {
+    return pinForbidden(response, 'অ্যাডমিন অফিস পিসিতে বদলান না — নিজের ডিভাইসে থাকেন।');
+  }
+  if (!(await acquireCheckSlot())) {
+    return send(response, 429, pinPageShell('PIN', '<section class="pin-panel"><p role="alert">একটু পরে আবার চেষ্টা করুন।</p></section>'));
+  }
+  try {
+    const result = await verifyStaffPin(targetId, normalizePin(fields.get('pin')), device.label);
+    if (!result.ok) {
+      const roster = await pinRoster(device);
+      return send(response, result.reason === 'locked' ? 423 : 401, pinSwitchPage({
+        device, roster, selectedId:targetId, currentId:session?.accountId || '',
+        error:pinErrorMessage(result)}));
+    }
+    let fromName = 'লক স্ক্রিন';
+    if (session && session.accountId !== targetId) {
+      const fromRaw = await query("SELECT coalesce(nullif(btrim(display_name),''),username) " +
+        'FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
+        ' AND society_id=' + singleSociety + ';');
+      fromName = fromRaw || fromName;
+      await parkOfficer(device, session.accountId);
+      await revokeOfficeSession(request);
+    }
+    await unparkOfficer(device, targetId);
+    const token = await createPinSession(targetId, result.mustSet);
+    if (!token) return pinForbidden(response, 'অফিসার বদলানো যায়নি।');
+    const time = new Intl.DateTimeFormat('bn-BD', {hour:'2-digit', minute:'2-digit',
+      hour12:false, timeZone:'Asia/Dhaka'}).format(new Date());
+    await pinAudit(targetId, 'officer_switched',
+      fromName + ' → ' + target.name + ' · ' + device.label + ' · ' + time);
+    response.setHeader('Set-Cookie', cookieName + '=' + token + cookieFlags +
+      '; Max-Age=' + sessionAgeSeconds);
+    return redirect(response, result.mustSet ? '/office/pin/set' : '/office?switched=1');
+  } finally {
+    releaseCheckSlot();
+  }
+}
+async function pinSet(request, response) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  if (session.temporary) return redirect(response, '/password/change');
+  const device = await officeDevice(request);
+  if (!device) return pinForbidden(response, 'PIN শুধু চিহ্নিত অফিস পিসিতে সেট করা যায়।');
+  const access = await officerAccess(session);
+  if (!access || !switchableRole(access.role)) {
+    return pinForbidden(response, 'PIN শুধু ম্যানেজার ও ক্রেডিট অফিসারের জন্য।');
+  }
+  const nameRaw = await query("SELECT coalesce(nullif(btrim(display_name),''),username) " +
+    'FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
+    ' AND society_id=' + singleSociety + ';');
+  if (request.method === 'GET') {
+    if (!session.pinSetup) return redirect(response, '/office#staff-pin');
+    return send(response, 200, pinSetPage({name:nameRaw}));
+  }
+  if (!isFormPost(request)) return pinForbidden(response, 'অনুমোদন যাচাই করা যায়নি।');
+  const fields = await readForm(request, 4096, formReadDeadlineMs);
+  if (!fields) return send(response, 413, pinSetPage({name:nameRaw, error:'তথ্য অনেক বড়।'}));
+  const fail = (status, error) => session.pinSetup
+    ? send(response, status, pinSetPage({name:nameRaw, error}))
+    : send(response, status, pinPageShell('আমার PIN', '<section class="pin-panel"><h1>আমার PIN</h1>' +
+      '<p role="alert">' + escapeHtml(error) + '</p><p><a href="/office#staff-pin">ফিরুন</a></p></section>'));
+  const next = normalizePin(fields.get('new_pin'));
+  if (!/^\d{4}$/.test(next)) return fail(400, 'নিজের PIN ৪ অঙ্কের হতে হবে।');
+  if (next !== normalizePin(fields.get('confirm_pin'))) return fail(400, 'দুইবার একই PIN দিন।');
+  if (weakPin(next)) return fail(400, 'সহজ PIN চলবে না — ১২৩৪, একই অঙ্ক বা জন্মসাল বাদে অন্য PIN দিন।');
+  if (!(await acquireCheckSlot())) return fail(429, 'একটু পরে আবার চেষ্টা করুন।');
+  try {
+    // Proof: a temporary-PIN session already proved the temporary PIN at
+    // switch time. Otherwise the current PIN (change), the temporary PIN
+    // (first set while password-logged-in), or — only when no PIN exists
+    // yet, so the first manager can bootstrap — the account password.
+    if (!session.pinSetup) {
+      const existing = await staffPinRow(session.accountId);
+      let proved = false;
+      if (fields.get('current_pin')) {
+        const result = await verifyStaffPin(session.accountId,
+          normalizePin(fields.get('current_pin')), device.label);
+        if (!result.ok || result.mustSet) return fail(401, pinErrorMessage(result.ok ? {reason:'format'} : result));
+        proved = true;
+      } else if (fields.get('temporary_pin')) {
+        const result = await verifyStaffPin(session.accountId,
+          normalizePin(fields.get('temporary_pin')), device.label);
+        if (!result.ok) return fail(401, pinErrorMessage(result));
+        proved = true;
+      } else if (fields.get('password') && !existing) {
+        proved = await verifyOwnPassword(session, fields.get('password'));
+        if (!proved) return fail(401, 'পাসওয়ার্ড সঠিক নয়।');
+      }
+      if (!proved) {
+        return fail(400, existing && !existing.temporary
+          ? 'বর্তমান PIN দিয়ে PIN বদলান।' : 'অস্থায়ী PIN দিয়ে নিজের PIN সেট করুন।');
+      }
+    }
+    const hash = await hashPassword(next);
+    await query('INSERT INTO vidyanidhi.staff_pins(society_id,staff_id,pin_hash,temporary,expires_at,' +
+      'failed_count,locked_until,issued_by) SELECT society_id,id,' + sqlText(hash) +
+      ',false,NULL,0,NULL,id FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
+      ' AND society_id=' + singleSociety +
+      ' ON CONFLICT (society_id,staff_id) DO UPDATE SET pin_hash=EXCLUDED.pin_hash,' +
+      'temporary=false,expires_at=NULL,failed_count=0,locked_until=NULL,' +
+      'issued_by=EXCLUDED.issued_by,updated_at=now();');
+    await query('UPDATE vidyanidhi.staff_sessions SET pin_setup_required=false WHERE token_hash=' +
+      sqlText(session.tokenHash) + ';');
+    session.pinSetup = false;
+    await pinAudit(session.accountId, 'pin_set', device.label);
+    return redirect(response, '/office?pinset=1');
+  } finally {
+    releaseCheckSlot();
+  }
+}
+// Issue/reset (temporary PIN) and unlock share the proof rule: a manager on
+// the marked PC proves own PIN + password; an admin on their own (unmarked)
+// device proves password only, because admins have no PIN. Nobody issues
+// to themselves, and never to an admin.
+async function staffPinIssue(request, response, targetId, unlockOnly) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  if (session.temporary) return redirect(response, '/password/change');
+  const access = await officerAccess(session);
+  if (!access || !['manager', 'admin'].includes(access.role)) {
+    return pinForbidden(response, 'PIN দেওয়ার কাজ শুধু ম্যানেজার ও অ্যাডমিনের।');
+  }
+  const device = await officeDevice(request);
+  if (access.role === 'manager' && !device) {
+    return pinForbidden(response, 'ম্যানেজার PIN দেন চিহ্নিত অফিস পিসি থেকে। এই পিসি চিহ্নিত নয়।');
+  }
+  if (access.role === 'admin' && device) {
+    return pinForbidden(response, 'অ্যাডমিন নিজের ডিভাইস থেকে PIN দেন, অফিস পিসি থেকে নয়।');
+  }
+  if (!isFormPost(request)) return pinForbidden(response, 'অনুমোদন যাচাই করা যায়নি।');
+  const fields = await readForm(request, 4096, formReadDeadlineMs);
+  if (!fields) return send(response, 413, pinPageShell('PIN', '<section class="pin-panel"><p role="alert">তথ্য অনেক বড়।</p></section>'));
+  if (targetId === session.accountId) {
+    return pinForbidden(response, 'নিজের PIN নিজে রিসেট করা যায় না — ম্যানেজারেরটা অ্যাডমিন, অফিসারেরটা ম্যানেজার রিসেট করেন।');
+  }
+  const targetRaw = await query("SELECT json_build_object('name',coalesce(nullif(btrim(display_name),''),username)," +
+    "'role',role) FROM vidyanidhi.staff_accounts WHERE id=" + targetId + ' AND society_id=' + singleSociety +
+    ' AND enabled AND NOT password_change_required;');
+  if (!targetRaw) return pinForbidden(response, 'অফিসার পাওয়া যায়নি।');
+  const target = JSON.parse(targetRaw);
+  if (!switchableRole(target.role)) {
+    return pinForbidden(response, 'অ্যাডমিনের PIN হয় না — অ্যাডমিন নিজের ডিভাইসে পাসওয়ার্ডে ঢোকেন।');
+  }
+  const backHref = access.role === 'admin' ? officerPermissionsPath + '#staff-pin' : '/office#staff-pin';
+  const fail = (status, error) => send(response, status, pinPageShell('স্টাফ ও PIN',
+    '<section class="pin-panel"><h1>স্টাফ ও PIN</h1><p role="alert">' + escapeHtml(error) +
+    '</p><p><a href="' + backHref + '">ফিরুন</a></p></section>'));
+  if (!(await acquireCheckSlot())) return fail(429, 'একটু পরে আবার চেষ্টা করুন।');
+  try {
+    if (!(await verifyOwnPassword(session, fields.get('password')))) {
+      return fail(401, 'আপনার পাসওয়ার্ড সঠিক নয়।');
+    }
+    if (access.role === 'manager') {
+      const own = await staffPinRow(session.accountId);
+      if (!own || own.temporary) {
+        return fail(400, 'আগে নিজের PIN সেট করুন, তারপর স্টাফকে PIN দিন।');
+      }
+      const result = await verifyStaffPin(session.accountId,
+        normalizePin(fields.get('own_pin')), device.label);
+      if (!result.ok) return fail(401, 'আপনার ' + pinErrorMessage(result));
+    }
+    const where = device ? device.label : 'অ্যাডমিনের ডিভাইস';
+    if (unlockOnly) {
+      const updated = await query('UPDATE vidyanidhi.staff_pins SET failed_count=0,locked_until=NULL,' +
+        'updated_at=now() WHERE staff_id=' + targetId + ' AND society_id=' + singleSociety +
+        ' RETURNING staff_id;');
+      if (!updated) return fail(400, 'এই অফিসারের PIN দেওয়া হয়নি।');
+      await pinAudit(session.accountId, 'pin_unlocked', target.name + ' · ' + where);
+      return redirect(response, backHref.replace('#staff-pin', '?pinunlocked=1#staff-pin'));
+    }
+    const existing = await staffPinRow(targetId);
+    let pin = '';
+    do {
+      pin = String(randomBytes(4).readUInt32BE(0) % 1000000).padStart(6, '0');
+    } while (/^(\d)\1{5}$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin));
+    const hash = await hashPassword(pin);
+    await query('INSERT INTO vidyanidhi.staff_pins(society_id,staff_id,pin_hash,temporary,expires_at,' +
+      'failed_count,locked_until,issued_by) SELECT society_id,id,' + sqlText(hash) +
+      ",true,now()+interval '24 hours',0,NULL," + session.accountId +
+      ' FROM vidyanidhi.staff_accounts WHERE id=' + targetId + ' AND society_id=' + singleSociety +
+      ' ON CONFLICT (society_id,staff_id) DO UPDATE SET pin_hash=EXCLUDED.pin_hash,' +
+      'temporary=true,expires_at=EXCLUDED.expires_at,failed_count=0,locked_until=NULL,' +
+      'issued_by=EXCLUDED.issued_by,updated_at=now();');
+    await pinAudit(session.accountId, existing ? 'pin_reset' : 'pin_issued',
+      target.name + ' · ' + where);
+    return send(response, 200, temporaryPinPage({pin, staffName:target.name, backHref}));
+  } finally {
+    releaseCheckSlot();
+  }
+}
+async function deviceMark(request, response) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access || access.role !== 'manager') {
+    return pinForbidden(response, 'অফিস পিসি চিহ্নিত করেন শুধু ম্যানেজার, পাসওয়ার্ড দিয়ে।');
+  }
+  if (!isFormPost(request)) return pinForbidden(response, 'অনুমোদন যাচাই করা যায়নি।');
+  const fields = await readForm(request, 4096, formReadDeadlineMs);
+  if (!fields) return send(response, 413, pinPageShell('অফিস পিসি', '<section class="pin-panel"><p role="alert">তথ্য অনেক বড়।</p></section>'));
+  if (await officeDevice(request)) return redirect(response, '/office?device=already#staff-pin');
+  if (!(await acquireCheckSlot())) {
+    return send(response, 429, pinPageShell('অফিস পিসি', '<section class="pin-panel"><p role="alert">একটু পরে আবার চেষ্টা করুন।</p></section>'));
+  }
+  try {
+    if (!(await verifyOwnPassword(session, fields.get('password')))) {
+      return send(response, 401, pinPageShell('অফিস পিসি',
+        '<section class="pin-panel"><h1>অফিস পিসি</h1><p role="alert">পাসওয়ার্ড সঠিক নয়।</p>' +
+        '<p><a href="/office#staff-pin">ফিরুন</a></p></section>'));
+    }
+    const count = await query('SELECT count(*) FROM vidyanidhi.office_devices WHERE society_id=' +
+      singleSociety + ';');
+    const label = 'অফিস পিসি ' + bnNum(Number(count) + 1);
+    const token = randomBytes(32).toString('hex');
+    await query('INSERT INTO vidyanidhi.office_devices(society_id,label,token_hash,marked_by) ' +
+      'SELECT society_id,' + sqlText(label) + ',' + sqlText(hashOfficeToken(token)) + ',id ' +
+      'FROM vidyanidhi.staff_accounts WHERE id=' + session.accountId +
+      ' AND society_id=' + singleSociety + ';');
+    await pinAudit(session.accountId, 'office_device_marked', label);
+    delete session.identity;
+    response.setHeader('Set-Cookie', deviceCookieName + '=' + token + deviceCookieFlags +
+      '; Max-Age=' + (180 * 24 * 60 * 60));
+    return redirect(response, '/office?device=marked#staff-pin');
+  } finally {
+    releaseCheckSlot();
+  }
+}
+async function deviceUnmark(request, response, adminRevoke) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access || access.role !== (adminRevoke ? 'admin' : 'manager')) {
+    return pinForbidden(response, adminRevoke
+      ? 'পিসির চিহ্ন বাতিল করেন অ্যাডমিন, নিজের ডিভাইস থেকে।'
+      : 'পিসির চিহ্ন তোলেন ম্যানেজার, পাসওয়ার্ড দিয়ে।');
+  }
+  if (!isFormPost(request)) return pinForbidden(response, 'অনুমোদন যাচাই করা যায়নি।');
+  const fields = await readForm(request, 4096, formReadDeadlineMs);
+  if (!fields) return send(response, 413, pinPageShell('অফিস পিসি', '<section class="pin-panel"><p role="alert">তথ্য অনেক বড়।</p></section>'));
+  const device = adminRevoke
+    ? (validRecordId(fields.get('device_id') || '')
+      ? JSON.parse(await query("SELECT json_build_object('id',id::text,'label',label,'society_id',society_id::text) " +
+        'FROM vidyanidhi.office_devices WHERE id=' + fields.get('device_id') +
+        ' AND revoked_at IS NULL AND society_id=' + singleSociety + ';') || 'null')
+      : null)
+    : await officeDevice(request);
+  if (!device) return pinForbidden(response, 'চিহ্নিত পিসি পাওয়া যায়নি।');
+  if (!(await acquireCheckSlot())) {
+    return send(response, 429, pinPageShell('অফিস পিসি', '<section class="pin-panel"><p role="alert">একটু পরে আবার চেষ্টা করুন।</p></section>'));
+  }
+  try {
+    if (!(await verifyOwnPassword(session, fields.get('password')))) {
+      return send(response, 401, pinPageShell('অফিস পিসি',
+        '<section class="pin-panel"><h1>অফিস পিসি</h1><p role="alert">পাসওয়ার্ড সঠিক নয়।</p></section>'));
+    }
+    await query('UPDATE vidyanidhi.office_devices SET revoked_at=now() WHERE id=' + device.id +
+      ' AND society_id=' + singleSociety + ' AND revoked_at IS NULL;');
+    await query('DELETE FROM vidyanidhi.office_parked_sessions WHERE device_id=' + device.id + ';');
+    await pinAudit(session.accountId, 'office_device_revoked', device.label);
+    delete session.identity;
+    if (!adminRevoke) {
+      response.setHeader('Set-Cookie', deviceCookieName + '=' + deviceCookieFlags + '; Max-Age=0');
+      return redirect(response, '/office?device=unmarked#staff-pin');
+    }
+    return redirect(response, officerPermissionsPath + '#staff-pin');
+  } finally {
+    releaseCheckSlot();
+  }
+}
+
 
 function canCollectFrom(request,access) {
   return access.canCollect && access[collectionDevice(request)];
@@ -2671,7 +3635,7 @@ function permissionToggle(action,scope,id,kind,label,on) {
     '"><span class="desk-mode-indicator" aria-hidden="true"></span>'+escapeHtml(label)+'</button></span></form>';
 }
 
-function officerPanel({error='',created='',createdId='',password='',temporaryNotice=null,accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false,draft={}} = {}) {
+function officerPanel({error='',created='',createdId='',password='',temporaryNotice=null,accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false,draft={},devices=[]} = {}) {
   const number=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const managerOptions=accounts.filter(account=>account.role==='manager' && account.enabled);
   const selected=accounts.find(account=>account.id===edit);
@@ -2756,7 +3720,7 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
     '<form method="post" action="/logout"><button>লগ আউট</button></form>':'';
   return renderWorkspace('অফিসার ও পারমিশন','officers','admin',
     '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
-    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+confirmation+form+aux+editor+table+configuration,
+    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+confirmation+form+aux+editor+table+adminPinPanel(accounts,devices)+configuration,
     {directory:{action:created||add?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
 }
 
@@ -3288,30 +4252,40 @@ async function photoTransfer(request,response,url) {
   return send(response,200,photoTransferDesktopPage(transfer,key));
 }
 
-async function readProfilePhoto(request, maxBytes=500000) {
+async function readProfilePhoto(request, maxBytes=500000, {optional=false, fields=false}={}) {
   const boundary = /^multipart\/form-data; boundary=([A-Za-z0-9'()+_,.\/:=?-]{1,70})$/.exec(request.headers['content-type'] ?? '')?.[1];
   if (!boundary) return {status:400};
+  // Text fields ride along with the photo (expense receipt form); allow
+  // room for them beside the photo budget.
+  const allowance = maxBytes + (fields ? 16384 : 2000);
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size <= maxBytes+2000) chunks.push(chunk);
+    if (size <= allowance) chunks.push(chunk);
   }
-  if (size > maxBytes+2000) return {status:413};
+  if (size > allowance) return {status:413};
   const data = Buffer.concat(chunks);
   // Camera and gallery are two file inputs with the same name; take the
   // non-empty photo part, whichever input the officer used.
   let photo = null;
+  const textFields = new URLSearchParams();
   for (const part of data.toString('latin1').split('--' + boundary)) {
     const split = part.indexOf('\r\n\r\n');
     if (split < 0) continue;
     const header = part.slice(0, split);
-    if (!header.includes('Content-Disposition: form-data; name="photo"')) continue;
+    const name = /Content-Disposition: form-data; name="([^"]+)"/.exec(header)?.[1];
+    if (!name) continue;
     let body = part.slice(split + 4);
     if (body.endsWith('\r\n')) body = body.slice(0, -2);
-    if (body.length) { photo = Buffer.from(body, 'latin1'); break; }
+    if (name === 'photo') {
+      if (body.length && !photo) photo = Buffer.from(body, 'latin1');
+      continue;
+    }
+    if (fields && !/filename=/.test(header))
+      textFields.append(name, Buffer.from(body, 'latin1').toString('utf8'));
   }
-  if (!photo) return {status:400};
+  if (!photo) return optional ? {photo:null, type:null, fields:textFields} : {status:400};
   const jpeg = photo.length >= 4 && photo[0] === 255 && photo[1] === 216 && photo[2] === 255 &&
     photo.at(-2) === 255 && photo.at(-1) === 217;
   const png = photo.length >= 24 && photo.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')) &&
@@ -3320,7 +4294,7 @@ async function readProfilePhoto(request, maxBytes=500000) {
   if (!type || photo.length > maxBytes) {
     return {status:400};
   }
-  return {photo,type};
+  return {photo,type,fields:textFields};
 }
 
 async function officerProfile(request,response,url) {
@@ -3407,11 +4381,13 @@ async function loadOfficerPanel(session) {
     " AND role='admin' AND enabled AND NOT password_change_required AND society_id="+singleSociety+'),',
     'officers AS (SELECT s.id::text,s.username AS email,s.display_name,s.role,s.enabled,s.password_change_required,s.can_register_members,s.can_manage_assignments,',
     's.can_collect_members,s.supervising_manager_id::text,s.can_edit_members,s.can_delete_members,s.allow_desktop_collection,s.allow_mobile_collection,s.allow_photo_sync,',
+    'p.staff_id IS NOT NULL AS pin_has,p.temporary AS pin_temporary,p.expires_at AS pin_expires_at,p.locked_until AS pin_locked_until,',
     "(SELECT count(*) FROM vidyanidhi.member_assignments a JOIN vidyanidhi.members m ON (a.society_id,a.member_id)=(m.society_id,m.id) WHERE (a.society_id,a.officer_id)=(s.society_id,s.id) AND a.released_at IS NULL AND m.status='active') AS member_count",
-    "FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) WHERE s.role IN ('manager','credit_officer'))",
+    "FROM actor JOIN vidyanidhi.staff_accounts s USING(society_id) LEFT JOIN vidyanidhi.staff_pins p ON (p.society_id,p.staff_id)=(s.society_id,s.id) WHERE s.role IN ('manager','credit_officer'))",
     "SELECT json_build_object('accounts',(SELECT coalesce(json_agg(o ORDER BY o.enabled DESC,o.role DESC,o.display_name NULLS LAST,o.id),'[]'::json) FROM officers o),",
     "'operator',json_build_object('display_name',a.display_name,'has_photo',a.has_photo),",
-    "'settings',json_build_object('shared_pc_mode',s.shared_pc_mode,'mobile_photo_sync',s.mobile_photo_sync,'loan_application_limit',s.loan_application_limit::text))",
+    "'settings',json_build_object('shared_pc_mode',s.shared_pc_mode,'mobile_photo_sync',s.mobile_photo_sync,'loan_application_limit',s.loan_application_limit::text),",
+    "'devices',(SELECT coalesce(json_agg(d ORDER BY d.id),'[]'::json) FROM (SELECT od.id::text,od.label,coalesce(nullif(btrim(m.display_name),''),m.username) AS marked_by_name FROM actor JOIN vidyanidhi.office_devices od USING(society_id) JOIN vidyanidhi.staff_accounts m ON (m.society_id,m.id)=(od.society_id,od.marked_by) WHERE od.revoked_at IS NULL) d))",
     'FROM actor a JOIN vidyanidhi.societies s ON s.id=a.society_id;'
   ].join(' '));
   return result ? JSON.parse(result) : null;
@@ -3700,34 +4676,48 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     !item.password_change_required &&
     (role === 'admin' ? ['manager','credit_officer'].includes(item.role)
       : role === 'manager' && item.role === 'credit_officer'));
-  const officerStep = '<fieldset data-step><legend>ছবি ও অফিসার বরাদ্দ</legend>' +
-    '<p>সদস্যের ছবি ও NID ফোন থেকে পাঠাতে <a href="/members/nid">QR দিয়ে শুরু করুন</a>; ' +
-    'সদস্য সংরক্ষণের পর তাঁর প্রোফাইল থেকেও ছবির QR খোলা যাবে।</p>' +
-    (assignable.length
-      ? '<div class="member-fields"><label for="member-officer-assign">আদায়ের অফিসার (ঐচ্ছিক)</label>' +
-        '<select id="member-officer-assign" name="officer_id"><option value="">এখন বরাদ্দ নয় — পরে বরাদ্দ করুন</option>' +
-        assignable.map(item => '<option value="' + escapeHtml(item.id) + '"' +
-          (draft.get('officer_id') === String(item.id) ? ' selected' : '') + '>' +
-          escapeHtml(item.display_name || item.username) + ' · ' + officeRoles[item.role] + '</option>').join('') +
-        '</select></div><p class="member-meta">অফিসার বেছে দিলে সদস্য তৈরির সঙ্গেই বরাদ্দ হবে; না বাছলে পরে দ্রুত বরাদ্দ থেকে দেওয়া যাবে।</p>'
-      : '<p class="member-meta">' + (canAssign
-          ? 'বরাদ্দ দেওয়ার মতো সক্রিয় অফিসার এখন নেই — সদস্য তৈরি করে পরে বরাদ্দ করুন।'
-          : 'বরাদ্দের অনুমতি আপনার নেই — সদস্য তৈরি হলে অ্যাডমিন বা অনুমতিপ্রাপ্ত ম্যানেজার বরাদ্দ করবেন।') + '</p>') +
-    '</fieldset>';
-  const createForm = canCreate ? '<details' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><ol class="member-steps"><li class="current">মৌলিক তথ্য</li><li>ঠিকানা ও যোগাযোগ</li><li>নমিনি</li><li>ছবি ও অফিসার বরাদ্দ</li></ol><p class="draft-note">✓ খসড়া এই ফর্মে থাকে — ভুল ঘরে লাল রিং ও বাংলায় কারণ, সঠিক হলে সবুজ টিক।</p><form class="member-registration" data-stepped action="/members" method="post">'+(nidDocument?'<input type="hidden" name="nid_document" value="'+escapeHtml(nidDocument)+'"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>':'')+'<fieldset data-step><legend>সদস্যের পরিচয়</legend><div class="member-fields">' +
-    '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="'+draftValue('number')+'" required'+feedback.number.attributes+'>'+feedback.number.text +
-    '<label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'"'+feedback.nid.attributes+'>'+feedback.nid.text+
-    '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="'+draftValue('name')+'" required'+feedback.name.attributes+'>'+feedback.name.text +
-    '<label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" value="'+draftValue('birth_on')+'" required>' +
-    '<label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="'+draftValue('joined_on',localReportDate.format(new Date()))+'" required></div></fieldset>' +
-    '<fieldset data-step><legend>ঠিকানা ও যোগাযোগ</legend><div class="member-fields"><label for="member-address">বর্তমান ঠিকানা</label><input id="member-address" name="current_address" maxlength="180" value="'+draftValue('current_address')+'" required>' +
-    '<label for="member-area">এলাকা (ঐচ্ছিক)</label><input id="member-area" name="area" maxlength="80" value="'+draftValue('area')+'">'+
-    '<label for="member-permanent">স্থায়ী ঠিকানা</label><input id="member-permanent" name="permanent_address" maxlength="180" value="'+draftValue('permanent_address')+'" required>' +
-    '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" value="'+draftValue('mobile')+'" inputmode="tel" maxlength="20" required'+feedback.mobile.attributes+'>'+feedback.mobile.text +
-    '</div></fieldset><fieldset data-step><legend>নমিনির তথ্য</legend><div class="member-fields"><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required>' +
-    '<label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" value="'+draftValue('nominee_relationship')+'" required>' +
-    '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required'+feedback.nominee_mobile.attributes+'>'+feedback.nominee_mobile.text +
-    '</div></fieldset>' + officerStep + '<button type="submit">সদস্য যোগ করুন</button></form></details>' : '';
+  const officerField = assignable.length
+    ? '<label for="member-officer-assign">আদায়ের অফিসার (ঐচ্ছিক)</label>' +
+      '<select id="member-officer-assign" name="officer_id"><option value="">এখন বরাদ্দ নয় — পরে বরাদ্দ করুন</option>' +
+      assignable.map(item => '<option value="' + escapeHtml(item.id) + '"' +
+        (draft.get('officer_id') === String(item.id) ? ' selected' : '') + '>' +
+        escapeHtml(item.display_name || item.username) + ' · ' + officeRoles[item.role] + '</option>').join('') +
+      '</select><p class="member-meta">অফিসার বেছে দিলে সদস্য তৈরির সঙ্গেই বরাদ্দ হবে; না বাছলে পরে দ্রুত বরাদ্দ থেকে দেওয়া যাবে।</p>'
+    : '<p class="member-meta">' + (canAssign
+        ? 'বরাদ্দ দেওয়ার মতো সক্রিয় অফিসার এখন নেই — সদস্য তৈরি করে পরে বরাদ্দ করুন।'
+        : 'বরাদ্দের অনুমতি আপনার নেই — সদস্য তৈরি হলে অ্যাডমিন বা অনুমতিপ্রাপ্ত ম্যানেজার বরাদ্দ করবেন।') + '</p>';
+  const relationships = ['স্বামী','স্ত্রী','পিতা','মাতা','পুত্র','কন্যা','ভাই','বোন','অন্যান্য'];
+  const draftRelationship = draft.get('nominee_relationship') || '';
+  const relationshipOptions = [...new Set([...relationships, ...(draftRelationship ? [draftRelationship] : [])])]
+    .map(value => '<option value="' + escapeHtml(value) + '"' +
+      (draftRelationship === value ? ' selected' : '') + '>' + escapeHtml(value) + '</option>').join('');
+  // Storyboard beats 12-15: identity (with guardian) -> contact/address ->
+  // optional NID (skippable) -> nominee + officer. Without JS all four
+  // fieldsets stay visible and the same POST works.
+  const createForm = canCreate ? '<details' + (error || registrationNotice ? ' open' : '') + '><summary>নতুন সদস্য যোগ করুন</summary><ol class="member-steps"><li class="current">পরিচয়</li><li>যোগাযোগ ও ঠিকানা</li><li>NID (ঐচ্ছিক)</li><li>নমিনি ও অফিসার</li></ol><p class="draft-note"><span class="draft-chip" data-draft-chip hidden>✓ খসড়া সংরক্ষিত</span> ভুল ঘরে লাল রিং ও বাংলায় কারণ, সঠিক হলে সবুজ টিক।</p><form class="member-registration" data-stepped action="/members" method="post">' + (nidDocument ? '<input type="hidden" name="nid_document" value="' + escapeHtml(nidDocument) + '"><p role="status">NID-এর দুই পাশ যুক্ত আছে। সদস্য সংরক্ষণ করলে ছবিও নথিতে থাকবে।</p>' : '') +
+    '<fieldset data-step><legend>ধাপ ১/৪ · পরিচয়</legend><div class="member-fields">' +
+    '<label for="member-number">সদস্য নম্বর</label><input id="member-number" name="number" maxlength="32" value="' + draftValue('number') + '" required' + feedback.number.attributes + '>' + feedback.number.text +
+    '<label for="member-name">পূর্ণ নাম</label><input id="member-name" name="name" maxlength="100" value="' + draftValue('name') + '" required' + feedback.name.attributes + '>' + feedback.name.text +
+    '<label for="member-guardian">পিতা/স্বামীর নাম</label><input id="member-guardian" name="guardian_name" maxlength="120" value="' + draftValue('guardian_name') + '" required>' +
+    '<label for="member-birth">জন্মতারিখ</label><input id="member-birth" name="birth_on" type="date" value="' + draftValue('birth_on') + '" required>' +
+    '<label for="member-joined">যোগদানের তারিখ</label><input id="member-joined" name="joined_on" type="date" value="' + draftValue('joined_on', localReportDate.format(new Date())) + '" required></div></fieldset>' +
+    '<fieldset data-step><legend>ধাপ ২/৪ · যোগাযোগ ও ঠিকানা</legend><div class="member-fields">' +
+    '<label for="member-mobile">সদস্যের নিজের সচল মোবাইল</label><input id="member-mobile" name="mobile" type="tel" value="' + draftValue('mobile') + '" inputmode="tel" maxlength="20" required data-mobile-field' + feedback.mobile.attributes + '>' + feedback.mobile.text +
+    '<label for="member-address">বর্তমান ঠিকানা</label><input id="member-address" name="current_address" maxlength="180" value="' + draftValue('current_address') + '" required>' +
+    '<label for="member-area">এলাকা (ঐচ্ছিক)</label><input id="member-area" name="area" maxlength="80" value="' + draftValue('area') + '">' +
+    '<label class="permanent-same"><input type="checkbox" name="permanent_same" value="1" data-permanent-same' + (draft.get('permanent_same') === '1' ? ' checked' : '') + '> স্থায়ী ঠিকানা একই</label>' +
+    '<label for="member-permanent">স্থায়ী ঠিকানা</label><input id="member-permanent" name="permanent_address" maxlength="180" value="' + draftValue('permanent_address') + '" required>' +
+    '</div></fieldset>' +
+    '<fieldset data-step data-nid-step><legend>ধাপ ৩/৪ · NID (ঐচ্ছিক)</legend><div class="member-fields">' +
+    '<label for="member-nid">NID নম্বর <span class="optional-tag">ঐচ্ছিক</span></label><input id="member-nid" name="nid" inputmode="numeric" maxlength="17" value="' + draftValue('nid') + '"' + feedback.nid.attributes + '>' + feedback.nid.text +
+    '</div><p class="member-meta">NID এখন না থাকলে বাদ দিয়ে এগোনো যায়, পরে প্রোফাইল থেকে যোগ করবেন। ছবি ও NID ফোন থেকে পাঠাতে <a href="/members/nid">QR দিয়ে শুরু করুন</a>।</p>' +
+    '<button type="button" class="button-secondary" data-nid-skip>এখন না, পরে দেবো</button></fieldset>' +
+    '<fieldset data-step><legend>ধাপ ৪/৪ · নমিনি ও অফিসার</legend><div class="member-fields">' +
+    '<label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="' + draftValue('nominee_name') + '" required>' +
+    '<label for="nominee-relationship">সম্পর্ক</label><select id="nominee-relationship" name="nominee_relationship" required><option value="">সম্পর্ক বাছুন</option>' + relationshipOptions + '</select>' +
+    '<label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="' + draftValue('nominee_mobile') + '" inputmode="tel" maxlength="20" required data-mobile-field' + feedback.nominee_mobile.attributes + '>' + feedback.nominee_mobile.text +
+    officerField +
+    '</div></fieldset><button type="submit">সদস্য সংরক্ষণ</button></form></details>' : '';
   const filterParams = (showUnassigned,showIncomplete) => ({
     q:term,...(former?{former:'1'}:{}),...(mine?{mine:'1'}:{}),...(showUnassigned?{unassigned:'1'}:{}),...(showIncomplete?{incomplete:'1'}:{}),...(officerFilter?{officer:officerFilter}:{}),
   });
@@ -3982,8 +4972,9 @@ async function memberProfile(request,response,url) {
     const entry=memberRegistrationDetails(fields);
     if (!entry) return send(response,400,render('<p>জন্মতারিখ, যোগদানের তারিখ ও দুইটি ঠিকানা যাচাই করুন।</p><p><a href="'+path+'">প্রোফাইলে ফিরুন</a></p>'));
     const area=memberContactText(fields.get('area'),80);
-    const result=await query('UPDATE vidyanidhi.members SET (birth_on,joined_on,current_address,permanent_address,area)=('+
-      entry.map((value,index)=>sqlText(value)+(index<2?'::date':'')).concat(area?sqlText(area):'NULL').join(',')+') WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
+    const guardian=memberContactText(fields.get('guardian_name'),120);
+    const result=await query('UPDATE vidyanidhi.members SET (birth_on,joined_on,current_address,permanent_address,area,guardian_name)=('+
+      entry.map((value,index)=>sqlText(value)+(index<2?'::date':'')).concat(area?sqlText(area):'NULL',guardian?sqlText(guardian):'NULL').join(',')+') WHERE (society_id,id) IN (SELECT m.society_id,m.id '+scope+editPolicy+' FOR SHARE OF a) RETURNING id;');
     if (!result) return send(response,404,render('<p>সদস্য পাওয়া যায়নি অথবা অনুমতি বদলেছে।</p>'));
     return redirect(response,path+'&identity_saved=1');
   }
@@ -4025,7 +5016,7 @@ async function memberProfile(request,response,url) {
     if (!result) return send(response,404,render('<p>'+photoScopeMessage('member')+' ছবি মেয়াদের মধ্যে থাকলে বরাদ্দ/অনুমতি ঠিক করে আবার সংরক্ষণ করুন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     return redirect(response,path);
   }
-  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,right(m.national_id,4) AS nid_suffix,a.display_name AS operator_name,a.photo_bytes IS NOT NULL AS operator_photo,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
+  const row = await query("SELECT row_to_json(profile) FROM (SELECT m.full_name,m.member_number,m.guardian_name,m.mobile,m.nominee_mobile,m.nominee_name,m.nominee_relationship,m.birth_on::text,m.joined_on::text,m.current_address,m.permanent_address,m.area,m.status,right(m.national_id,4) AS nid_suffix,a.display_name AS operator_name,a.photo_bytes IS NOT NULL AS operator_photo,EXISTS (SELECT 1 FROM vidyanidhi.member_identity_documents d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS has_nid_document,m.photo_bytes IS NOT NULL AS photo," + managedMember + " AS can_manage_member," + ownAssignment + " AS own_assignment," +
     "(SELECT json_build_object('name',coalesce(o.display_name,o.username),'role',o.role,'manager',supervisor.display_name) FROM vidyanidhi.member_assignments x JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(x.society_id,x.officer_id) " +
     "LEFT JOIN vidyanidhi.staff_accounts supervisor ON (supervisor.society_id,supervisor.id)=(o.society_id,o.supervising_manager_id) "+
     "WHERE (x.society_id,x.member_id)=(m.society_id,m.id) AND x.released_at IS NULL ORDER BY x.id LIMIT 1) AS officer " + scope + ') profile;');
@@ -4051,7 +5042,8 @@ async function memberProfile(request,response,url) {
     'SELECT row_to_json(r) FROM (SELECT d.application_id::text AS id,d.principal_bdt::text AS principal,p.paid::text AS paid,due.installments,due.paid_installments,',
     'round(coalesce(d.legacy_principal_due,d.principal_bdt)+d.profit_bdt-p.paid,2)::text AS balance,',
     'round(greatest(due.past-p.paid,0),2)::text AS overdue,',
-    'round(greatest(due.through_today-greatest(due.past,p.paid),0),2)::text AS today,due.late_installments',
+    'round(greatest(due.through_today-greatest(due.past,p.paid),0),2)::text AS today,due.late_installments,',
+    '(SELECT coalesce(json_agg(w ORDER BY w.due_on),\'[]\'::json) FROM (SELECT due_on::text AS due_on,(running<=p.paid) AS paid FROM (SELECT due_on,sum(principal_bdt+profit_bdt) OVER(ORDER BY installment_no) AS running FROM vidyanidhi.loan_installments WHERE (society_id,application_id)=(d.society_id,d.application_id)) schedule ORDER BY due_on DESC LIMIT 12) w) AS weeks',
     'FROM vidyanidhi.disbursed_loans d CROSS JOIN LATERAL (SELECT coalesce(sum(amount_bdt),0) AS paid',
     "FROM vidyanidhi.loan_receipt_postings WHERE (society_id,application_id)=(d.society_id,d.application_id) AND purpose='repayment') p",
     'CROSS JOIN LATERAL (SELECT coalesce(sum(amount) FILTER (WHERE due_on<current_day),0) AS past,count(*) FILTER (WHERE running>p.paid AND due_on<current_day) AS late_installments,',
@@ -4087,6 +5079,7 @@ async function memberProfile(request,response,url) {
     '<button type="submit">ছবি সংরক্ষণ করুন</button></form>'+(access.photoSync?photoQrButton('member',id):'')+'</details>' : '';
   const identity = access.role==='credit_officer' && !canEdit?'':'<section class="profile-panel"><h3>নিবন্ধনের তথ্য</h3><dl>'+
     '<dt>জন্মতারিখ</dt><dd>'+memberDate(member.birth_on)+'</dd><dt>যোগদানের তারিখ</dt><dd>'+memberDate(member.joined_on)+'</dd>'+
+    '<dt>পিতা/স্বামীর নাম</dt><dd>'+escapeHtml(member.guardian_name??'তথ্য বাকি')+'</dd>'+
     '<dt>বর্তমান ঠিকানা</dt><dd>'+escapeHtml(member.current_address??'তথ্য বাকি')+'</dd>'+
     '<dt>স্থায়ী ঠিকানা</dt><dd>'+escapeHtml(member.permanent_address??'তথ্য বাকি')+'</dd><dt>এলাকা</dt><dd>'+escapeHtml(member.area??'দেওয়া হয়নি')+'</dd></dl>'+
     (url.searchParams.get('identity_saved')==='1'?'<p role="status">নিবন্ধনের তথ্য সংরক্ষিত হয়েছে।</p>':'')+
@@ -4095,6 +5088,7 @@ async function memberProfile(request,response,url) {
       '<label>যোগদানের তারিখ<input name="joined_on" type="date" value="'+escapeHtml(member.joined_on??'')+'" required></label>'+
       '<label>বর্তমান ঠিকানা<input name="current_address" value="'+escapeHtml(member.current_address??'')+'" maxlength="180" required></label>'+
       '<label>স্থায়ী ঠিকানা<input name="permanent_address" value="'+escapeHtml(member.permanent_address??'')+'" maxlength="180" required></label>'+
+      '<label>পিতা/স্বামীর নাম<input name="guardian_name" maxlength="120" value="'+escapeHtml(member.guardian_name??'')+'"></label>'+
       '<label>এলাকা (ঐচ্ছিক)<input name="area" maxlength="80" value="'+escapeHtml(member.area??'')+'"></label><button>তারিখ ও ঠিকানা সংরক্ষণ করুন</button></form></details>':'')+'</section>';
   const registered=url.searchParams.get('created')==='1' && !member.photo && canEdit?
     '<p role="status">সদস্য নিবন্ধিত হয়েছে। এখন সদস্যের ছবি যোগ করুন।</p>':'';
@@ -4169,7 +5163,7 @@ async function memberProfile(request,response,url) {
     (missingGroups.length?' · তথ্য বাকি':'')+'</h3>'+
     (missingGroups.length?'<p class="profile-incomplete">'+missingGroups.join(' এবং ')+' পূরণ করুন।</p>':'')+
     '<div class="profile-detail-grid">'+basicForm+form+identity+contact+statusForm+deleteForm+
-    (access.role==='admin' && member.has_nid_document?'<section class="profile-panel"><h3>NID নথি</h3><p><a href="/members/nid-image?id='+id+'&amp;side=front">সামনের ছবি</a> · <a href="/members/nid-image?id='+id+'&amp;side=back">পেছনের ছবি</a></p></section>':'')+
+    nidFlipCard(member,id,access.role)+
       '</div></section>':'';
   const selectedTab=url.searchParams.get('tab');
   const wasEdited=['created','status_saved','basic_saved','identity_saved','contact_saved'].some(key=>url.searchParams.has(key));
@@ -4187,7 +5181,8 @@ async function memberProfile(request,response,url) {
   const extra = accounts || activeLoan ? '<div class="profile-grid">'+
     (accounts?'<section class="profile-panel"><h3>সঞ্চয় হিসাব</h3><ul>'+accounts+'</ul><a href="/members/savings?id='+id+'&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a></section>':'')+
     (activeLoan?'<section class="profile-panel"><h3>চলমান ঋণ</h3>'+loanSummary+'</section>':'')+'</div>':'';
-  const ledger=tab==='ledger'?memberLedgerTable(await memberLedger(scope,access.role!=='credit_officer'),moneyLabel):'';
+  const weekDots=activeLoan?profileWeekDots(activeLoan.weeks,localReportDate.format(new Date())):'';
+  const ledger=tab==='ledger'?weekDots+memberLedgerTable(await memberLedger(scope,access.role!=='credit_officer'),moneyLabel):'';
   const role=access.role;
   const operatorPath='/admin/officer?id='+session.accountId;
   const deskSession='<details class="desk-header-pop"><summary aria-label="অফিসের বিজ্ঞপ্তি">🔔</summary><div><a href="/office">অফিস ডেস্ক</a></div></details>'+
@@ -4215,6 +5210,43 @@ async function memberProfile(request,response,url) {
 // M3 profile ring: the installment fraction is real (paid/total from the
 // server loan query). Savings has no denominator, so it is shown as a plain
 // number next to the ring, never as an invented percentage.
+// Beat 24: last twelve installment weeks as dots. Green = that week's
+// installment is covered by repayments, red = due date passed unpaid,
+// grey = still ahead. Tooltip/aria carries the date and state.
+function profileWeekDots(weeks, today) {
+  const list = (Array.isArray(weeks) ? weeks : []).slice(-12);
+  if (!list.length) return '';
+  const day = new Intl.DateTimeFormat('bn-BD',{day:'numeric',month:'long',timeZone:'UTC'});
+  const dots = list.map(week => {
+    const state = week.paid ? 'paid' : week.due_on < today ? 'late' : 'upcoming';
+    const label = day.format(new Date(week.due_on + 'T00:00:00Z')) + ' · ' +
+      (state === 'paid' ? 'পরিশোধিত' : state === 'late' ? 'বাকি' : 'আসছে');
+    return '<button type="button" class="week-dot ' + state + '" title="' + escapeHtml(label) +
+      '" aria-label="' + escapeHtml(label) + '"></button>';
+  }).join('');
+  return '<section class="profile-panel week-dots-panel"><h3>বারো সপ্তাহের কিস্তি</h3>' +
+    '<div class="week-dots">' + dots + '</div>' +
+    '<p class="member-meta">সবুজ মানে সেই সপ্তাহের কিস্তি এসেছে, লাল মানে বাকি। বিন্দুতে ছোঁয়ালে তারিখ দেখুন।</p></section>';
+}
+// Beat 25: NID card flip. Images stay admin-only (existing rule); other
+// roles flip a masked card, so no new access is opened.
+function nidFlipCard(member, id, role) {
+  const front = role === 'admin' && member.has_nid_document
+    ? '<img src="/members/nid-image?id=' + escapeHtml(id) + '&amp;side=front" alt="NID সামনের দিক">'
+    : '<strong>জাতীয় পরিচয়পত্র</strong><span>' +
+      (member.nid_suffix ? '•••• ' + escapeHtml(member.nid_suffix) : 'তথ্য বাকি') + '</span>' +
+      '<small>' + escapeHtml(member.full_name || '') + '</small>';
+  const back = role === 'admin' && member.has_nid_document
+    ? '<img src="/members/nid-image?id=' + escapeHtml(id) + '&amp;side=back" alt="NID পেছনের দিক">'
+    : '<strong>পেছনের দিক</strong><span>' +
+      (member.has_nid_document ? 'ছবি শুধু অ্যাডমিন দেখতে পারেন।'
+        : 'NID ছবি এখনো যুক্ত হয়নি — QR দিয়ে পরে যোগ করুন।') + '</span>';
+  return '<section class="profile-panel nid-flip-panel"><h3>NID কার্ড</h3>' +
+    '<button type="button" class="nid-flip" aria-pressed="false" aria-label="NID কার্ড উল্টে দেখুন">' +
+    '<span class="nid-flip-inner"><span class="nid-face nid-front">' + front + '</span>' +
+    '<span class="nid-face nid-back">' + back + '</span></span></button>' +
+    '<p class="member-meta">কার্ডে ক্লিক করলে উল্টে পেছনের দিক দেখায়।</p></section>';
+}
 function profileRingPanel({paidInstallments=0,totalInstallments=0,savingsLabel=''}={}) {
   const bn=new Intl.NumberFormat('bn-BD');
   const total=Math.max(0,Number(totalInstallments)||0);
@@ -4257,7 +5289,8 @@ function memberRegistrationDetails(fields) {
   const birth=reportDate(fields.get('birth_on'));
   const joined=reportDate(fields.get('joined_on'));
   const address=memberContactText(fields.get('current_address'),180);
-  const permanent=memberContactText(fields.get('permanent_address'),180);
+  const permanent=fields.get('permanent_same')==='1' ? address
+    : memberContactText(fields.get('permanent_address'),180);
   return birth && joined && birth<joined && joined<=localReportDate.format(new Date()) && address && permanent?
     [birth,joined,address,permanent]:null;
 }
@@ -4386,6 +5419,8 @@ async function createMember(request, response, session, access) {
     return send(response,409,regPage('NID ছবির মেয়াদ শেষ। নতুন করে QR খুলুন অথবা তথ্য মিলিয়ে হাতে সংরক্ষণ করুন।',fields));
   }
   const area=memberContactText(fields.get('area'),80);
+  const guardian=memberContactText(fields.get('guardian_name'),120);
+  if (!guardian) return send(response,400,regPage('পিতা/স্বামীর নাম দিন।',fields));
   const invalid=(message,errors)=>send(response,400,regPage(message,fields,errors));
   if (nid===null) return invalid('NID নম্বরটি যাচাই করুন।',{nid:'NID নম্বর ১০, ১৩ বা ১৭ অঙ্কে দিন।'});
   if (!name || name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) ||
@@ -4422,8 +5457,8 @@ async function createMember(request, response, session, access) {
         'AND s.supervising_manager_id=' + session.accountId + ')) FOR SHARE OF s), ' +
         'stamp AS MATERIALIZED (SELECT clock_timestamp() AS at), '
       : '') +
-    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by, national_id, area) ' +
-    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).concat(registration.map((value,index)=>sqlText(value)+(index<2?'::date':''))).join(', ') + ', ' + session.accountId + ', '+(nid?sqlText(nid):'NULL')+','+(area?sqlText(area):'NULL')+' FROM actor ' +
+    'created AS (INSERT INTO vidyanidhi.members (society_id, member_number, full_name, mobile, nominee_mobile, nominee_name, nominee_relationship, birth_on, joined_on, current_address, permanent_address, registered_by, national_id, area, guardian_name) ' +
+    'SELECT society_id, ' + [number,name,mobile,nomineeMobile,nomineeName,relationship].map(sqlText).concat(registration.map((value,index)=>sqlText(value)+(index<2?'::date':''))).join(', ') + ', ' + session.accountId + ', '+(nid?sqlText(nid):'NULL')+','+(area?sqlText(area):'NULL')+','+sqlText(guardian)+' FROM actor ' +
     (officerId ? 'WHERE EXISTS(SELECT 1 FROM officer) ' : '') +
     'ON CONFLICT DO NOTHING RETURNING society_id,id) ' +
     (officerId
@@ -4523,6 +5558,23 @@ function renderMemberDirectory(rows, access, options) {
   const pagination = '<div class="directory-pagination"><span>'+(total?number.format((page-1)*memberDirectoryPageSize+1)+' থেকে '+number.format((page-1)*memberDirectoryPageSize+rows.length)+' দেখানো হচ্ছে (মোট '+number.format(total)+' জন)':'কোনো সদস্য পাওয়া যায়নি।')+
     '</span><nav aria-label="সদস্য তালিকার পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+
     pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'›'):'')+'</nav></div>';
+  // Beat 10: active filters as removable chips plus one clear-all.
+  const loanLabels = {regular:'নিয়মিত',overdue:'বকেয়া',no_loan:'ঋণহীন'};
+  const officerName = officers.find(item => item.id === filters.officer);
+  const chipDefs = [
+    filters.q ? ['খোঁজা: ' + filters.q, {q:''}] : null,
+    filters.loan ? ['অবস্থা: ' + (loanLabels[filters.loan] || filters.loan), {loan:''}] : null,
+    filters.incomplete ? ['অসম্পূর্ণ প্রোফাইল', {incomplete:''}] : null,
+    filters.officer ? ['অফিসার: ' + (officerName ? staffLabel(officerName) : filters.officer), {officer:''}] : null,
+    filters.unassigned ? ['বরাদ্দ হয়নি', {unassigned:''}] : null,
+    filters.former ? ['পুরোনো অবস্থা', {former:''}] : null,
+    filters.mine ? ['আমার বরাদ্দ', {mine:''}] : null,
+  ].filter(Boolean);
+  const filterChips = chipDefs.length ? '<nav class="filter-chips" aria-label="চালু ফিল্টার">' +
+    chipDefs.map(([label,change]) => '<a class="filter-chip" href="' + href({...change,page:''}) +
+      '" aria-label="' + escapeHtml(label) + ' ফিল্টার সরান">' + escapeHtml(label) +
+      ' <span aria-hidden="true">✕</span></a>').join('') +
+    '<a class="filter-chip filter-chip-clear" href="/members">✕ সব মুছুন</a></nav>' : '';
   const misc = (canRegister?'<a href="/members?register=1">হাতে নিবন্ধন</a> · <a href="/members/nid">NID ফাইল আপলোড</a>':'')+
     (role==='admin'?' · <a href="/members/import">পুরোনো সদস্য যোগ</a> · <a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a> · <a href="'+href({former:filters.former?'':'1'})+'">'+(filters.former?'সক্রিয় সদস্য':'পুরোনো অবস্থা')+'</a>':'')+
     (role==='manager'?' <a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>':'');
@@ -4536,7 +5588,7 @@ function renderMemberDirectory(rows, access, options) {
     '<div class="directory-hero'+(qr?'':' no-qr')+'"><div class="member-directory-stats">'+stats+'</div>'+qr+'</div>'+
     '<section class="directory-frame"><div class="directory-filters"><form action="/members" method="get">'+retainedFields+officerSelect+
     '<input type="search" name="q" maxlength="100" aria-label="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন" placeholder="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন…" value="'+escapeHtml(filters.q || '')+'"><button>খুঁজুন</button></form>'+
-    '<nav class="directory-segments liquid-tabs" data-motion="liquid-tab" data-vt="member-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav></div>'+
+    '<nav class="directory-segments liquid-tabs" data-motion="liquid-tab" data-vt="member-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav></div>'+filterChips+
     (tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map(([bn,en])=>'<th scope="col">'+bn+'<small>'+en+'</small></th>').join('')+
       '</tr></thead><tbody>'+tableRows+'</tbody></table></div>':'')+pagination+'</section>'+
     (misc?'<p class="member-meta">'+misc+'</p>':''), {directory:{action},deskSession,navActive:filters.view?'savings':''});
@@ -4816,10 +5868,12 @@ function normalizedAmount(value, allowZero = false) {
   return amount;
 }
 
-function collectionSuccess(receipt, amount, message, next) {
+function collectionSuccess(receipt, amount, message, next, receiver = '') {
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
-  return '<section class="collection-success" data-motion="receipt-print" aria-label="সফল আদায়"><span class="success-particles" aria-hidden="true">'+'<i></i>'.repeat(12)+'</span><p role="status"><strong><span class="collection-success-icon" aria-hidden="true">✓</span> ৳'+
-    money.format(Number(amount))+' আদায় সংরক্ষিত</strong> · '+escapeHtml(message)+'</p><div>'+
+  return '<section class="collection-success" data-motion="receipt-print" data-receipt="' + escapeHtml(receipt) +
+    '" data-receiver="' + escapeHtml(receiver) + '" aria-label="সফল আদায়"><span class="success-particles" aria-hidden="true">'+'<i></i>'.repeat(12)+'</span><p role="status"><strong><span class="collection-success-icon" aria-hidden="true">✓</span> ৳'+
+    money.format(Number(amount))+' আদায় সংরক্ষিত</strong> · রসিদ নং ' + bnNum(receipt) +
+    (receiver ? ' · গ্রহণ: ' + escapeHtml(receiver) : '') + (message ? ' · '+escapeHtml(message) : '') + '</p><div>'+
     '<a href="/print/receipt?id='+escapeHtml(receipt)+'">রসিদ দেখুন ও প্রিন্ট করুন</a>'+
     '<a href="'+next+'">পরের সদস্য বাছুন</a></div></section>';
 }
@@ -4959,13 +6013,13 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
     '<header class="collection-member-heading"><div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর · ' + escapeHtml(member.member_number) + '</p></div>' +
     (Number(member.installment_due)>0?'<span class="collection-due">পরের কিস্তির বাকি · ৳' + bnMoney.format(Number(member.installment_due)) + '</span>':'<span class="collection-due">বর্তমানে কিস্তির বকেয়া নেই</span>')+'</header>'+memberInfo+
     operatorIdentity +
-    (saved ? collectionSuccess(saved.id,saved.amount,message,'/collection?focus=search#collection-member-search') :
+    (saved ? collectionSuccess(saved.id,saved.amount,message,'/collection?focus=search#collection-member-search',member.operator_name || '') :
       message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
     '<form action="/members/collection?id=' + escapeHtml(member.id) + '" method="post">' +
     '<input type="hidden" name="request_id" value="' + escapeHtml(requestId) + '"><input type="hidden" name="assignment_id" value="'+escapeHtml(member.assignment_id)+'">' +
     (member.fund_due?'<label for="collection-purpose">আদায়ের খাত</label><select id="collection-purpose" name="purpose">'+
       '<option value="regular">কিস্তি / সঞ্চয়</option><option value="fund"'+(purpose==='fund'?' selected':'')+'>ঝুঁকি/বীমা তহবিল</option></select>':'')+
-    '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="20" value="'+escapeHtml(draftAmount)+'" required'+amountFeedback.attributes+'>'+amountFeedback.text+
+    '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="20" value="'+escapeHtml(draftAmount)+'" required'+(member.focusAmount?' autofocus':'')+amountFeedback.attributes+'>'+amountFeedback.text+
     '<div class="amount-presets" role="group" aria-label="দ্রুত পরিমাণ">' +
     (Number(member.installment_due)>0?'<button type="button" data-preset-amount="'+escapeHtml(member.installment_due)+'">কিস্তি ৳'+bnMoney.format(Number(member.installment_due))+'</button><button type="button" data-preset-amount="'+escapeHtml(Number(member.installment_due)*2)+'">২ কিস্তি</button>':'') +
     '<button type="button" data-preset-amount="500">৳৫০০</button><button type="button" data-preset-amount="1000">৳১,০০০</button></div>'+
@@ -5092,7 +6146,9 @@ async function memberCollection(request, response, url) {
         saved.savings_posted?'সঞ্চয়ে জমা হয়েছে।':'আদায় সংরক্ষণ হয়েছে।';
       message=breakdown+' রসিদ নম্বর '+saved.id+'।';
   }
-  return send(response, status, collectionPage(JSON.parse(member), records,
+  const memberData = JSON.parse(member);
+  memberData.focusAmount = url.searchParams.get('focus') === 'amount';
+  return send(response, status, collectionPage(memberData, records,
     status === 400 && validRequest ? requestId : randomUUID(), message, status >= 400, access.role, purpose,saved, fields?.get('amount')?.slice(0,20),
     fields && !amount ? message : ''));
 }
@@ -5156,7 +6212,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
         ? '<span class="directory-status regular">খাতায় পোস্ট হয়েছে</span>'
         : '<span class="directory-status overdue">পোস্ট বাকি (' + bn.format(Number(row.pending_count)) + ')</span>';
     return '<tr>' +
-      '<td data-label="অফিসার নাম ও পদবি"><span class="directory-pill">' + escapeHtml(roleBadge) + '</span> <strong>' + escapeHtml(row.email) + '</strong></td>' +
+      '<td data-label="অফিসার নাম ও পদবি"><span class="directory-pill">' + escapeHtml(roleBadge) + '</span> <strong>' + escapeHtml(row.display_name || 'নাম দেওয়া হয়নি') + '</strong></td>' +
       '<td data-label="সদস্য সংখ্যা">' + bn.format(Number(row.member_count || 0)) + ' জন সদস্য</td>' +
       '<td data-label="মোবাইল এন্ট্রি (৳)">' + taka(row.mobile_total) + '</td>' +
       '<td data-label="ডেস্কটপ এন্ট্রি (৳)">' + taka(row.desktop_total) + '</td>' +
@@ -5219,7 +6275,7 @@ async function dailyReport(request, response, url) {
     '  WHERE id = ' + session.accountId + ' AND enabled AND NOT password_change_required AND society_id = ' + singleSociety,
     '), scope AS (',
     '  SELECT c.id, c.amount_bdt, c.recorded_at, c.entry_source, a.officer_id, a.member_id,',
-    '    o.role, coalesce(o.display_name,o.username) AS email, m.full_name, m.member_number,',
+    '    o.role, coalesce(nullif(btrim(o.display_name),\'\'),\'নাম দেওয়া হয়নি\') AS display_name, m.full_name, m.member_number,',
     '    NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL) AS is_pending,',
     '    coalesce((SELECT sum(lp.amount_bdt) FROM vidyanidhi.loan_receipt_postings lp WHERE (lp.society_id,lp.collection_id)=(c.society_id,c.id) AND lp.purpose=\'repayment\'),0) AS installment_bdt,',
     '    coalesce((SELECT sum(lp.amount_bdt) FROM vidyanidhi.loan_receipt_postings lp WHERE (lp.society_id,lp.collection_id)=(c.society_id,c.id) AND lp.purpose=\'fund\'),0) AS fund_bdt,',
@@ -5233,12 +6289,12 @@ async function dailyReport(request, response, url) {
     pending?'  AND NOT EXISTS (SELECT 1 FROM vidyanidhi.journal_entries j WHERE (j.society_id,j.collection_id)=(c.society_id,c.id) AND j.posted_at IS NOT NULL)':
       '  AND c.recorded_at >= ('+daySql+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND c.recorded_at < (("+daySql+" + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')",
     '), staff_list AS (',
-    '  SELECT s.id, s.role, coalesce(s.display_name,s.username) AS email,',
+    '  SELECT s.id, s.role, coalesce(nullif(btrim(s.display_name),\'\'),\'নাম দেওয়া হয়নি\') AS display_name,',
     '    (SELECT count(*) FROM vidyanidhi.member_assignments ma JOIN vidyanidhi.members mm ON (mm.society_id,mm.id)=(ma.society_id,ma.member_id) WHERE (ma.society_id,ma.officer_id)=(s.society_id,s.id) AND ma.released_at IS NULL AND mm.status=\'active\') AS member_count',
     '  FROM vidyanidhi.staff_accounts s JOIN actor ON actor.society_id = s.society_id',
     "  WHERE (actor.role IN ('admin','manager') OR s.id = actor.id) AND ((s.enabled AND s.role IN ('manager','credit_officer')) OR EXISTS(SELECT 1 FROM scope c WHERE c.officer_id=s.id))",
     '), by_officer AS (',
-    '  SELECT st.email, st.role, st.member_count::text,',
+    '  SELECT st.display_name, st.role, st.member_count::text,',
     '    coalesce(sum(sc.amount_bdt),0)::text AS total,',
     "    coalesce(sum(sc.amount_bdt) FILTER (WHERE sc.entry_source='mobile'),0)::text AS mobile_total,",
     "    coalesce(sum(sc.amount_bdt) FILTER (WHERE sc.entry_source='desktop'),0)::text AS desktop_total,",
@@ -5250,11 +6306,11 @@ async function dailyReport(request, response, url) {
     '    count(sc.id)::text AS count,',
     '    count(sc.id) FILTER (WHERE sc.is_pending)::text AS pending_count',
     '  FROM staff_list st LEFT JOIN scope sc ON sc.officer_id = st.id',
-    '  GROUP BY st.id, st.email, st.role, st.member_count',
+    '  GROUP BY st.id, st.display_name, st.role, st.member_count',
     '), recent AS (',
     "  SELECT sc.id::text AS receipt, sc.amount_bdt::text AS amount, to_char(sc.recorded_at AT TIME ZONE 'Asia/Dhaka', '"+(pending?'YYYY-MM-DD HH24:MI':'HH24:MI')+"') AS time,",
     '    sc.full_name, sc.member_number, sc.recorded_at, sc.id,',
-    '    CASE WHEN c.recorded_by IS NOT NULL AND c.recorded_by <> sc.officer_id THEN coalesce(rec.display_name, rec.username) ELSE NULL END AS entered_by',
+    '    CASE WHEN c.recorded_by IS NOT NULL AND c.recorded_by <> sc.officer_id THEN coalesce(nullif(btrim(rec.display_name),\'\'),\'নাম দেওয়া হয়নি\') ELSE NULL END AS entered_by',
     '  FROM scope sc JOIN vidyanidhi.member_collections c ON (c.society_id,c.id)=('+singleSociety+',sc.id)',
     '  LEFT JOIN vidyanidhi.staff_accounts rec ON (rec.society_id,rec.id)=(c.society_id,c.recorded_by)',
     '  ORDER BY sc.recorded_at DESC, sc.id DESC LIMIT 50 OFFSET '+((page-1)*50),
@@ -5267,7 +6323,7 @@ async function dailyReport(request, response, url) {
     "  'pending_count', count(*) FILTER (WHERE is_pending)::text,",
     "  'pending_total', coalesce(sum(amount_bdt-savings_bdt-installment_bdt-fund_bdt) FILTER (WHERE is_pending), 0)::text,",
     "  'closed', EXISTS(SELECT 1 FROM vidyanidhi.cash_closings cc JOIN actor ON actor.society_id=cc.society_id WHERE cc.business_day>="+daySql+"),",
-    "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY by_officer.total::numeric DESC, by_officer.email), '[]'::json) FROM by_officer),",
+    "  'officers', (SELECT coalesce(json_agg(by_officer ORDER BY by_officer.total::numeric DESC, by_officer.display_name), '[]'::json) FROM by_officer),",
     "  'receipts', (SELECT coalesce(json_agg(recent ORDER BY recorded_at DESC,id DESC), '[]'::json) FROM recent)) FROM scope;",
   ].join('\n'),reportQueryOptions));
   return send(response, 200, dailyReportPage(date, report, access.role, '', pending, page));
@@ -5354,7 +6410,12 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+
     '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧',Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি। বরাদ্দ না হলে আদায় এন্ট্রি খুলবে না। '+(role==='admin'?'আগে সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।':'অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।'):'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য নেই। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই এখানে এন্ট্রি খুলবে।',
       term?'/collection':role==='admin'?'/members/quick-assignment':'/members',term?'সব সদস্য দেখুন':role==='admin'?'সদস্য বরাদ্দ করুন':'সদস্য তালিকা দেখুন'))+'</div>';
-  const todayAside = '<aside class="collection-col collection-today-card"><h2>আজকের তালিকা</h2><p class="collection-today-count">'+bn.format(collectedCount)+'/'+bn.format(report.rows.length)+'</p><p>জমা হয়েছে '+bn.format(collectedCount)+' জন · বাকি '+bn.format(remainingCount)+' জন</p><a href="/reports/daily?day='+date+'">আজকের রসিদ দেখুন</a></aside>';
+  const progressTotal = collectedCount + remainingCount;
+  const progressPct = progressTotal ? Math.round(collectedCount / progressTotal * 100) : 0;
+  const todayAside = '<aside class="collection-col collection-today-card"><h2>আজকের তালিকা</h2><p class="collection-today-count">'+bn.format(collectedCount)+'/'+bn.format(report.rows.length)+'</p>' +
+    '<div class="member-progress" role="progressbar" aria-label="আজ জমা দেওয়া সদস্যের অগ্রগতি" aria-valuemin="0" aria-valuemax="' + progressTotal +
+    '" aria-valuenow="' + collectedCount + '"><span style="--progress:' + progressPct + '%"></span></div>' +
+    '<p>জমা হয়েছে '+bn.format(collectedCount)+' জন · বাকি '+bn.format(remainingCount)+' জন</p><a href="/reports/daily?day='+date+'">আজকের রসিদ দেখুন</a></aside>';
   const hisabAside = '<aside class="collection-col collection-hisab-card"><h2>আমার আজকের হিসাব</h2><p class="collection-hisab-total">'+taka(report.total)+'</p><p>বাকি '+bn.format(remainingCount)+' জন</p>'+(notice||'')+'</aside>';
   return renderWorkspace('আদায় নিন','collection',role,summary+
     entryNotice+
@@ -5425,8 +6486,9 @@ async function collectionDesk(request,response,url) {
   const receipt = url.searchParams.get('receipt');
   let notice = '';
   if (validRecordId(receipt)) {
-    const saved=await query('SELECT c.amount_bdt::text FROM vidyanidhi.member_collections c JOIN vidyanidhi.member_assignments a ON (a.society_id,a.id)=(c.society_id,c.assignment_id) JOIN vidyanidhi.staff_accounts actor ON actor.society_id=c.society_id AND actor.id='+session.accountId+' WHERE actor.enabled AND NOT actor.password_change_required AND c.id='+receipt+' AND c.society_id='+singleSociety+' AND (actor.role IN (\'admin\',\'manager\') OR a.officer_id=actor.id)');
-    if(saved) notice=collectionSuccess(receipt,saved,'রসিদ নম্বর '+receipt+'।','/collection?focus=search#collection-member-search');
+    const saved=await query('SELECT c.amount_bdt::text,coalesce(nullif(btrim(rec.display_name),\'\'),nullif(btrim(off.display_name),\'\'),\'\') FROM vidyanidhi.member_collections c JOIN vidyanidhi.member_assignments a ON (a.society_id,a.id)=(c.society_id,c.assignment_id) JOIN vidyanidhi.staff_accounts actor ON actor.society_id=c.society_id AND actor.id='+session.accountId+' LEFT JOIN vidyanidhi.staff_accounts rec ON (rec.society_id,rec.id)=(c.society_id,c.recorded_by) LEFT JOIN vidyanidhi.staff_accounts off ON (off.society_id,off.id)=(a.society_id,a.officer_id) WHERE actor.enabled AND NOT actor.password_change_required AND c.id='+receipt+' AND c.society_id='+singleSociety+' AND (actor.role IN (\'admin\',\'manager\') OR a.officer_id=actor.id)');
+    if(saved) { const [savedAmount, receiver] = saved.split('|');
+      notice=collectionSuccess(receipt,savedAmount,'','/collection?focus=search#collection-member-search',receiver || ''); }
   }
   return send(response,200,collectionDeskPage(date,report,{...access,canCollect:canCollectFrom(request,access)},String(session.accountId),{
     today,officer,term,device:collectionDevice(request),notice,focusSearch:url.searchParams.get('focus')==='search',
@@ -6575,7 +7637,7 @@ function renderAllocationPreview() {
     const start = event => {
       if (reduced || (event.pointerType === 'mouse' && event.button !== 0)) return;
       hold.classList.add('holding');
-      timer=setTimeout(()=>{ hold.classList.remove('holding'); confirm(); },800);
+      timer=setTimeout(()=>{ hold.classList.remove('holding'); confirm(); },1000);
     };
     const stop=()=>{hold.classList.remove('holding');clearTimeout(timer);};
     hold.addEventListener('pointerdown',start);
@@ -6585,7 +7647,7 @@ function renderAllocationPreview() {
     hold.addEventListener('click',event=>{
       // Keyboard Enter/Space arrives as a click with detail 0 and confirms
       // at once; reduced motion confirms on any click. A pointer click
-      // after a short press must not submit — only the 800ms hold does.
+      // after a short press must not submit — only the 1000ms hold does.
       if (reduced || event.detail === 0) confirm();
     });
     wrap.append(pad,hold);
@@ -6907,7 +7969,12 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     return '<tr><td data-label="ভাউচার"><strong>' + expenseVoucherNo(row.id) + '</strong><small>' +
       bnDay(row.entry_day) + '</small></td>' +
       '<td data-label="খাত">' + escapeHtml(expenseHeadLabel(row.account_code)) +
-      '<small>' + escapeHtml(row.note) + '</small></td>' +
+      '<small>' + escapeHtml(row.note) + '</small>' +
+      (row.has_receipt_photo
+        ? '<a class="expense-receipt-thumb" href="/reports/expenses/receipt?id=' + escapeHtml(row.id) +
+          '"><img src="/reports/expenses/receipt?id=' + escapeHtml(row.id) +
+          '" alt="রসিদের ছবি" loading="lazy" width="72" height="72"></a>'
+        : '') + '</td>' +
       '<td data-label="মাধ্যম">' + (row.payment_method === 'bank' ? 'ব্যাংক' : 'নগদ') + '</td>' +
       '<td class="amount" data-label="টাকা">' + bnTaka(row.amount) + '</td>' +
       '<td data-label="অবস্থা"><span class="directory-pill">' + statusLabel[row.status] + '</span>' +
@@ -6915,7 +7982,7 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
       (actions.length ? '<div class="expense-actions">' + actions.join('') + '</div>' : '') + '</td></tr>';
   }).join('');
   const form = '<details class="expense-entry"' + (error ? ' open' : '') + '><summary>নতুন খরচ এন্ট্রি</summary>' +
-    '<form method="post" action="/reports/expenses" data-expense-form data-cash="' + escapeHtml(data.cash ?? 0) +
+    '<form method="post" action="/reports/expenses" enctype="multipart/form-data" data-expense-form data-cash="' + escapeHtml(data.cash ?? 0) +
     '" data-bank="' + escapeHtml(data.bank ?? 0) + '">' +
     '<input type="hidden" name="action" value="record">' +
     '<input type="hidden" name="request_id" value="' + randomUUID() + '">' +
@@ -6935,6 +8002,9 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     '</fieldset>' +
     '<label for="expense-note">নোট</label><input id="expense-note" name="note" maxlength="300" required value="' +
     escapeHtml(values.note || '') + '">' +
+    '<label for="expense-photo">রসিদের ছবি (ঐচ্ছিক)</label>' +
+    '<input id="expense-photo" name="photo" type="file" accept="image/jpeg,image/png">' +
+    '<p class="member-meta">JPG বা PNG, সর্বোচ্চ ২ মেগাবাইট। ছবি শুধু অ্যাডমিন ও ম্যানেজার দেখতে পারেন।</p>' +
     '</div>' +
     '<section class="expense-preview" aria-label="জার্নাল প্রাক্‌হিসাব"><h3>জার্নাল প্রাক্‌হিসাব</h3>' +
     '<table><thead><tr><th scope="col">খাত</th><th scope="col">ডেবিট</th><th scope="col">ক্রেডিট</th></tr></thead><tbody>' +
@@ -6981,10 +8051,25 @@ async function expenseVouchers(request, response, url) {
   const today = localReportDate.format(new Date());
   let error = '', notice = '', values = {};
   if (request.method === 'POST') {
-    if (!isFormPost(request)) return send(response, 403, render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
-    const fields = await readForm(request);
-    if (!fields) return send(response, 413, render('<p>ফরমের তথ্য অনেক বড়।</p>'));
-    const action = fields.get('action');
+    const multipart = sameOrigin(request) &&
+      request.headers['content-type']?.split(';')[0] === 'multipart/form-data';
+    if (!multipart && !isFormPost(request)) return send(response, 403, render('<p>অনুমোদন যাচাই করা যায়নি।</p>'));
+    let fields, receiptPhoto = null, receiptType = null;
+    if (multipart) {
+      const read = await readProfilePhoto(request, 2000000, {optional:true, fields:true});
+      if (read.status) {
+        error = 'রসিদের ছবি ২ মেগাবাইটের মধ্যে JPG বা PNG দিন, অথবা ছবি ছাড়া সংরক্ষণ করুন।';
+        fields = new URLSearchParams();
+      } else {
+        fields = read.fields;
+        receiptPhoto = read.photo;
+        receiptType = read.type;
+      }
+    } else {
+      fields = await readForm(request);
+      if (!fields) return send(response, 413, render('<p>ফরমের তথ্য অনেক বড়।</p>'));
+    }
+    const action = error ? '' : fields.get('action');
     const validKey = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
       .test(fields.get('request_id') ?? '');
     try {
@@ -7004,7 +8089,9 @@ async function expenseVouchers(request, response, url) {
         } else {
           await query('SELECT vidyanidhi.record_expense(' + singleSociety + ',' + session.accountId +
             ",'" + fields.get('request_id') + "'::uuid," + sqlText(day) + '::date,' +
-            sqlText(account) + ',' + sqlText(method) + ',' + amount + ',' + sqlText(note) + ');');
+            sqlText(account) + ',' + sqlText(method) + ',' + amount + ',' + sqlText(note) + ',' +
+            (receiptPhoto ? "decode('" + receiptPhoto.toString('base64') + "','base64')," + sqlText(receiptType)
+              : 'NULL,NULL') + ');', receiptPhoto ? {timeout:8000, maxBuffer:1024*1024} : undefined);
           return redirect(response, '/reports/expenses?saved=' +
             (Number(amount) > 5000 ? 'pending' : 'posted'));
         }
@@ -7032,7 +8119,7 @@ async function expenseVouchers(request, response, url) {
             "'::uuid," + sqlText(reason) + ');');
           return redirect(response, '/reports/expenses?saved=reversed');
         }
-      } else error = 'কাজটি বোঝা যায়নি। পাতা আবার খুলুন।';
+      } else if (!error) error = 'কাজটি বোঝা যায়নি। পাতা আবার খুলুন।';
     } catch (failure) {
       const messages = {
         '42501':'খরচ এন্ট্রি শুধু অ্যাডমিন ও ম্যানেজারের জন্য।',
@@ -7068,7 +8155,8 @@ async function expenseVouchers(request, response, url) {
     "'rows',(SELECT coalesce(json_agg(r ORDER BY r.pending_first DESC,r.id DESC),'[]'::json) FROM (",
     'SELECT e.id::text,e.entry_day::text,e.account_code,e.payment_method,e.amount::text,e.note,e.status,',
     'e.requested_by::text,coalesce(nullif(btrim(req.display_name),\'\'),req.username) AS requester,',
-    'e.journal_id::text,e.reverses_id::text,e.reversal_reason,e.decision_note,(e.status=\'pending\') AS pending_first',
+    'e.journal_id::text,e.reverses_id::text,e.reversal_reason,e.decision_note,(e.status=\'pending\') AS pending_first,',
+    'e.receipt_photo IS NOT NULL AS has_receipt_photo',
     'FROM actor JOIN vidyanidhi.expense_vouchers e USING(society_id)',
     'JOIN vidyanidhi.staff_accounts req ON (req.society_id,req.id)=(e.society_id,e.requested_by)',
     'ORDER BY (e.status=\'pending\') DESC,e.id DESC LIMIT 100) r)) FROM actor;',
@@ -7076,6 +8164,30 @@ async function expenseVouchers(request, response, url) {
   if (!data) return send(response, 403, render('<p>খরচ এন্ট্রি শুধু অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
   return send(response, error ? 400 : 200,
     expensePage(data, access.role, session.accountId, {error, notice, today, values}));
+}
+
+// Beat 54: receipt photo, admin/manager only (same scope as the voucher
+// list). Credit officers never receive the bytes.
+async function expenseReceiptPhoto(request, response, url) {
+  const session = activeSession(request);
+  if (!session) return redirect(response, '/login');
+  const access = await officerAccess(session);
+  if (!access) return redirect(response, '/login');
+  if (session.temporary || access.temporary) return redirect(response, '/password/change');
+  if (!['admin','manager'].includes(access.role)) {
+    return send(response, 403, render('<p>রসিদের ছবি শুধু অ্যাডমিন ও ম্যানেজারের জন্য।</p>'));
+  }
+  const id = url.searchParams.get('id');
+  if (!validRecordId(id)) return send(response, 404, '');
+  const image = await query(
+    'SELECT e.receipt_photo_type,encode(e.receipt_photo,\'base64\') FROM vidyanidhi.expense_vouchers e ' +
+    'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=e.society_id AND actor.id=' + session.accountId +
+    " AND actor.enabled AND NOT actor.password_change_required AND actor.role IN ('admin','manager')" +
+    ' WHERE e.society_id=' + singleSociety + ' AND e.id=' + id + ' AND e.receipt_photo IS NOT NULL;',
+    {maxBuffer: 4*1024*1024, timeout: 8000});
+  if (!image) return send(response, 404, '');
+  const [type, bytes] = image.split('|');
+  return send(response, 200, Buffer.from(bytes, 'base64'), type);
 }
 
 async function monthlyPayables(request,response,url) {
@@ -8074,7 +9186,7 @@ const auditLabels = {
   collection_recorded: 'আদায় নথিভুক্ত', savings_posted: 'সঞ্চয় পোস্ট',
   loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
   loan_second_approved: 'ঋণের দ্বিতীয় অনুমোদন', loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
-  staff_signed_in:'লগইন', staff_signed_out:'লগ আউট', staff_locked:'নিষ্ক্রিয়তায় লক', officer_switch:'অফিসার বদল', officer_created:'অফিসার অ্যাকাউন্ট তৈরি', permission_changed:'পারমিশন পরিবর্তন', officer_password_reset:'অফিসারের পাসওয়ার্ড রিসেট', officer_disabled:'অফিসার নিষ্ক্রিয়', officer_enabled:'অফিসার সক্রিয়', pin_set:'PIN সেট', pin_reset:'PIN রিসেট', pin_login_failed:'ভুল PIN',
+  staff_signed_in:'লগইন', staff_signed_out:'লগ আউট', staff_locked:'নিষ্ক্রিয়তায় লক', officer_switch:'অফিসার বদল', officer_created:'অফিসার অ্যাকাউন্ট তৈরি', permission_changed:'পারমিশন পরিবর্তন', officer_password_reset:'অফিসারের পাসওয়ার্ড রিসেট', officer_disabled:'অফিসার নিষ্ক্রিয়', officer_enabled:'অফিসার সক্রিয়', pin_set:'PIN সেট', pin_reset:'PIN রিসেট', pin_login_failed:'ভুল PIN', officer_switched:'অফিসার বদল (PIN)', office_device_marked:'অফিস পিসি চিহ্নিত', office_device_revoked:'অফিস পিসির চিহ্ন বাতিল', pin_issued:'অস্থায়ী PIN দেওয়া', pin_locked:'PIN লক', pin_unlocked:'PIN লক খোলা',
   settlement_proposed:'নিষ্পত্তির প্রস্তাব', settlement_approved:'নিষ্পত্তি অনুমোদন', settlement_rejected:'নিষ্পত্তি নাকচ',
   expense_recorded:'খরচ পোস্ট', expense_requested:'খরচ অনুমোদনের অনুরোধ', expense_approved:'খরচ অনুমোদন',
   expense_rejected:'খরচ নাকচ', expense_reversed:'খরচ বাতিল (উল্টো এন্ট্রি)',
@@ -8542,6 +9654,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
         // live session; signing in then revokes the previous browser token.
         if (existing && !existing.temporary && !targetRole && !email) return redirect(response,next||'/office');
         if (existing?.temporary) return redirect(response,'/password/change');
+        if (existing?.pinSetup) return redirect(response,'/office/pin/set');
         return send(response,200,loginPage('',targetRole,next,email));
       }
       if (request.method === 'POST') return await login(request,response,targetRole,next);
@@ -8572,6 +9685,10 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
         else await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+sqlText('staff_signed_out')+','+sqlText('logout')+' FROM vidyanidhi.staff_accounts WHERE id='+session.accountId+' AND society_id='+singleSociety+';');
       }catch{}}
       await revokeOfficeSession(request);
+      try {
+        const marked = await officeDevice(request);
+        if (marked) await query('DELETE FROM vidyanidhi.office_parked_sessions WHERE device_id=' + marked.id + ';');
+      } catch {}
       response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
       return redirect(response, loginPath(nextRole,'',nextEmail));
     }
@@ -8584,17 +9701,45 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (!lockSession || lockSession.temporary)
         return send(response,401,JSON.stringify({error:'expired'}),'application/json; charset=utf-8');
       const lockAccess = await officerAccess(lockSession);
-      if (!lockAccess?.sharedPc)
+      let marked = null;
+      try { marked = await officeDevice(request); } catch { marked = null; }
+      if (!marked && !lockAccess?.sharedPc)
         return send(response,403,JSON.stringify({error:'not-shared'}),'application/json; charset=utf-8');
       await loadOfficerIdentity(request,response,lockSession);
       const lockEmail = response.officeIdentity?.email || '';
-      // Deleting the staff session below cascades its photo transfers.
-      try{await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+sqlText('staff_locked')+','+sqlText('idle-lock')+' FROM vidyanidhi.staff_accounts WHERE id='+lockSession.accountId+' AND society_id='+singleSociety+';');}catch{}
+      // Deleting the staff session below cascades its photo transfers. On a
+      // marked PC the officer is parked first, so their PIN brings them back.
+      try{await query('INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id,id,'+sqlText('staff_locked')+','+sqlText(marked ? marked.label : 'idle-lock')+' FROM vidyanidhi.staff_accounts WHERE id='+lockSession.accountId+' AND society_id='+singleSociety+';');}catch{}
+      if (marked && !lockSession.pinSetup && switchableRole(lockAccess?.role)) {
+        try { await parkOfficer(marked, lockSession.accountId); } catch {}
+      }
       await revokeOfficeSession(request);
       response.setHeader('Set-Cookie', cookieName + '=' + cookieFlags + '; Max-Age=0');
-      return send(response,200,JSON.stringify({login:loginPath('','',lockEmail)}),'application/json; charset=utf-8');
+      return send(response,200,JSON.stringify({login:marked ? '/office/switch?lock=1' : loginPath('','',lockEmail)}),'application/json; charset=utf-8');
     }
     if (url.pathname === '/office/session') return await officeSessionStatus(request,response,url);
+    if (activeSession(request)?.pinSetup && url.pathname !== '/office/pin/set') {
+      return redirect(response,'/office/pin/set');
+    }
+    if (url.pathname === '/office/switch' && ['GET','POST'].includes(request.method)) {
+      return await officeSwitch(request,response,url);
+    }
+    if (url.pathname === '/office/pin/set' && ['GET','POST'].includes(request.method)) {
+      return await pinSet(request,response);
+    }
+    if (url.pathname === '/office/device/mark' && request.method === 'POST') {
+      return await deviceMark(request,response);
+    }
+    if (url.pathname === '/office/device/unmark' && request.method === 'POST') {
+      return await deviceUnmark(request,response,false);
+    }
+    if (url.pathname === '/office/device/revoke' && request.method === 'POST') {
+      return await deviceUnmark(request,response,true);
+    }
+    const staffPinRoute = /^\/office\/staff\/(\d+)\/pin(\/unlock)?$/.exec(url.pathname);
+    if (staffPinRoute && request.method === 'POST') {
+      return await staffPinIssue(request,response,staffPinRoute[1],Boolean(staffPinRoute[2]));
+    }
     if (url.pathname === '/office/alert-counts' && request.method==='GET') return await alertCounts(request,response);
     if (request.method === 'GET') response.officeReturn = officeReturnPath(request.url);
     const session = activeSession(request);
@@ -8639,6 +9784,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (url.pathname==='/reports/opening-balances/template' && request.method==='GET') return await openingTemplate(request,response,url);
     if (url.pathname === '/reports/opening-balances' && ['GET','POST'].includes(request.method)) return await openingBalanceReview(request,response);
     if (url.pathname === '/reports/monthly-payables' && ['GET','POST'].includes(request.method)) return await monthlyPayables(request,response,url);
+    if (url.pathname === '/reports/expenses/receipt' && request.method === 'GET') return await expenseReceiptPhoto(request,response,url);
     if (url.pathname === '/reports/expenses' && ['GET','POST'].includes(request.method)) return await expenseVouchers(request,response,url);
     if (url.pathname === '/reports/closing' && ['GET','POST'].includes(request.method)) return await closingOverview(request,response,url);
     if (url.pathname === '/reports/annual' && request.method === 'GET') return await annualAudit(request,response,url);
@@ -8676,8 +9822,16 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if (access.role==='admin') return redirect(response,adminDashboardPath);
       const date = localReportDate.format(new Date());
       const summary=await officeSummary(session,date);
+      let marked = null;
+      try { marked = await officeDevice(request); } catch { marked = null; }
+      const notices = {switched:'অফিসার বদল হয়েছে।', pinset:'আপনার PIN সেট হয়েছে।',
+        pinunlocked:'PIN-এর লক খোলা হয়েছে।'};
+      const deviceNotices = {marked:'এই পিসি অফিস পিসি হিসেবে চিহ্নিত হয়েছে।',
+        already:'এই পিসি আগেই চিহ্নিত আছে।', unmarked:'এই পিসির চিহ্ন তোলা হয়েছে।'};
+      const notice = notices[Object.keys(notices).find(key => url.searchParams.get(key) === '1')] ||
+        deviceNotices[url.searchParams.get('device')] || '';
       return send(response,200,officeDashboard(access.role,date,summary,session.accountId,
-        access.canRegister && access.photoSync,access.sharedPc));
+        access.canRegister && access.photoSync,access.sharedPc,marked,notice));
     }
     return send(response, 404, render('<p>পাতাটি পাওয়া যায়নি।</p>'));
   } catch (error) {
@@ -8705,4 +9859,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .catch(error => { console.error(error.message); process.exit(1); });
 }
 
-export { assertUtf8Encoding, phonePhotoPage, photoTransferDesktopPage, readProfilePhoto, officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberPage, memberMissingGroups, photoTransferProgress, securityHeaders, adminMasterPage, loginPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, officerPanel, cashbookPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, expensePage, receiptAmountWords, loanScheduleRows, loanDirectory, loanModuleFocus, memberProfileFocus, profileRingPanel, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, claimTransferredPhoto, loadPhotoTransfer, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };
+export { weakPin, normalizePin, pinSwitchPage, pinSetPage, temporaryPinPage, staffPinPanel, adminPinPanel, pinKeypadHash, assertUtf8Encoding, phonePhotoPage, photoTransferDesktopPage, readProfilePhoto, officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberPage, memberMissingGroups, photoTransferProgress, securityHeaders, adminMasterPage, loginPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, officerPanel, cashbookPage, dashboardInsight, sevenDayChart, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, setupSequence, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, expensePage, receiptAmountWords, loanScheduleRows, loanDirectory, loanModuleFocus, memberProfileFocus, profileRingPanel, profileWeekDots, nidFlipCard, moduleFocusPanel, officeDashboard, collectionPage, logoBytes, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, claimTransferredPhoto, loadPhotoTransfer, renderWorkspace, sectionNavigation, simpleNavigation, server, workspaceSecurityPolicy };

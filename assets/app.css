@@ -2471,3 +2471,151 @@ form.member-registration fieldset[data-step][hidden]{display:none}
 .audit-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.6rem;align-items:end;margin:1rem 0}
 .audit-filters label{font-weight:700}
 .audit-filters button{min-height:44px}
+
+/* Storyboard beats 5,6,8: whole KPI card clickable, 7-day bars, bell popover */
+.dashboard-kpis>div,.admin-kpis>div{position:relative}
+.dashboard-kpis dt a::after,.admin-kpis dt a::after{content:"";position:absolute;inset:0;border-radius:inherit}
+.dashboard-kpis small a,.admin-kpis small a{position:relative;z-index:1}
+.week-chart{background:#fff;border:1px solid #e3ece6;border-top:3px solid #d8b45f;border-radius:1.4rem;padding:1.2rem;box-shadow:0 18px 38px #07392c12;margin-top:1rem}
+.week-bars{display:flex;align-items:flex-end;gap:.6rem;min-height:9rem}
+.week-bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:.45rem;background:none;border:0;cursor:pointer;font:inherit;min-height:44px;padding:0}
+.week-bar span{display:block;width:min(2.6rem,80%);height:calc(var(--h)*1.05);min-height:.35rem;border-radius:.55rem .55rem .2rem .2rem;background:linear-gradient(180deg,#18c29c,#0a5c46);transform-origin:bottom}
+.week-bar:hover span,.week-bar:focus-visible span{background:linear-gradient(180deg,#e9c77a,#c9a24a)}
+.week-bar:focus-visible{outline:3px solid #c9a24a;outline-offset:2px;border-radius:.6rem}
+.week-bar small{color:#5b6b62;font-weight:700}
+.week-tooltip{color:#5b6b62;margin:.6rem 0 0}
+@media screen and (prefers-reduced-motion:no-preference){.week-bar span{animation:week-rise .7s cubic-bezier(.2,.8,.2,1) both}}
+@keyframes week-rise{from{transform:scaleY(0)}}
+.topbar-bell-wrap{position:relative}
+.topbar-bell-wrap summary{list-style:none;cursor:pointer}
+.topbar-bell-wrap summary::-webkit-details-marker{display:none}
+.bell-popover{position:absolute;right:0;top:calc(100% + .6rem);z-index:80;width:min(20rem,86vw);background:#fff;border:1px solid #e3ece6;border-top:3px solid #d8b45f;border-radius:1.1rem;box-shadow:0 24px 50px #07392c26;padding:1rem}
+.bell-popover h2{font-size:1rem;margin:0 0 .6rem}
+.bell-popover ul{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
+.bell-popover a{display:flex;justify-content:space-between;gap:1rem;padding:.65rem .75rem;border-radius:.8rem;color:#07392c;text-decoration:none;font-weight:700}
+.bell-popover a:hover,.bell-popover a:focus-visible{background:#f2f8f3}
+@media print{.week-chart,.topbar-bell-wrap{display:none!important}}
+.filter-chips{display:flex;flex-wrap:wrap;gap:.5rem;margin:.7rem 0}
+.filter-chip{display:inline-flex;align-items:center;gap:.4rem;min-height:44px;padding:.45rem .9rem;border-radius:999px;background:#e7f2ec;color:#0a5c46;font-weight:800;text-decoration:none;border:1px solid #bcd8c8}
+.filter-chip:hover,.filter-chip:focus-visible{background:#d8ecdf}
+.filter-chip-clear{background:#fff8e6;color:#7a5a12;border-color:#e3cf96}
+.field-tick{display:inline-grid;place-items:center;width:1.5rem;height:1.5rem;border-radius:50%;background:#0a8a68;color:#fff;font-weight:900;margin-left:.4rem;vertical-align:middle}
+.field-live-error{color:#c0392b;font-weight:700;margin:.3rem 0}
+.draft-chip{display:inline-block;background:#dff2e6;color:#0a5c46;border-radius:999px;padding:.2rem .7rem;font-weight:800}
+.optional-tag{background:#fff8e6;color:#7a5a12;border-radius:999px;padding:.1rem .55rem;font-size:.85em;font-weight:800}
+.permanent-same{display:flex;gap:.5rem;align-items:center;min-height:44px;font-weight:700}
+fieldset.nid-folded{opacity:.55}
+fieldset.nid-folded .member-fields{filter:grayscale(1)}
+.week-dots{display:flex;gap:.55rem;flex-wrap:wrap}
+.week-dot{width:1.6rem;height:1.6rem;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 8px #07392c26;cursor:pointer;background:#d7e5dd;padding:0}
+.week-dot.paid{background:#0a8a68}.week-dot.late{background:#c0392b}.week-dot.upcoming{background:#d7e5dd}
+.week-dot:focus-visible{outline:3px solid #c9a24a;outline-offset:2px}
+@media screen and (prefers-reduced-motion:no-preference){.week-dot{animation:week-rise .5s ease both}}
+.nid-flip{display:block;width:min(22rem,100%);aspect-ratio:1.586;background:none;border:0;padding:0;cursor:pointer;perspective:900px;font:inherit}
+.nid-flip-inner{display:block;position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .62s cubic-bezier(.2,.8,.2,1)}
+.nid-flip.is-back .nid-flip-inner{transform:rotateY(180deg)}
+.nid-face{position:absolute;inset:0;display:flex;flex-direction:column;gap:.4rem;align-items:flex-start;justify-content:center;padding:1.1rem;border-radius:1rem;background:linear-gradient(150deg,#07392c,#0a5c46);color:#fff;border:1px solid #d8b45f88;backface-visibility:hidden;overflow:hidden;text-align:left}
+.nid-back{transform:rotateY(180deg)}
+.nid-face img{width:100%;height:100%;object-fit:cover;border-radius:.6rem}
+.nid-flip:focus-visible{outline:3px solid #c9a24a;outline-offset:3px;border-radius:1rem}
+@media (prefers-reduced-motion:reduce){.nid-flip-inner{transition:none}.week-dot{animation:none}}
+.expense-receipt-thumb{display:inline-block;margin-top:.45rem}
+.expense-receipt-thumb img{width:72px;height:72px;object-fit:cover;border-radius:.7rem;border:1px solid #d8b45f88}
+.session-island{position:sticky;top:.6rem;z-index:85;border-radius:999px;background:#04291fee;color:#fff;border:1px solid #d8b45f88;box-shadow:0 18px 44px #0006;display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;padding:.7rem 1.1rem}
+.session-island[hidden]{display:none}
+.session-island p{margin:0;font-weight:700}
+.session-island button{border-radius:999px;background:linear-gradient(135deg,#e9c77a,#c9a24a);color:#04291f;font-weight:900;border:0;min-height:44px;padding:.5rem 1rem;cursor:pointer}
+.session-island a{color:#f0d48a;font-weight:800}
+@media screen and (prefers-reduced-motion:no-preference){.session-island:not([hidden]){animation:island-in .55s cubic-bezier(.2,1.35,.3,1) both}}
+.member-progress{height:.8rem;border-radius:999px;background:#e6efe9;overflow:hidden;margin:.6rem 0}
+.member-progress span{display:block;height:100%;width:var(--progress,0%);border-radius:999px;background:linear-gradient(90deg,#0a5c46,#18c29c);transition:width .6s cubic-bezier(.2,.8,.2,1)}
+@media (prefers-reduced-motion:reduce){.member-progress span{transition:none}}
+
+/* PIN officer switch (storyboard beats 33-39, 49-53): marked-PC panel,
+   Bengali keypad, dot pop/shake, lock state, staff PIN list. */
+.pin-page{margin:0;min-height:100vh;font-family:var(--brand-font);color:var(--ink);
+  background:radial-gradient(44rem 26rem at 108% -12%,#12a37c2e,transparent 62%),
+  radial-gradient(36rem 22rem at -12% 108%,#c9a24a26,transparent 60%),
+  linear-gradient(160deg,#07392c,#03130e)}
+.pin-page-main{display:grid;place-items:center;padding:clamp(.8rem,3vw,2rem)}
+.pin-panel{width:min(100%,44rem);background:linear-gradient(180deg,#fff,#fbfdfc);
+  border:1px solid #fff;border-top:3px solid #c9a24a;border-radius:1.6rem;
+  box-shadow:0 2rem 5rem #0006,0 0 0 1px #c9a24a40;padding:clamp(1rem,3vw,2rem)}
+.pin-panel h1{margin:.2rem 0 .4rem;color:#083a2c;font-size:clamp(1.5rem,4vw,2.1rem)}
+.pin-device-chip{display:inline-flex;align-items:center;gap:.4rem;background:#e2f4ec;
+  color:#083a2c;border:1px solid #bfe3d2;border-radius:999px;padding:.35rem .9rem;font-weight:850}
+.pin-roster .pin-card{position:relative}
+.pin-card.is-selected{border-color:#c9a24a;box-shadow:0 0 0 3px #f0d48a88,0 16px 34px #07392c26}
+.pin-card.is-locked{filter:grayscale(.85);opacity:.72}
+.pin-badge{background:#eef6f1;color:#47645b;border-radius:999px;padding:.15rem .6rem;
+  font-size:.78rem;font-weight:800}
+.pin-badge-locked{background:#fbe9ec;color:#a82134}
+.pin-keypad-form{display:grid;justify-items:center;gap:.7rem;margin-top:1rem}
+.pin-who{margin:0;font-size:1.05rem}
+.pin-dots{display:flex;gap:.8rem;min-height:1.1rem}
+.pin-dots span{width:1.05rem;height:1.05rem;border-radius:50%;border:2px solid #7fa393;
+  background:transparent;transition:transform .18s cubic-bezier(.34,1.56,.64,1),background .18s}
+.pin-dots span.is-filled{background:#0a5c46;border-color:#0a5c46;transform:scale(1.25)}
+.pin-shake{animation:pin-shake .45s cubic-bezier(.36,.07,.19,.97)}
+.pin-shake span{border-color:#a82134}
+.pin-shake span.is-filled{background:#a82134}
+@keyframes pin-shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(3px)}
+  30%,50%,70%{transform:translateX(-5px)}40%,60%{transform:translateX(5px)}}
+.pin-field-label{font-weight:800;color:#083a2c}
+.pin-keypad-form input[data-pin-input]{width:min(100%,16rem);min-height:3.2rem;text-align:center;
+  font:inherit;font-size:1.4rem;letter-spacing:.5em;border:1.5px solid #7fa393;border-radius:1rem;
+  padding:.5rem .8rem;background:#fff;color:var(--ink)}
+.pin-keypad-form input[data-pin-input]:focus-visible{outline:3px solid #c9a24a;outline-offset:2px}
+.pin-keypad{display:grid;grid-template-columns:repeat(3,4.6rem);gap:.6rem;justify-content:center}
+.pin-keypad button{min-height:3.6rem;border-radius:1.1rem;border:1.5px solid #d7e5dd;background:#fff;
+  font:inherit;font-size:1.35rem;font-weight:850;color:#083a2c;cursor:pointer;
+  box-shadow:0 4px 14px #06231b14;transition:transform .15s,box-shadow .15s,background .15s}
+.pin-keypad button:hover,.pin-keypad button:focus-visible{transform:translateY(-2px);
+  box-shadow:0 10px 22px #06231b22;outline:3px solid #c9a24a66;outline-offset:1px}
+.pin-keypad button:active{transform:scale(.96);background:#e2f4ec}
+.pin-keypad .pin-enter{background:linear-gradient(135deg,#0a5c46,#12a37c);color:#fff;
+  border-color:#0a5c46;font-size:1.05rem}
+.pin-alt{margin:0;color:#47645b;text-align:center}
+.pin-alt a{color:#0a5c46;font-weight:850}
+.pin-logout{margin-top:1.2rem;text-align:center}
+.pin-logout button{min-height:44px;border-radius:999px;border:1.5px solid #d7e5dd;background:#fff;color:#083a2c;
+  font:inherit;font-weight:800;padding:.5rem 1.2rem;cursor:pointer}
+.temporary-pin{font-size:clamp(2.4rem,9vw,3.6rem);font-weight:950;letter-spacing:.18em;
+  text-align:center;color:#083a2c;background:#fbf6e7;border:2px dashed #c9a24a;
+  border-radius:1.2rem;padding:1rem;margin:1rem 0}
+.pin-done{display:inline-flex;min-height:3.2rem;align-items:center;border-radius:999px;
+  background:linear-gradient(135deg,#0a5c46,#12a37c);color:#fff;font-weight:900;
+  padding:.6rem 1.6rem;text-decoration:none}
+.staff-pin-panel{margin:1rem 0;padding:1rem;border:1px solid #d9e6dd;border-radius:1.5rem;
+  background:linear-gradient(145deg,#fff,#f4faf6)}
+.staff-pin-panel h2{margin:.1rem 0 .6rem}
+.staff-pin-list{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.5rem}
+.staff-pin-row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:space-between;
+  background:#fff;border:1px solid #e2ece5;border-radius:1rem;padding:.7rem .9rem}
+.staff-pin-row small{display:block;color:#5b6b62}
+.staff-pin-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.pin-issue summary{cursor:pointer;font-weight:850;color:#0a5c46;min-height:44px;
+  display:inline-flex;align-items:center;border:1.5px solid #bfe3d2;border-radius:999px;
+  padding:.35rem 1rem;background:#eef8f3}
+.pin-issue form{display:grid;gap:.6rem;margin-top:.6rem;max-width:22rem}
+.pin-issue label,.pin-mark-form label{display:grid;gap:.3rem;font-weight:750;color:#083a2c}
+.pin-issue input,.pin-mark-form input{min-height:2.9rem;font:inherit;border:1.5px solid #7fa393;
+  border-radius:.9rem;padding:.5rem .8rem;background:#fff;color:var(--ink)}
+.pin-issue input:focus-visible,.pin-mark-form input:focus-visible{outline:3px solid #c9a24a;outline-offset:1px}
+.pin-issue form button,.pin-mark-form button{min-height:3rem;border:0;border-radius:999px;
+  background:linear-gradient(135deg,#0a5c46,#12a37c);color:#fff;font:inherit;font-weight:900;cursor:pointer}
+.pin-mark-form{display:grid;gap:.7rem;max-width:24rem}
+.own-pin{margin:.8rem 0}
+.dashboard-notice{background:#e2f4ec;border:1px solid #bfe3d2;color:#083a2c;border-radius:1rem;
+  padding:.7rem 1rem;font-weight:800}
+@media (max-width:560px){
+  .pin-keypad{grid-template-columns:repeat(3,minmax(4rem,1fr));width:min(100%,18rem)}
+  .pin-panel{border-radius:1.2rem}
+  .staff-pin-row{align-items:flex-start}
+}
+@media (prefers-reduced-motion:reduce){
+  .pin-shake{animation:none}
+  .pin-dots span,.pin-keypad button{transition:none}
+  .pin-dots span.is-filled{transform:none}
+  .pin-keypad button:hover{transform:none}
+}

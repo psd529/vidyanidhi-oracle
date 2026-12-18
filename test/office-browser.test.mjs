@@ -863,6 +863,7 @@ test('video follow: expense preview, stepped member, carousel, dirty guard (CSP,
       'empty required fields block the next step');
     await page.locator('#member-number').fill('TEST-99');
     await page.locator('#member-name').fill('পরীক্ষার সদস্য');
+    await page.locator('#member-guardian').fill('পরীক্ষার অভিভাবক');
     await page.locator('#member-birth').fill('1990-01-01');
     await page.locator('[data-step-next]').click();
     assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ২ \/ ৪/);
@@ -906,6 +907,89 @@ test('video follow: expense preview, stepped member, carousel, dirty guard (CSP,
     assert.equal(await np.locator('#member-officer-assign').count(), 1);
     await noJs.close();
 
+    assert.deepEqual(errors, [], 'no CSP or page errors');
+  } finally { await browser.close(); await new Promise(resolve => host.close(resolve)); }
+});
+
+test('storyboard: session island countdown, bell popover, search Esc, member chips form bits',
+  {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
+  const { chromium } = await import('playwright');
+  // 90 seconds left: inside the two-minute warning window at load.
+  const html = renderWorkspace('আজকের কাজ','office','manager','<p>কাজ</p>')
+    .replace('name="office-session" content=""','name="office-session" content="9:90000"')
+    .replace('data-shared-pc=""','data-shared-pc="1"');
+  const member = memberPage([], '', true, '', 1, false, 'admin', true, false,
+    new URLSearchParams(), false, false, false, 'তথ্য লিখুন।', '',
+    [{id:'7',username:'officer@example.test',display_name:'অফিসার তিন',role:'credit_officer',password_change_required:false}])
+    .replace('name="office-session" content=""','name="office-session" content="9:1800000"');
+  const assets = new Map([
+    ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
+    ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
+    ['/assets/vidyanidhi-seal.png',['image/png',logoBytes]],
+  ]);
+  const host = createServer((request,response) => {
+    const path = new URL(request.url,'http://localhost').pathname;
+    if (path === '/office/session')
+      return response.writeHead(200,{'content-type':'application/json'}).end('{"remaining":1800000}');
+    if (path === '/office/alert-counts')
+      return response.writeHead(200,{'content-type':'application/json'})
+        .end(JSON.stringify({'bell-new-members':2,'bell-loans':1,'bell-arrears':7}));
+    const asset = assets.get(path);
+    if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
+    response.writeHead(200,{'content-type':'text/html; charset=utf-8',
+      'content-security-policy':workspaceSecurityPolicy()}).end(path==='/member'?member:html);
+  });
+  const browser = await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME||undefined});
+  host.listen(0,'127.0.0.1'); await once(host,'listening');
+  const origin = 'http://127.0.0.1:' + host.address().port;
+  try {
+    const errors = [];
+    const page = await browser.newPage({viewport:{width:390,height:844}});
+    page.on('pageerror', e => errors.push(String(e)));
+    page.on('console', m => { if (m.type()==='error' && /Content Security Policy/i.test(m.text())) errors.push(m.text()); });
+    await page.goto(origin);
+    const island = page.locator('.session-island');
+    await island.waitFor({state:'visible'});
+    assert.match(await island.textContent(), /সেশন ২ মিনিটের মধ্যে শেষ হবে · বাকি ০১:[0-9০-৯]{2}/);
+    assert.match(await island.textContent(), /সেশন চালু রাখুন/);
+    const first = await island.textContent();
+    await page.waitForTimeout(1200);
+    assert.notEqual(await island.textContent(), first, 'countdown ticks every second');
+
+    // Bell popover lists real counts, zero queues hidden.
+    await page.locator('.topbar-bell').click();
+    await page.waitForFunction(() =>
+      document.querySelector('[data-bell-key="bell-arrears"] [data-bell-count]')?.textContent === '৭');
+    assert.equal(await page.locator('[data-bell-key="bell-expense"]').evaluate(n => n.hidden), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.topbar-bell-wrap').evaluate(n => n.open), false);
+
+    // Search Esc clears and blurs.
+    const search = page.locator('.topbar-search input[type="search"]');
+    await search.fill('১০৪৭');
+    await page.keyboard.press('Escape');
+    assert.equal(await search.inputValue(), '');
+
+    // Member form bits: tick, mobile live error, draft chip, permanent
+    // mirror, NID skip folds to the last step.
+    await page.goto(origin + '/member');
+    await page.locator('#member-number').fill('TEST-100');
+    await page.locator('#member-name').fill('পরীক্ষার সদস্য');
+    await page.locator('#member-guardian').fill('অভিভাবক');
+    await page.locator('#member-birth').fill('1990-01-01');
+    assert.equal(await page.locator('[data-draft-chip]').evaluate(n => n.hidden), false);
+    assert.ok(await page.locator('.field-tick:visible').count() >= 3, 'green ticks on correct fields');
+    await page.locator('[data-step-next]').click();
+    await page.locator('#member-mobile').fill('০১৮১২-৩৪৫');
+    assert.match(await page.locator('.field-live-error:visible').textContent(), /মোবাইল নম্বর ঠিক নয়/);
+    await page.locator('#member-mobile').fill('০১৮১২৩৪৫৬৭৮');
+    assert.equal(await page.locator('.field-live-error:visible').count(), 0);
+    await page.locator('#member-address').fill('পূর্বপাড়া');
+    await page.locator('[data-permanent-same]').check();
+    assert.equal(await page.locator('#member-permanent').inputValue(), 'পূর্বপাড়া');
+    await page.locator('[data-step-next]').click();
+    await page.locator('[data-nid-skip]').click();
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ৪ \/ ৪/);
     assert.deepEqual(errors, [], 'no CSP or page errors');
   } finally { await browser.close(); await new Promise(resolve => host.close(resolve)); }
 });

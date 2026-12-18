@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberPage, memberMissingGroups, photoTransferProgress, securityHeaders, loginPage, adminMasterPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, cashbookPage, collectionPage, dashboardInsight, dailyReportPage, renderMemberDirectory, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, expensePage, loanScheduleRows, receiptAmountWords, loanDirectory, loanModuleFocus, memberProfileFocus, profileRingPanel, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, officeSessionHash, readForm, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
+import { officerSwitchPanel, acquireCheckSlot, releaseCheckSlot, bnNum, bnTaka, bnDay, bnDateTime, assignmentPage, memberPage, memberMissingGroups, photoTransferProgress, securityHeaders, loginPage, adminMasterPage, databaseName, tesseractUnavailable, settlementProfitCap, termDepositSettlementPage, cashbookPage, collectionPage, dashboardInsight, sevenDayChart, dailyReportPage, renderMemberDirectory, renderWorkspace, collectionDenialMessage, collectionChangeNote, monthlyChart, closingModuleFocus, collectionDeskPage, depositModuleFocus, expenseModuleFocus, expensePage, loanScheduleRows, receiptAmountWords, loanDirectory, loanModuleFocus, memberProfileFocus, profileRingPanel, profileWeekDots, nidFlipCard, officeDashboard, officerPanel, setupSequence, mobileWorkspaceNavigation, normalizedAmount, readProfilePhoto, officeSessionHash, readForm, startPhotoTransfer, transferredPhoto, consumeTransferredPhoto, sectionNavigation, simpleNavigation, server } from '../server.mjs';
 
 test('accepts Bangla digits and valid groups without changing paisa', () => {
   for (const [value, expected] of [['৫০০','500'], ['12,500','12500'], ['১২,৫০,০০০.৫০','1250000.50']]) {
@@ -305,9 +305,13 @@ test('screenshot sidebar is simple eight items', () => {
   }
 });
 
-test('simple login options, no PIN, 5-6 digit password accepted', () => {
+test('simple login options, PIN only switches on a marked PC, 5-6 digit password accepted', () => {
   const src = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(src, /PIN দিয়ে লগইন|pin-login|\/pin\/set|\/office\/switch/);
+  // Owner approved PIN switch (storyboard note 5) on 2026-12-18: the login
+  // form itself stays email/password only, PIN never logs anyone in.
+  assert.doesNotMatch(loginPage(), /name="pin"|PIN দিয়ে লগইন/);
+  assert.match(src, /url\.pathname === '\/office\/switch'/);
+  assert.match(src, /PIN শুধু চিহ্নিত অফিস পিসিতে চলে/);
   assert.match(src, /অফিসের ইমেইল[\s\S]*password-toggle[\s\S]*এই পিসিতে মনে রাখুন[\s\S]*লগইন করুন[\s\S]*পাসওয়ার্ড ভুলে গেছেন/);
   assert.match(src, /৫-৬ অঙ্কের পাসওয়ার্ড হলেও চলবে/);
 });
@@ -315,7 +319,7 @@ test('simple login options, no PIN, 5-6 digit password accepted', () => {
 test('brief fixes: emergency column, allocation tick, denial reasons, tab counts, aday figures', async () => {
   const daily = dailyReportPage('2026-12-15', {
     total:'3187.50', count:'3', mobile_total:'0', desktop_total:'3187.50', members_count:'3', pending_count:'0', closed:false,
-    officers:[{email:'রহিম',role:'credit_officer',member_count:4,total:'3187.50',mobile_total:'0',desktop_total:'3187.50',
+    officers:[{display_name:'রহিম',role:'credit_officer',member_count:4,total:'3187.50',mobile_total:'0',desktop_total:'3187.50',
       savings_total:'2400',installment_total:'700',emergency_total:'87.50',pending_count:'0'}],
     receipts:[],
   }, 'admin');
@@ -367,13 +371,13 @@ test('brief fixes: emergency column, allocation tick, denial reasons, tab counts
   assert.match(source, /if\(!allocationConfirmed\(fields\)\)return send\(response,400/);
   assert.match(source, /checkbox\.name = 'allocation_confirmed'/);
   assert.match(source, /count\(\*\) FILTER \(WHERE state\.loan_state='overdue'\)/);
-  assert.doesNotMatch(source, /PIN দিয়ে লগইন|pin-login/);
+  assert.doesNotMatch(loginPage(), /name="pin"/);
 });
 
 test('report correctness: pending and unknown source reconcile, fund split, locked cashbook day', () => {
   // Officer total 1000 = mobile 400 + desktop 400 + unknown 200
   //                      = savings 300 + installment 200 + fund 100 + pending 400.
-  const officer={email:'রহিম',role:'credit_officer',member_count:4,total:'1000',mobile_total:'400',
+  const officer={display_name:'রহিম',role:'credit_officer',member_count:4,total:'1000',mobile_total:'400',
     desktop_total:'400',unknown_total:'200',savings_total:'300',installment_total:'200',
     emergency_total:'100',pending_total:'400',pending_count:'1'};
   assert.equal(400+400+200,Number(officer.total));
@@ -572,9 +576,10 @@ test('permission audit gaps, required DB name, tesseract language pack', () => {
   assert.match(source,/':supervising_manager:' \+/);
   assert.match(source,/sqlText\(id\+":"\+kind\+":"\+allowed\)/);
   assert.match(source,/collection\?'collection':'register'/);
-  // officer_switched was never emitted; the dead label is gone and unknown
-  // historical event types fall back to their raw name instead of "undefined".
-  assert.doesNotMatch(source,/officer_switched/);
+  // officer_switched is emitted by the PIN switch (migration 072) with its
+  // label; unknown historical event types fall back to their raw name.
+  assert.match(source,/officer_switched:'অফিসার বদল \(PIN\)'/);
+  assert.match(source,/pinAudit\(targetId, 'officer_switched'/);
   assert.match(source,/auditLabels\[row\.event_type\] \|\| row\.event_type/);
 
   // No silent default database: missing env is a clear startup error.
@@ -893,6 +898,34 @@ test('expense page: heads, journal preview, own-voucher and action rules', () =>
   assert.match(other,/অনুমোদন ও পোস্ট করুন/);
   assert.match(other,/নাকচের কারণ/);
   assert.match(other,/EXP-000003/);
+  // Beat 54: receipt photo input on the multipart form, thumbnail in rows.
+  assert.match(own,/enctype="multipart\/form-data"/);
+  assert.match(own,/name="photo" type="file" accept="image\/jpeg,image\/png"/);
+  const withPhoto = expensePage({...data,rows:[{...data.rows[0],has_receipt_photo:true}]},
+    'manager','9',{today:'2026-12-18'});
+  assert.match(withPhoto,/expense-receipt-thumb[\s\S]*?\/reports\/expenses\/receipt\?id=3/);
+});
+
+test('multipart reader returns text fields beside an optional photo', async () => {
+  const boundary = '----testboundary';
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
+    Buffer.alloc(4), Buffer.from('IHDR'), Buffer.alloc(16)]);
+  const body = Buffer.concat([
+    Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="note"\r\n\r\nভাড়া রসিদ\r\n'),
+    Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="photo"; filename="r.png"\r\nContent-Type: image/png\r\n\r\n'),
+    png, Buffer.from('\r\n--'+boundary+'--\r\n'),
+  ]);
+  const request = {headers:{'content-type':'multipart/form-data; boundary='+boundary},
+    async *[Symbol.asyncIterator]() { yield body; }};
+  const read = await readProfilePhoto(request, 2000000, {optional:true, fields:true});
+  assert.equal(read.type, 'image/png');
+  assert.equal(read.fields.get('note'), 'ভাড়া রসিদ');
+  const empty = {headers:{'content-type':'multipart/form-data; boundary='+boundary},
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="photo"; filename=""\r\n\r\n\r\n--'+boundary+'--\r\n');
+    }};
+  const noPhoto = await readProfilePhoto(empty, 2000000, {optional:true, fields:true});
+  assert.equal(noPhoto.photo, null);
 });
 
 test('officer collection bars are proportional on admin and manager dashboards', async () => {
@@ -924,8 +957,84 @@ test('officer collection bars are proportional on admin and manager dashboards',
   assert.match(manager,/--bar:100%/);
   assert.match(manager,/--bar:25%/);
   assert.match(manager,/খরচ অনুমোদন/);
+  // Beats 5,6,8: KPI card links, seven-day bars with taka labels, bell list.
+  assert.match(manager,/dashboard-kpis[\s\S]*?<a href="\/reports\/daily">আজকের মোট আদায়<\/a>/);
+  assert.match(manager,/week-chart/);
+  assert.match(manager,/class="week-bar"[^>]*title="[^"]*৳১২,৫০০"/);
+  assert.match(manager,/data-bell-key="bell-arrears"/);
+  assert.match(manager,/আজকের নতুন সদস্য নিবন্ধন/);
+  assert.equal((sevenDayChart(Array.from({length:9},(_,i)=>({day:'2026-12-'+String(10+i),amount:i*100})))
+    .match(/class="week-bar"/g)||[]).length,7,'only the last seven days');
   const source = await import('node:fs').then(fs => fs.readFileSync(new URL('../server.mjs', import.meta.url), 'utf8'));
   assert.doesNotMatch(source,/weeklyChart|admin-trend|desk-chart/);
+});
+
+test('member directory filter chips remove one filter or clear all (beat 10)', () => {
+  const html = renderMemberDirectory([], {role:'manager',canRegister:true,canAssign:true,canCollect:true,canEdit:true,sharedPc:true},
+    {page:1, filters:{q:'১০৪৭',loan:'overdue',officer:'7'}, officers:[{id:'7',display_name:'অফিসার তিন',role:'credit_officer',member_count:3}],
+     operator:{}, accountId:'9', qrReady:false, tabCounts:{all:0,regular:0,overdue:0,no_loan:0,incomplete:0}});
+  assert.match(html,/filter-chips/);
+  assert.match(html,/অবস্থা: বকেয়া/);
+  assert.match(html,/অফিসার: অফিসার তিন/);
+  assert.match(html,/href="\/members">✕ সব মুছুন<\/a>/);
+  const plain = renderMemberDirectory([], {role:'manager',canRegister:true,canAssign:true,canCollect:true,canEdit:true,sharedPc:true},
+    {page:1, filters:{}, officers:[], operator:{}, accountId:'9', qrReady:false, tabCounts:{}});
+  assert.doesNotMatch(plain,/filter-chips/);
+});
+
+test('profile twelve-week dots and NID flip card (beats 24,25)', () => {
+  const weeks = Array.from({length:14},(_,i)=>({due_on:'2026-09-'+String(i+1).padStart(2,'0'),paid:i<10}));
+  const dots = profileWeekDots(weeks,'2026-09-13');
+  assert.equal((dots.match(/class="week-dot /g)||[]).length,12);
+  assert.match(dots,/week-dot late[^>]*বাকি/);
+  assert.match(dots,/week-dot paid[^>]*পরিশোধিত/);
+  const masked = nidFlipCard({full_name:'পরীক্ষার সদস্য',nid_suffix:'1234',has_nid_document:true},'5','manager');
+  assert.match(masked,/nid-flip/);
+  assert.doesNotMatch(masked,/nid-image/,'manager never gets NID image URLs');
+  const admin = nidFlipCard({full_name:'পরীক্ষার সদস্য',nid_suffix:'1234',has_nid_document:true},'5','admin');
+  assert.match(admin,/side=front/);
+  assert.match(admin,/side=back/);
+});
+
+test('collection success receiver, amount autofocus, member progress (beats 43,45,46,47)', async () => {
+  const member = {id:'11',assignment_id:'21',full_name:'পরীক্ষার সদস্য',member_number:'TEST-11',
+    installment_due:'500',arrears_count:1,loan_remaining:'4500',savings_balance:'1000',
+    operator_name:'অফিসার তিন',focusAmount:true};
+  const page = collectionPage(member,[],undefined,'কিস্তিতে জমা হয়েছে।',false,'credit_officer','regular',
+    {id:'852',amount:500});
+  assert.match(page,/রসিদ নং ৮৫২ · গ্রহণ: অফিসার তিন/);
+  assert.match(page,/data-receipt="852"/);
+  assert.match(page,/id="amount"[^>]*autofocus/);
+  const source = await import('node:fs').then(fs => fs.readFileSync(new URL('../server.mjs', import.meta.url), 'utf8'));
+  assert.match(source,/confirm\(\); \},1000\);/,'hold is one full second');
+  assert.match(source,/focus=amount#amount/,'sheet goes to the amount field');
+  const desk = collectionDeskPage('2026-12-15', {
+    display_name:'অফিসার তিন',has_photo:false,mobile:0,total:'500',members:2,
+    officers:[{id:'7',role:'credit_officer',display_name:'অফিসার তিন',members:2}],
+    rows:[
+      {id:'11',assignment_id:'21',officer_id:'7',officer_name:'অফিসার তিন',full_name:'এক',member_number:'T-1',has_photo:false,loan_cycles:1,due:null,receipt_id:'9',entry_source:'mobile',installment_total:'500',savings_total:'0',eligible:true},
+      {id:'12',assignment_id:'22',officer_id:'7',officer_name:'অফিসার তিন',full_name:'দুই',member_number:'T-2',has_photo:false,loan_cycles:1,due:null,receipt_id:null,entry_source:null,installment_total:'0',savings_total:'0',eligible:true},
+    ]}, {role:'credit_officer',canCollect:true,sharedPc:true}, '7',
+    {today:'2026-12-15',officer:'',term:'',device:'mobile',notice:''});
+  assert.match(desk,/role="progressbar"[^>]*aria-valuemax="2"[^>]*aria-valuenow="1"/);
+  assert.match(desk,/--progress:50%/);
+  assert.match(desk,/জমা হয়েছে ১ জন · বাকি ১ জন/);
+});
+
+test('daily report shows display name, printable reports list (beats 61,62)', async () => {
+  const daily = dailyReportPage('2026-12-15', {
+    total:'500',count:'1',mobile_total:'0',desktop_total:'500',members_count:'1',pending_count:'0',closed:false,
+    officers:[{display_name:'অফিসার তিন',role:'credit_officer',member_count:2,total:'500',mobile_total:'0',
+      desktop_total:'500',savings_total:'0',installment_total:'500',emergency_total:'0',pending_count:'0'}],
+    receipts:[],
+  }, 'manager');
+  assert.match(daily,/অফিসার তিন/);
+  assert.doesNotMatch(daily,/@example|@gmail/,'no email in the daily report');
+  for (const active of ['arrears','annual','expenses']) {
+    const html = renderWorkspace('রিপোর্ট', active, 'manager', '<p>তালিকা</p>');
+    assert.match(html,/id="print-page"/, active + ' is printable');
+    assert.doesNotMatch(html,/motion-workspace/, active + ' has no motion');
+  }
 });
 
 test('new member form: four steps, officer dropdown only when assignable, JS-off complete', () => {
@@ -945,7 +1054,12 @@ test('new member form: four steps, officer dropdown only when assignable, JS-off
   assert.doesNotMatch(assignSelect,/value="10"/,'temporary-password officer is not assignable');
   assert.match(admin,/href="\/members\/nid">QR দিয়ে শুরু করুন/);
   // JS-off: every field is in the plain HTML, submit included.
-  for (const field of ['name="number"','name="current_address"','name="nominee_name"','name="officer_id"','সদস্য যোগ করুন'])
+  // Beats 12-15: guardian, permanent-same, optional NID skip, draft chip.
+  for (const field of ['name="guardian_name"','পিতা/স্বামীর নাম','name="permanent_same"','স্থায়ী ঠিকানা একই',
+      'data-nid-skip','এখন না, পরে দেবো','data-draft-chip','খসড়া সংরক্ষিত','data-mobile-field',
+      '<option value="স্বামী">স্বামী</option>','ধাপ ৩/৪ · NID (ঐচ্ছিক)','সদস্য সংরক্ষণ'])
+    assert.match(admin, new RegExp(field.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  for (const field of ['name="number"','name="current_address"','name="nominee_name"','name="officer_id"'])
     assert.match(admin, new RegExp(field.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   const managerNoAssign = memberPage([], '', true, '', 1, false, 'manager', false, false,
     new URLSearchParams(), false, false, false, '', '', officers);
