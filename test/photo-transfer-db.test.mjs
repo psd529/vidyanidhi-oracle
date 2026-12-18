@@ -334,6 +334,33 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
       profileUpload.toString('hex'),'the NID never overwrites the profile photo');
     assert.doesNotMatch(await (await get('/photo-transfer?key='+memberQr,admin)).text(),/তথ্য পড়ুন/);
 
+    // Expense QR feeds a draft receipt and does not expose it to other sessions.
+    assert.equal((await postForm('/photo-transfer/start',{kind:'expense'},officer)).status,403);
+    const expenseStart=await postForm('/photo-transfer/start',{kind:'expense'},admin);
+    assert.equal(expenseStart.status,200);
+    const expenseKey=(await expenseStart.json()).key;
+    assert.match(await (await get('/photo-transfer/phone?key='+expenseKey)).text(),/রসিদের ছবি তুলুন/);
+    const expensePhoto=jpeg('expense-receipt');
+    assert.equal((await upload(expenseKey,expensePhoto)).status,200);
+    assert.equal((await status(expenseKey,manager)).code,403);
+    assert.equal((await status(expenseKey,admin)).body.ready,true);
+    const file=await get('/photo-transfer/image?key='+expenseKey,admin);
+    assert.deepEqual(Buffer.from(await file.arrayBuffer()),expensePhoto);
+    const entry=await get('/reports/expenses',admin);
+    const requestId=/name="request_id" value="([^"]+)"/.exec(await entry.text())[1];
+    const day=sql("SELECT (now() AT TIME ZONE 'Asia/Dhaka')::date;");
+    const draft=new FormData();
+    for(const [field,value] of Object.entries({action:'record',request_id:requestId,day,account:'expense_5101_rent',method:'cash',amount:'6000',note:'QR test',confirm:'yes'}))draft.set(field,value);
+    draft.set('photo',new Blob([expensePhoto],{type:'image/jpeg'}),'receipt.jpg');
+    const saved=await fetch(running.origin+'/reports/expenses',{method:'POST',redirect:'manual',headers:{origin:running.origin,cookie:admin},body:draft});
+    assert.equal(saved.status,303);
+    const voucher=sql("SELECT id FROM vidyanidhi.expense_vouchers WHERE request_id='"+requestId+"';");
+    assert.ok(voucher);
+    const stored=await get('/reports/expenses/receipt?id='+voucher,admin);
+    assert.equal(stored.status,200);
+    assert.deepEqual(Buffer.from(await stored.arrayBuffer()),expensePhoto);
+    assert.equal((await get('/reports/expenses/receipt?id='+voucher,officer)).status,403);
+
     // Cap: 100 live transfers refuse a new start with 429.
     sql('INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary) ' +
       "SELECT lpad(to_hex(i),64,'0'),(SELECT id FROM vidyanidhi.societies)," + adminId +
