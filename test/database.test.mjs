@@ -234,7 +234,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       })});
     assert.equal(registration.status,303);
     assert.equal(sql("SELECT guardian_name FROM vidyanidhi.members WHERE member_number='GUARDIAN-TEST'"),'পরীক্ষার অভিভাবক');
-    const guardianProfile=await fetch(running.origin+registration.headers.get('location'),{headers:adminHeaders});
+    const guardianProfile=await fetch(running.origin+registration.headers.get('location')+'&tab=documents',{headers:adminHeaders});
     assert.equal(guardianProfile.status,200);
     assert.match(await guardianProfile.text(),/পরীক্ষার অভিভাবক/);
     const refusedAdminSwitch=await fetch(running.origin+'/login?switch=1',{method:'POST',headers:adminHeaders,

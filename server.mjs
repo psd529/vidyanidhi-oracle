@@ -4537,11 +4537,12 @@ async function memberProfile(request,response,url) {
     (access.role==='admin' && member.has_nid_document?'<section class="profile-panel"><h3>NID নথি</h3><p><a href="/members/nid-image?id='+id+'&amp;side=front">সামনের ছবি</a> · <a href="/members/nid-image?id='+id+'&amp;side=back">পেছনের ছবি</a></p></section>':'')+
       '</div></section>':'';
   const selectedTab=url.searchParams.get('tab');
-  const wasEdited=['created','status_saved','basic_saved','identity_saved','contact_saved'].some(key=>url.searchParams.has(key));
-  const tab=selectedTab==='cycles'?'cycles':(selectedTab==='documents' || wasEdited) && hasDetails?'documents':'ledger';
-  const tabs = [['ledger','লেনদেন'],['cycles','ঋণ চক্র'],...(hasDetails?[['documents','তথ্য ও নথি']]:[])];
-  const profileTabs='<nav class="member-profile-tabs" data-vt="member-profile-tabs" aria-label="সদস্য প্রোফাইল বিভাগ">'+tabs.map(([key,label])=>
-    '<a href="'+path+(key==='ledger'?'':'&amp;tab='+key)+(key==='documents'?'#documents':'')+'"'+(key===tab?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>';
+  const wasEdited=['status_saved','basic_saved','identity_saved','contact_saved'].some(key=>url.searchParams.has(key));
+  const tab=(selectedTab==='cycles'||selectedTab==='ledger'||selectedTab==='savings')?selectedTab:
+    (selectedTab==='documents' || wasEdited) && hasDetails?'documents':'overview';
+  const tabs = [['overview','সারসংক্ষেপ'],['savings','সঞ্চয়'],['cycles','ঋণ'],['ledger','লেনদেন'],...(hasDetails?[['documents','তথ্য ও নথি']]:[])];
+  const profileTabs='<nav class="member-profile-tabs liquid-tabs" data-vt="member-profile-tabs" aria-label="সদস্য প্রোফাইল বিভাগ">'+tabs.map(([key,label])=>
+    '<a href="'+path+(key==='overview'?'':'&amp;tab='+key)+(key==='documents'?'#documents':'')+'"'+(key===tab?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>';
   const meta = access.role==='credit_officer' && !canEdit ? '' :
     '<p>ফোন: '+(member.mobile?escapeHtml(member.mobile.slice(0,5))+'-XXXXXX':'তথ্য বাকি')+'</p>'+
     '<p>যোগদানের তারিখ: '+escapeHtml(memberDate(member.joined_on))+'</p>'+
@@ -4552,7 +4553,7 @@ async function memberProfile(request,response,url) {
   const extra = accounts || activeLoan ? '<div class="profile-grid">'+
     (accounts?'<section class="profile-panel"><h3>সঞ্চয় হিসাব</h3><ul>'+accounts+'</ul><a href="/members/savings?id='+id+'&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a></section>':'')+
     (activeLoan?'<section class="profile-panel"><h3>চলমান ঋণ</h3>'+loanSummary+'</section>':'')+'</div>':'';
-  const ledger=tab==='ledger'?memberLedgerTable(await memberLedger(scope,access.role!=='credit_officer'),moneyLabel):'';
+  const ledger=tab==='ledger'||tab==='overview'?memberLedgerTable(await memberLedger(scope,access.role!=='credit_officer'),moneyLabel):'';
   const role=access.role;
   const operatorPath='/admin/officer?id='+session.accountId;
   const deskSession='<details class="desk-header-pop"><summary aria-label="অফিসের বিজ্ঞপ্তি">🔔</summary><div><a href="/office">অফিস ডেস্ক</a></div></details>'+
@@ -4567,15 +4568,18 @@ async function memberProfile(request,response,url) {
   const factsPanel='<details class="dashboard-more profile-facts"><summary>আরও তথ্য দেখুন</summary><dl class="profile-metrics profile-facts-grid">'+profileFacts.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+(note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl></details>';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল — '+escapeHtml(member.member_number),'members',role,
     registered+(url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'')+
-    '<div class="member-profile"><section class="member-profile-overview"><div class="member-identity" data-motion="flip-target">'+photo+'<div><h2>'+escapeHtml(member.full_name)+'</h2>'+
-    '<p>ID: <bdi>'+escapeHtml(member.member_number)+'</bdi> '+memberStatusBadge(member.status)+'</p>'+meta+
+    '<div class="member-profile video-member-profile"><section class="member-profile-overview"><div class="member-identity" data-motion="flip-target">'+photo+'<div><h2>'+escapeHtml(member.full_name)+'</h2>'+
+    '<p>সদস্য নং <bdi>'+escapeHtml(member.member_number)+'</bdi> · '+escapeHtml(member.area||'এলাকা দেওয়া হয়নি')+' · '+escapeHtml(officerName)+' '+memberStatusBadge(member.status)+'</p>'+
     (canEdit&&access.photoSync?'<div class="profile-qr-actions">'+photoQrButton('member',id,'QR দিয়ে ছবি',true)+
       photoQrButton('nid',id,member.has_nid_document?'NID বদলান':'NID যোগ করুন',true)+'</div>':'')+
-    '<p class="profile-member-qr">সদস্য QR কোড <a href="'+qrPath+'"><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR"></a></p></div></div>'+
-    '<div class="profile-overview-main">'+focusPanel+'<dl class="profile-metrics profile-three" aria-label="সদস্যের তিনটি প্রধান সংখ্যা">'+metrics.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+
+    '<details class="profile-code-details"><summary>যোগাযোগ ও সদস্য QR</summary>'+meta+'<p class="profile-member-qr">সদস্য QR কোড <a href="'+qrPath+'"><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR"></a></p></details></div></div>'+
+    '<div class="profile-overview-main"><dl class="profile-metrics profile-three" aria-label="সদস্যের তিনটি প্রধান সংখ্যা">'+metrics.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+
       (note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl>'+
-    profileRingPanel({paidInstallments:activeLoan?.paid_installments,totalInstallments:activeLoan?.installments,savingsLabel:moneyLabel(savings.savings_total)})+links+'</div></section>'+
-    factsPanel+profileTabs+(tab==='cycles'?loanCycles+extra:tab==='documents'?details:ledger+previous)+
+    profileRingPanel({paidInstallments:activeLoan?.paid_installments,totalInstallments:activeLoan?.installments,savingsLabel:moneyLabel(savings.savings_total)})+'</div></section>'+
+    '<div class="video-profile-content"><section class="video-profile-main">'+profileTabs+
+    (tab==='cycles'?loanCycles+extra:tab==='documents'?details:tab==='savings'?extra||emptyState('♧','সঞ্চয় হিসাব নেই।'):ledger+(tab==='overview'?previous:''))+'</section>'+
+    '<aside class="video-profile-side">'+(access.role==='admin'&&member.has_nid_document?
+      '<details class="video-nid-card" open><summary>জাতীয় পরিচয়পত্র</summary><p>সামনের দিক</p><a href="/members/nid-image?id='+id+'&amp;side=front"><img loading="lazy" src="/members/nid-image?id='+id+'&amp;side=front" alt="NID সামনের ছবি"></a><a class="profile-link" href="/members/nid-image?id='+id+'&amp;side=back">পেছনের দিক দেখুন</a></details>':'')+focusPanel+links+'</aside></div>'+factsPanel+
     '</div>',{directory:{action:'',breadcrumb},deskSession}));
 }
 
@@ -4841,7 +4845,7 @@ function renderMemberDirectory(rows, access, options) {
     stat('▣','আজকের নিবন্ধন ও QR সিঙ্ক',number.format(todayRegistrations)+' জন আজ ('+number.format(todayNidRegistrations)+' NID QR) · '+(qrReady?'QR প্রস্তুত':'প্রস্তুত'));
   // Rendering never creates a transfer (the raw key cannot be recovered
   // from its stored hash); opening a QR is an explicit POST button.
-  const qr = canRegister && access.photoSync ? '<details class="directory-qr" open><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
+  const qr = canRegister && access.photoSync ? '<details class="directory-qr"><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
     '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
   const registrationAction = canRegister ?
     '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>' : '';
@@ -4873,18 +4877,18 @@ function renderMemberDirectory(rows, access, options) {
     const progress = row.installments ? '<small>'+number.format(row.paid_installments)+'/'+number.format(row.installments)+' কিস্তি'+
       (row.late_installments?' · বকেয়া '+number.format(row.late_installments):'')+'</small>'+dots : '';
     const more = '<details class="directory-action-menu"><summary aria-label="আরও কাজ">⋮</summary><a href="/members/savings?id='+id+'">সঞ্চয় হিসাব</a>'+
+      (editable?'<a href="'+profile+'&amp;tab=documents#documents">প্রোফাইল এডিট</a>':'')+
       (canAssign && active?'<a href="/members/assignment?id='+id+'">কর্মকর্তা বরাদ্দ</a>':'')+
       (active && (role==='admin'||own)?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</details>';
     const collectHref = canCollect&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active ? '/members/collection?id='+id : '';
     return '<tr data-motion="waterfall" style="--row-i:'+Math.min(rowIndex,14)+'" data-member-name="'+escapeHtml(row.full_name)+'" data-member-number="'+escapeHtml(row.member_number)+
       '" data-member-summary="'+escapeHtml(status+' · '+cycle+' · সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0))+'" data-profile-href="'+profile+'"'+
-      (collectHref?' data-collect-href="'+collectHref+'"':'')+'><td data-label="সদস্য"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
+      (collectHref?' data-collect-href="'+collectHref+'"':'')+'><td class="member-number-cell" data-label="সদস্য নম্বর">'+escapeHtml(row.member_number)+'</td><td data-label="নাম"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
        '<small>সদস্য নম্বর: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small><span class="member-preview" role="note"><strong>'+escapeHtml(row.full_name)+'</strong><span>সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0)+'</span><span>'+escapeHtml(status)+' · '+escapeHtml(cycle)+'</span><span>'+officer+'</span></span>'+
       (row.officer_name?'<small>'+officer+'</small>':'')+'</div></div></td>'+
       '<td data-label="এলাকা ও অফিসার"><div>'+escapeHtml(row.area||'এলাকা দেওয়া হয়নি')+'<small>'+officer+'</small></div></td>'+
-      '<td data-label="ঋণ চক্র">'+cycle+progress+
-      (row.loan_balance==null?'':'<small>ঋণ বাকি '+bnTaka(row.loan_balance)+'</small>')+'</td>'+
       '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
+      '<td data-label="ঋণ বাকি">'+(row.loan_balance==null?'—':bnTaka(row.loan_balance))+'<small>'+cycle+'</small>'+progress+'</td>'+
       '<td data-label="অবস্থা"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span></td>'+
       '<td data-label="কাজ"><div class="directory-actions">'+(canCollect&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active?'<a class="directory-primary" href="/members/collection?id='+id+'">＋ এন্ট্রি করুন</a>':'')+
       '<a data-motion="flip-profile" href="'+profile+'">◎ প্রোফাইল</a>'+(editable?'<a href="'+profile+'&amp;tab=documents#documents">✎ এডিট</a>':'')+more+'</div></td></tr>';
@@ -4897,22 +4901,23 @@ function renderMemberDirectory(rows, access, options) {
   const misc = (canRegister?'<a href="/members?register=1">হাতে নিবন্ধন</a> · <a href="/members/nid">NID ফাইল আপলোড</a>':'')+
     (role==='admin'?' · <a href="/members/import">পুরোনো সদস্য যোগ</a> · <a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a> · <a href="'+href({former:filters.former?'':'1'})+'">'+(filters.former?'সক্রিয় সদস্য':'পুরোনো অবস্থা')+'</a>':'')+
     (role==='manager'?' <a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>':'');
-  const headers = [['সদস্য',''],['এলাকা ও অফিসার',''],['ঋণ চক্র',''],['সঞ্চয় স্থিতি',''],['অবস্থা',''],['কাজ','']];
+  const headers = [['সদস্য নম্বর',''],['নাম',''],['এলাকা ও অফিসার',''],['সঞ্চয়',''],['ঋণ বাকি',''],['অবস্থা',''],['কাজ','']];
   const profile = '/admin/officer?id='+escapeHtml(accountId);
   const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(operator.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
   const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : (role === 'admin' ? 'সদস্য ব্যবস্থাপনা ও অফিসারভিত্তিক বণ্টন' : 'সদস্য তালিকা — অফিসারভিত্তিক');
   return renderWorkspace(title,'members',role,
-    '<div class="directory-hero'+(qr?'':' no-qr')+'"><div class="member-directory-stats">'+stats+'</div>'+qr+'</div>'+
-    '<section class="directory-frame"><div class="directory-filters"><form action="/members" method="get">'+retainedFields+officerSelect+
+    '<div class="video-member-directory"><p class="directory-total-label">মোট '+number.format(total)+' জন সদস্য</p>'+
+    '<div class="directory-filters"><nav class="directory-segments liquid-tabs" data-motion="liquid-tab" data-vt="member-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav>'+
+    '<form action="/members" method="get">'+retainedFields+officerSelect+
     '<input type="search" name="q" maxlength="100" aria-label="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন" placeholder="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন…" value="'+escapeHtml(filters.q || '')+'"><button>খুঁজুন</button></form>'+
-    '<nav class="directory-segments liquid-tabs" data-motion="liquid-tab" data-vt="member-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav>'+
     ((filters.q||filters.officer||filters.loan||filters.incomplete||filters.unassigned||filters.mine||filters.former)?
       '<a class="profile-link" href="/members'+(filters.view?'?view=savings':'')+'">✕ সব ফিল্টার সরান</a>':'')+'</div>'+
-    (tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map(([bn,en])=>'<th scope="col">'+bn+'<small>'+en+'</small></th>').join('')+
+    '<section class="directory-frame">'+(tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map(([bn,en])=>'<th scope="col">'+bn+'<small>'+en+'</small></th>').join('')+
       '</tr></thead><tbody>'+tableRows+'</tbody></table></div>':'')+pagination+'</section>'+
-    (misc?'<p class="member-meta">'+misc+'</p>':''), {directory:{action},deskSession,navActive:filters.view?'savings':''});
+    '<details class="directory-extra"><summary>সদস্যের পরিসংখ্যান ও অন্যান্য কাজ</summary><div class="member-directory-stats">'+stats+'</div>'+qr+
+    (misc?'<p class="member-meta">'+misc+'</p>':'')+'</details></div>', {directory:{action},deskSession,navActive:filters.view?'savings':''});
 }
 
 async function members(request, response, url) {
