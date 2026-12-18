@@ -1206,6 +1206,20 @@ function protectOfficeForms() {
         if (run === qrRun) {qrStatus.textContent='QR খোলা যায়নি। QR অনুমতি যাচাই করুন।'; qrButton.disabled=false;}
       }
     });
+    form.addEventListener('reset', event => {
+      if ((amountField.value || form.elements.note.value || receipt.files.length) &&
+          !window.confirm('এই খরচের খসড়া বাতিল করবেন?')) {
+        event.preventDefault();
+        return;
+      }
+      qrRun++;
+      qrPanel.hidden = true;
+      qrButton.disabled = false;
+      setTimeout(() => {
+        receipt.dispatchEvent(new Event('change',{bubbles:true}));
+        update();
+      },0);
+    });
     form.addEventListener('input', update);
     form.addEventListener('change', update);
     update();
@@ -7437,7 +7451,7 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     '" data-bank="' + escapeHtml(data.bank ?? 0) + '">' +
     '<input type="hidden" name="action" value="record">' +
     '<input type="hidden" name="request_id" value="' + randomUUID() + '">' +
-    '<div class="member-fields expense-fields">' +
+    '<div class="expense-draft"><div class="member-fields expense-fields">' +
     '<div><label for="expense-day">তারিখ</label><input id="expense-day" name="day" type="date" required max="' + escapeHtml(today) +
     '" value="' + escapeHtml(values.day || today) + '"></div>' +
     '<div><label for="expense-voucher">ভাউচার নং</label><input id="expense-voucher" value="স্বয়ংক্রিয় (EXP-…)" readonly aria-readonly="true"></div>' +
@@ -7458,7 +7472,8 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     '<button type="button" class="expense-photo-qr" data-expense-qr>QR দিয়ে</button><label class="expense-photo-picker" for="expense-photo">📷 ফাইল থেকে</label><input id="expense-photo" name="photo" type="file" accept="image/jpeg,image/png"></div>' +
     '<div class="expense-qr-panel" data-expense-qr-panel hidden><img data-expense-qr-image alt="রসিদের ছবি পাঠানোর QR" width="200" height="200"><p data-expense-qr-status role="status"></p><button type="button" data-expense-qr-close>বন্ধ করুন</button></div>' +
     '<small>JPG বা PNG · সর্বোচ্চ ২ মেগাবাইট</small></div>' +
-    '</div>' +
+    '</div><div class="expense-submit"><label><input type="checkbox" name="confirm" value="yes" required> তারিখ, খাত ও টাকা মিলিয়ে দেখেছি</label>' +
+    '<div class="expense-submit-actions"><button type="reset">বাতিল</button><button type="submit">জার্নাল দেখে পোস্ট করুন</button></div></div></div>' +
     '<section class="expense-preview" aria-label="জার্নাল প্রাক্‌হিসাব"><h3>জার্নাল প্রাক্‌হিসাব</h3>' +
     '<table><thead><tr><th scope="col">খাত</th><th scope="col">ডেবিট</th><th scope="col">ক্রেডিট</th></tr></thead><tbody>' +
     '<tr><td data-expense-debit>' + escapeHtml(expenseHeadLabel(values.account || 'expense_5101_rent')) +
@@ -7469,23 +7484,13 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     ' · ব্যাংক স্থিতি ' + bnTaka(data.bank ?? 0) + '।</p>' +
     '<p data-expense-warning role="alert"></p><p class="member-meta" data-expense-route>' +
     '৳৫,০০০ বা কম হলে সরাসরি পোস্ট, বেশি হলে অন্য অ্যাডমিন/ম্যানেজারের অনুমোদনের পর পোস্ট।</p></section>' +
-    '<div class="expense-submit"><label><input type="checkbox" name="confirm" value="yes" required> তারিখ, খাত ও টাকা মিলিয়ে দেখেছি</label>' +
-    '<button type="submit">জার্নাল দেখে পোস্ট করুন</button></div></form></details>';
+    '</form></details>';
   return renderWorkspace('খরচ এন্ট্রি ও অনুমোদন', 'expenses', role,
-    moduleFocusPanel({eyebrow:'খরচ ও দায়',
-      title:Number(data.pending_count) > 0 ? 'খরচ অনুমোদন বাকি' : 'নতুন খরচ এন্ট্রি করুন',
-      detail:Number(data.pending_count) > 0
-        ? '৳৫,০০০-এর বেশি ভাউচার অন্য অ্যাডমিন/ম্যানেজারের অনুমোদনের অপেক্ষায় আছে।'
-        : '৳৫,০০০ বা কম খরচ সরাসরি খাতায় পোস্ট হয়; বেশি হলে দ্বিতীয় অনুমোদন লাগে।',
-      href:'#expense-register', action:'ভাউচার দেখুন',
-      numbers:[
-        ['অনুমোদন বাকি', bnNum(data.pending_count || 0) + 'টি', bnTaka(data.pending_total || 0)],
-        ['চলতি মাসে পোস্ট খরচ', bnTaka(data.posted_total || 0), 'বাতিল বাদে'],
-        ['নগদ স্থিতি', bnTaka(data.cash ?? 0), 'ব্যাংক ' + bnTaka(data.bank ?? 0)],
-      ]}) +
+    '<nav class="expense-workflow" aria-label="খরচ"><a href="#expense-register">খরচ অনুমোদন' +
+    (Number(data.pending_count)>0?' · '+bnNum(data.pending_count):'')+'</a></nav>' +
     (error ? '<p role="alert">' + escapeHtml(error) + '</p>' : '') +
     (notice ? '<p role="status">' + escapeHtml(notice) + '</p>' : '') + form +
-    '<section id="expense-register"><h2>খরচ ভাউচার</h2>' +
+    '<section id="expense-register"><h2>খরচ অনুমোদন</h2>' +
     (rows ? '<div class="table-scroll"><table><thead><tr><th scope="col">ভাউচার</th><th scope="col">খাত</th>' +
       '<th scope="col">মাধ্যম</th><th scope="col">টাকা</th><th scope="col">অবস্থা</th></tr></thead><tbody>' +
       rows + '</tbody></table></div>'

@@ -2568,14 +2568,21 @@ form[data-insurance-form]:not(:has(input[name="insurance_cash"]:checked)) [data-
 @media (prefers-reduced-motion:no-preference){.motion-workspace .admin-kpis .admin-card:nth-child(5){animation-delay:calc(var(--t-fast)*2/3)}}
 
 /* Expense vouchers (migration 070): entry form, journal preview, actions */
-.expense-entry{margin:1rem 0;border:1px solid var(--line,#dde7e1);border-top:3px solid #c9a24a;border-radius:14px;background:#fff;padding:.4rem 1rem 1rem}
+.expense-entry{margin:0 0 1rem;border:0;padding:0;background:transparent}
+.expense-draft,.expense-entry .expense-preview{margin:0;border:1px solid #e1e6df;border-radius:14px;padding:clamp(.9rem,2vw,1.6rem);background:#fff;box-shadow:0 .65rem 1.5rem #17372b12}
+.expense-draft{border-color:#e6d198}
+.expense-workflow{display:flex;justify-content:flex-end;margin-bottom:.35rem}
+.expense-workflow a{color:#245241;text-decoration:none;padding:.35rem .65rem}
+.expense-submit-actions{display:grid;grid-template-columns:2fr 3fr;gap:.6rem;margin-top:.5rem}
+.expense-submit-actions button[type=reset]{background:#edefe7;color:#426854;box-shadow:none}
+#expense-register{scroll-margin-top:13rem}
 .expense-entry summary{cursor:pointer;font-weight:700;padding:.7rem 0;min-height:44px}
 .expense-entry [data-expense-form]{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:1rem;width:100%;max-width:none}
 .expense-submit{padding-top:.2rem}
 .expense-submit button{background:linear-gradient(105deg,#e9cb78,#c9a24a);color:#12372a}
 @media(min-width:1100px){
   .expense-entry [data-expense-form]{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
-  .expense-entry .expense-preview{grid-area:1/2/span 2/3;margin:0}
+  .expense-entry .expense-preview{margin:0}
 }
 .expense-method{border:0;padding:0;margin:.4rem 0}
 .expense-fields{gap:1rem!important}
