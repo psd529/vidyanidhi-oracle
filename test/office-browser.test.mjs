@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { adminMasterPage, cashbookPage, collectionDeskPage, collectionPage, loginPage, logoBytes, officeDashboard, phonePhotoPage, photoTransferDesktopPage, photoTransferProgress, readProfilePhoto, renderMemberDirectory, renderWorkspace, profileRingPanel, workspaceSecurityPolicy } from '../server.mjs';
+import { adminMasterPage, cashbookPage, collectionDeskPage, collectionPage, loginPage, logoBytes, officeDashboard, phonePhotoPage, photoTransferDesktopPage, photoTransferProgress, readProfilePhoto, renderMemberDirectory, renderWorkspace, expensePage, memberPage, officerSwitchPanel, profileRingPanel, workspaceSecurityPolicy } from '../server.mjs';
 
 test('collection form keeps its draft across expiry and requires allocation confirmation', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
   const { chromium } = await import('playwright');
@@ -845,4 +845,105 @@ test('M3 ring + tab VT names and M8 swipe sheet (keyboard, touch-drag, reduced, 
     assert.match(await np.locator('a[href="/members/collection?id=1"]').first().getAttribute('href'), /collection/);
     await noJs.close();
   } finally { await browser.close(); host.close(); }
+});
+
+test('video follow: expense preview, stepped member and shared-PC carousel (CSP, reduced, JS-off)',
+  {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
+  const { chromium } = await import('playwright');
+  const session = html => html
+    .replace('name="office-session" content=""','name="office-session" content="9:1800000"')
+    .replace('data-shared-pc=""','data-shared-pc="1"')
+    .replace('data-lock-email=""','data-lock-email="manager@example.test"');
+  const expense = session(expensePage(
+    {cash:'4000',bank:'9000',pending_count:0,pending_total:'0',posted_total:'0',rows:[]},
+    'manager','9',{today:'2026-12-18'}));
+  const member = session(memberPage([], '', true, '', 1, false, 'admin', true, false,
+    new URLSearchParams(), false, false, false, 'তথ্য লিখুন।', '',
+    [{id:'7',username:'officer@example.test',display_name:'অফিসার তিন',role:'credit_officer',password_change_required:false}]));
+  const roster = [1,9,7,8,10].map(id => ({id:String(id),name:'অফিসার '+id,
+    email:'officer'+id+'@example.test',role:id===1?'admin':id===9?'manager':'credit_officer',has_photo:false}));
+  const dashboard = session(renderWorkspace('আজকের কাজ','office','manager',
+    officerSwitchPanel(roster,'9',true)));
+  const pages = new Map([['/expenses',expense],['/member',member],['/dashboard',dashboard]]);
+  const assets = new Map([
+    ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
+    ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
+    ['/assets/vidyanidhi-seal.png',['image/png',logoBytes]],
+  ]);
+  const host = createServer((request,response) => {
+    const path = new URL(request.url,'http://localhost').pathname;
+    if (path === '/office/session' || path === '/office/alert-counts')
+      return response.writeHead(200,{'content-type':'application/json'}).end('{"remaining":1800000}');
+    const asset = assets.get(path);
+    if (asset) return response.writeHead(200,{'content-type':asset[0]}).end(asset[1]);
+    response.writeHead(200,{'content-type':'text/html; charset=utf-8',
+      'content-security-policy':workspaceSecurityPolicy()}).end(pages.get(path) || dashboard);
+  });
+  const browser = await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME||undefined});
+  host.listen(0,'127.0.0.1'); await once(host,'listening');
+  const origin = 'http://127.0.0.1:' + host.address().port;
+  try {
+    const errors = [];
+    const page = await browser.newPage({viewport:{width:390,height:844}});
+    page.on('pageerror', e => errors.push(String(e)));
+    page.on('console', m => { if (m.type()==='error' && /Content Security Policy/i.test(m.text())) errors.push(m.text()); });
+
+    // Expense journal preview mirrors amount, warns past cash, routes >5000.
+    await page.goto(origin + '/expenses');
+    await page.locator('.expense-entry summary').click();
+    await page.locator('#expense-amount').fill('৬০০০');
+    assert.match(await page.locator('[data-expense-warning]').textContent(), /সতর্কতা/);
+    assert.match(await page.locator('[data-expense-route]').textContent(), /অনুমোদনের পর/);
+    assert.match(await page.locator('[data-expense-debit]').textContent(), /৫১০১/);
+    const previewAmounts = await page.locator('[data-expense-amount]').allTextContents();
+    assert.equal(previewAmounts[0], previewAmounts[1], 'debit = credit in preview');
+
+    // Stepped member form: one step visible, validation blocks empty next.
+    await page.goto(origin + '/member');
+    assert.equal(await page.locator('fieldset[data-step]:visible').count(), 1);
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ১ \/ ৪/);
+    await page.locator('[data-step-next]').click();
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ১/,
+      'empty required fields block the next step');
+    await page.locator('#member-number').fill('TEST-99');
+    await page.locator('#member-name').fill('পরীক্ষার সদস্য');
+    await page.locator('#member-birth').fill('1990-01-01');
+    await page.locator('[data-step-next]').click();
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ২ \/ ৪/);
+    await page.locator('[data-step-back]').click();
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ১ \/ ৪/);
+
+    const desk = await browser.newPage({viewport:{width:1366,height:900}});
+    desk.on('pageerror', e => errors.push(String(e)));
+    desk.on('console', m => { if (m.type()==='error' && /Content Security Policy/i.test(m.text())) errors.push(m.text()); });
+    await desk.goto(origin + '/dashboard');
+    await desk.keyboard.press('Alt+o');
+    const dialog = desk.getByRole('dialog', {name:'এক পিসিতে অফিসার বদল'});
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('[data-officer-switch]').count(), 4);
+    assert.equal(await dialog.locator('[data-switch-id="1"]').count(), 0);
+    await dialog.getByRole('button', {name:'পরের অফিসার'}).press('Enter');
+    assert.equal(await dialog.locator('[data-switch-position="0"] [data-officer-switch]').getAttribute('data-switch-id'), '7');
+    await desk.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    await desk.close();
+
+    const reduced = await browser.newContext({reducedMotion:'reduce', viewport:{width:390,height:844}});
+    const rp = await reduced.newPage();
+    await rp.goto(origin + '/member');
+    assert.equal(await rp.locator('.member-step-progress b').evaluate(n => getComputedStyle(n).transitionDuration), '0s');
+    await reduced.close();
+
+    // JS-off: every member step and the submit are plainly there.
+    const noJs = await browser.newContext({javaScriptEnabled:false, viewport:{width:390,height:844}});
+    const np = await noJs.newPage();
+    await np.goto(origin + '/member');
+    assert.equal(await np.locator('fieldset[data-step]').count(), 4);
+    assert.equal(await np.locator('fieldset[data-step][hidden]').count(), 0);
+    assert.equal(await np.locator('form.member-registration button[type="submit"]').count(), 1);
+    assert.equal(await np.locator('#member-officer-assign').count(), 1);
+    await noJs.close();
+
+    assert.deepEqual(errors, [], 'no CSP or page errors');
+  } finally { await browser.close(); await new Promise(resolve => host.close(resolve)); }
 });
