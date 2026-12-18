@@ -541,8 +541,10 @@ test('permission switch shows stored value, QR photo survives failed save, dead 
   assert.match(source,/tokenHash:hash/, 'session carries its staff-session hash');
   assert.doesNotMatch(source,/startPhotoTransfer\(session,'nid','',true\)/,
     'GET renders never create a transfer');
-  assert.match(source,/photo_bytes IS NULL[\s\S]{0,120}RETURNING token_hash/,
-    'upload is one atomic photo-null update');
+  assert.match(source,/const update='UPDATE vidyanidhi\.photo_transfers SET '[\s\S]{0,1100}photo_bytes IS NULL/,
+    'upload only replaces an empty photo slot');
+  assert.match(source,/WITH uploaded AS \('\+update\+' RETURNING \*\), saved AS/,
+    'member profile uploads and saves use one atomic SQL statement');
   assert.match(source,/least\(now\(\)\+interval '10 minutes',expires_at\+interval '5 minutes'\)/,
     'upload extends expiry by five minutes capped at ten');
   // QR start and every transfer request enforce the confirm-step scope.
