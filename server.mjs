@@ -4560,6 +4560,16 @@ async function memberProfile(request,response,url) {
     (accounts?'<section class="profile-panel"><h3>সঞ্চয় হিসাব</h3><ul>'+accounts+'</ul><a href="/members/savings?id='+id+'&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a></section>':'')+
     (activeLoan?'<section class="profile-panel"><h3>চলমান ঋণ</h3>'+loanSummary+'</section>':'')+'</div>':'';
   const ledger=tab==='ledger'||tab==='overview'?memberLedgerTable(await memberLedger(scope,access.role!=='credit_officer'),moneyLabel):'';
+  const totalInstallments=Number(activeLoan?.installments)||0;
+  const paidInstallments=Number(activeLoan?.paid_installments)||0;
+  const lateInstallments=Number(activeLoan?.late_installments)||0;
+  const firstInstallment=Math.max(0,Math.min(totalInstallments,paidInstallments+lateInstallments+1)-12);
+  const recentInstallments=totalInstallments?'<section class="video-installment-strip"><h3>সাম্প্রতিক কিস্তির অবস্থা</h3><ol>'+Array.from({length:Math.min(12,totalInstallments-firstInstallment)},(_,offset)=>{
+    const index=firstInstallment+offset;
+    const status=index<paidInstallments?'paid':index<paidInstallments+lateInstallments?'late':'upcoming';
+    const label={paid:'পরিশোধিত',late:'বকেয়া',upcoming:'অপেক্ষমাণ'}[status];
+    return '<li class="'+status+'" title="কিস্তি '+bn.format(index+1)+' · '+label+'" aria-label="কিস্তি '+bn.format(index+1)+' '+label+'">'+bn.format(index+1)+'</li>';
+  }).join('')+'</ol><p><span>● পরিশোধিত</span><span>● বকেয়া</span><span>● অপেক্ষমাণ</span></p></section>':'';
   const role=access.role;
   const operatorPath='/admin/officer?id='+session.accountId;
   const deskSession='<details class="desk-header-pop"><summary aria-label="অফিসের বিজ্ঞপ্তি">🔔</summary><div><a href="/office">অফিস ডেস্ক</a></div></details>'+
@@ -4581,9 +4591,9 @@ async function memberProfile(request,response,url) {
     '<details class="profile-code-details"><summary>যোগাযোগ ও সদস্য QR</summary>'+meta+'<p class="profile-member-qr">সদস্য QR কোড <a href="'+qrPath+'"><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR"></a></p></details></div></div>'+
     '<div class="profile-overview-main"><dl class="profile-metrics profile-three" aria-label="সদস্যের তিনটি প্রধান সংখ্যা">'+metrics.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+
       (note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl>'+
-    profileRingPanel({paidInstallments:activeLoan?.paid_installments,totalInstallments:activeLoan?.installments,savingsLabel:moneyLabel(savings.savings_total)})+'</div></section>'+
+    profileRingPanel({paidInstallments,totalInstallments,savingsLabel:moneyLabel(savings.savings_total),percentage:true})+'</div></section>'+
     '<div class="video-profile-content"><section class="video-profile-main">'+profileTabs+
-    (tab==='cycles'?loanCycles+extra:tab==='documents'?details:tab==='savings'?extra||emptyState('♧','সঞ্চয় হিসাব নেই।'):ledger+(tab==='overview'?previous:''))+'</section>'+
+    (tab==='cycles'?loanCycles+extra:tab==='documents'?details:tab==='savings'?extra||emptyState('♧','সঞ্চয় হিসাব নেই।'):recentInstallments+ledger+(tab==='overview'?previous:''))+'</section>'+
     '<aside class="video-profile-side">'+(access.role==='admin'&&member.has_nid_document?
       '<details class="video-nid-card" open><summary>জাতীয় পরিচয়পত্র</summary><p>সামনের দিক</p><a href="/members/nid-image?id='+id+'&amp;side=front"><img loading="lazy" src="/members/nid-image?id='+id+'&amp;side=front" alt="NID সামনের ছবি"></a><a class="profile-link" href="/members/nid-image?id='+id+'&amp;side=back">পেছনের দিক দেখুন</a></details>':'')+focusPanel+links+'</aside></div>'+factsPanel+
     '</div>',{directory:{action:'',breadcrumb},deskSession}));
@@ -4592,7 +4602,7 @@ async function memberProfile(request,response,url) {
 // M3 profile ring: the installment fraction is real (paid/total from the
 // server loan query). Savings has no denominator, so it is shown as a plain
 // number next to the ring, never as an invented percentage.
-function profileRingPanel({paidInstallments=0,totalInstallments=0,savingsLabel=''}={}) {
+function profileRingPanel({paidInstallments=0,totalInstallments=0,savingsLabel='',percentage=false}={}) {
   const bn=new Intl.NumberFormat('bn-BD');
   const total=Math.max(0,Number(totalInstallments)||0);
   const paid=Math.min(total,Math.max(0,Number(paidInstallments)||0));
@@ -4607,7 +4617,7 @@ function profileRingPanel({paidInstallments=0,totalInstallments=0,savingsLabel='
     '<svg viewBox="0 0 84 84" aria-hidden="true" focusable="false">'+
     '<circle class="profile-ring-track" cx="42" cy="42" r="34"/>'+
     '<circle class="profile-ring-value" cx="42" cy="42" r="34" style="--ring-filled:'+filled+';--ring-c:'+circumference.toFixed(2)+'" stroke-dasharray="'+filled+' '+circumference.toFixed(2)+'"/>'+
-    '<text class="profile-ring-count" x="42" y="47" text-anchor="middle">'+bn.format(paid)+'/'+bn.format(total)+'</text></svg>'+
+    '<text class="profile-ring-count" x="42" y="47" text-anchor="middle">'+(percentage?bn.format(Math.round(paid/total*100))+'%':bn.format(paid)+'/'+bn.format(total))+'</text></svg>'+
     '<figcaption>'+label+'</figcaption></figure>'+savings+'</section>';
 }
 
