@@ -2383,10 +2383,9 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
     chart ? 'মাসিক আদায় (গত ৬ মাস)' : 'গত ৭ দিনের আদায়', chart?.labels);
   const details='<details class="dashboard-more"><summary>আরও তথ্য দেখুন</summary><div class="dashboard-more-body">'+
     (officer ? officerSummary : heroPanel + insight) +
-    recentPanel +
+    (officer ? recentPanel : '') +
     '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল QR সিঙ্ক</h2>'+qr+'</section></div></div></details>';
   return renderWorkspace(officer ? 'আজকের কাজ' : 'দৈনিক কার্যক্রম', 'office', role,
-    '<p class="desk-date"><time datetime="' + date + '">' + day.format(new Date(date + 'T00:00:00Z')) + '</time> · '+(officer?'আমার দিন':'অফিসের দিন')+'</p>' +
     '<dl class="dashboard-kpis dashboard-three'+(officer?' officer-dashboard-kpis':'')+'" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div data-motion="tilt">'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
     (officer ? heroPanel+insight : overview) +
     (summary.roster?.length ? officerSwitchPanel(summary.roster,accountId,sharedPc)
@@ -4976,15 +4975,15 @@ function renderMemberDirectory(rows, access, options) {
       '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
       '<td data-label="ঋণ বাকি">'+(row.loan_balance==null?'—':bnTaka(row.loan_balance))+'<small>'+cycle+'</small>'+progress+'</td>'+
       '<td data-label="অবস্থা"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span></td>'+
-      '<td data-label="কাজ"><div class="directory-actions">'+(canCollect&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active?'<a class="directory-primary" href="/members/collection?id='+id+'">＋ এন্ট্রি করুন</a>':'')+
-      '<a data-motion="flip-profile" href="'+profile+'">◎ প্রোফাইল</a>'+(editable?'<a href="'+profile+'&amp;tab=documents#documents">✎ এডিট</a>':'')+more+'</div></td></tr>';
+      '<td data-label="কাজ"><div class="directory-actions">'+(collectHref?'<a class="directory-primary" href="'+collectHref+'">＋ এন্ট্রি করুন</a>':'')+
+      more+'</div></td></tr>';
   }).join('');
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(value => value>=1 && value<=last).sort((a,b)=>a-b);
   const pageLink = (value,label) => '<a href="'+href({page:value})+'"'+(value===page?' aria-current="page"':'')+'>'+label+'</a>';
   const pagination = '<div class="directory-pagination"><span>'+(total?number.format((page-1)*memberDirectoryPageSize+1)+' থেকে '+number.format((page-1)*memberDirectoryPageSize+rows.length)+' দেখানো হচ্ছে (মোট '+number.format(total)+' জন)':'কোনো সদস্য পাওয়া যায়নি।')+
     '</span><nav aria-label="সদস্য তালিকার পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+
     pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'›'):'')+'</nav></div>';
-  const misc = (canRegister?'<a href="/members?register=1">হাতে নিবন্ধন</a> · <a href="/members/nid">NID ফাইল আপলোড</a>':'')+
+  const misc = (canRegister?'<a href="/members/nid">NID ফাইল আপলোড</a>':'')+
     (role==='admin'?' · <a href="/members/import">পুরোনো সদস্য যোগ</a> · <a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a> · <a href="'+href({former:filters.former?'':'1'})+'">'+(filters.former?'সক্রিয় সদস্য':'পুরোনো অবস্থা')+'</a>':'')+
     (role==='manager'?' <a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>':'');
   const headers = [['সদস্য নম্বর',''],['নাম',''],['এলাকা ও অফিসার',''],['সঞ্চয়',''],['ঋণ বাকি',''],['অবস্থা',''],['কাজ','']];
