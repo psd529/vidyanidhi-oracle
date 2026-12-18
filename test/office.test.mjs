@@ -436,7 +436,7 @@ test('officer account actions, temporary notice, sidebar card and closing anchor
     password_change_required:false,member_count:0,can_register_members:false,can_manage_assignments:false,
     can_collect_members:false,can_edit_members:false,can_delete_members:false,allow_desktop_collection:false,
     allow_mobile_collection:false,allow_photo_sync:false,supervising_manager_id:null};
-  const panel=officerPanel({accounts:[account],settings:{mobile_photo_sync:false},edit:'9',accountId:'1',operator:{},
+  const panel=officerPanel({accounts:[account],settings:{mobile_photo_sync:false},manage:'9',accountId:'1',operator:{},
     temporaryNotice:{kind:'reset',id:'9',email:'m@example.com',password:'TempPass123'}});
   // Enabled officer: reset + disable forms, each behind a confirm checkbox.
   assert.match(panel,/name="account_action" value="reset_password"/);
@@ -450,7 +450,7 @@ test('officer account actions, temporary notice, sidebar card and closing anchor
   assert.match(panel,/class="sidebar-officer-card"/);
   assert.doesNotMatch(panel,/class="officer-card"/);
 
-  const disabled=officerPanel({accounts:[{...account,enabled:false}],settings:{},edit:'9',accountId:'1',operator:{}});
+  const disabled=officerPanel({accounts:[{...account,enabled:false}],settings:{},manage:'9',accountId:'1',operator:{}});
   assert.match(disabled,/name="account_action" value="enable"/);
   assert.doesNotMatch(disabled,/value="reset_password"/);
   assert.match(disabled,/নিষ্ক্রিয়/);

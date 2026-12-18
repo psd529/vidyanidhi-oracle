@@ -2946,9 +2946,10 @@ function permissionToggle(action,scope,id,kind,label,on) {
     '"><span class="desk-mode-indicator" aria-hidden="true"></span>'+escapeHtml(label)+'</button></span></form>';
 }
 
-function officerPanel({error='',created='',createdId='',password='',temporaryNotice=null,accounts=[],settings={},operator={},accountId='',edit='',aux='',add=false,draft={},permissionsSaved=false} = {}) {
+function officerPanel({error='',created='',createdId='',password='',temporaryNotice=null,accounts=[],settings={},operator={},accountId='',edit='',manage='',aux='',add=false,draft={},permissionsSaved=false} = {}) {
   const managerOptions=accounts.filter(account=>account.role==='manager' && account.enabled);
   const selected=accounts.find(account=>account.id===edit);
+  const managed=accounts.find(account=>account.id===manage);
   const collectionEnabled=account=>account.role==='credit_officer' || account.can_collect_members;
   const actions=account=>'<div class="officer-row-actions"><a class="permission-action" href="'+officerPermissionsPath+'?edit='+account.id+'#permission-editor">✎ অনুমতি</a></div>';
   const rows=accounts.map(account=>'<tr><td data-label="অফিসারের নাম"><a href="/admin/officer?id='+account.id+'"><strong>'+
@@ -2966,16 +2967,18 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
     switchEditor('edit','সদস্য সম্পাদনা',selected.can_edit_members)+(selected.role==='manager'?
       '<details class="permission-advanced"><summary>ম্যানেজারের অন্যান্য অনুমতি</summary>'+switchEditor('collection','বরাদ্দকৃত সদস্যের আদায়',selected.can_collect_members)+switchEditor('register','সদস্য নিবন্ধন ও NID সিঙ্ক',selected.can_register_members)+
       switchEditor('assign','সদস্য বরাদ্দ',selected.can_manage_assignments)+switchEditor('delete','সদস্য স্থায়ীভাবে মুছার অনুমতি',selected.can_delete_members)+'</details>':'')+'</div><button class="permission-save" type="submit">সংরক্ষণ করুন</button></form>'+
-    (selected.role==='credit_officer'?'<details class="permission-advanced"><summary>তত্ত্বাবধায়ক ম্যানেজার</summary><form method="post" action="'+officerPermissionsPath+'"><input type="hidden" name="scope_officer" value="'+selected.id+'">'+
-      '<label>তত্ত্বাবধায়ক ম্যানেজার<select name="scope_manager"><option value="">বরাদ্দ নেই</option>'+
-      managerOptions.map(manager=>'<option value="'+manager.id+'"'+(manager.id===selected.supervising_manager_id?' selected':'')+'>'+escapeHtml(staffLabel(manager))+'</option>').join('')+
-      '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form></details>':'')+
     ((!collectionEnabled(selected)&&(selected.allow_desktop_collection||selected.allow_mobile_collection))?
       '<p class="permission-note" role="status">ডেস্কটপ/মোবাইল এন্ট্রি চালু আছে, কিন্তু “বরাদ্দকৃত সদস্যের আদায়” মাস্টার সুইচ বন্ধ — মাস্টার চালু না হলে এন্ট্রি কার্যকর হবে না।</p>':'')+
     ((selected.allow_photo_sync&&!(settings.mobile_photo_sync&&(selected.can_register_members||selected.can_edit_members)))?
       '<p class="permission-note" role="status">মোবাইল QR ছবি সিঙ্ক চালু আছে, কিন্তু '+(settings.mobile_photo_sync?'সদস্য নিবন্ধন/সম্পাদনার অনুমতি বন্ধ':'অফিসের QR সিঙ্ক মাস্টার সুইচ বন্ধ')+' — সেটি চালু না হলে QR কার্যকর হবে না।</p>':'')+
-    '<details class="permission-advanced"><summary>অ্যাকাউন্ট ব্যবস্থাপনা</summary><div class="officer-row-actions"><a class="permission-action" href="'+officerPermissionsPath+'?history='+selected.id+'#permission-extra">লগইন হিস্ট্রি</a>'+
-    (selected.enabled&&settings.mobile_photo_sync&&selected.allow_photo_sync&&selected.allow_mobile_collection?'<a class="permission-action" href="'+officerPermissionsPath+'?device='+selected.id+'#permission-extra">মোবাইল লগইন QR</a>':'')+'</div>'+accountActions(selected)+'</details></section>':'';
+    '</section>':'';
+  const management=managed?'<section class="permissions-editor" id="permission-extra"><div class="permission-panel-heading"><div><h2>'+escapeHtml(staffLabel(managed))+'</h2><p>অ্যাকাউন্ট ব্যবস্থাপনা</p></div><a class="permission-close" href="'+officerPermissionsPath+'" aria-label="প্যানেল বন্ধ করুন">×</a></div>'+
+    (managed.role==='credit_officer'?'<form method="post" action="'+officerPermissionsPath+'"><input type="hidden" name="scope_officer" value="'+managed.id+'">'+
+      '<label>তত্ত্বাবধায়ক ম্যানেজার<select name="scope_manager"><option value="">বরাদ্দ নেই</option>'+
+      managerOptions.map(manager=>'<option value="'+manager.id+'"'+(manager.id===managed.supervising_manager_id?' selected':'')+'>'+escapeHtml(staffLabel(manager))+'</option>').join('')+
+      '</select></label><button>তত্ত্বাবধান সংরক্ষণ করুন</button></form>':'')+
+    '<div class="officer-row-actions"><a class="permission-action" href="'+officerPermissionsPath+'?history='+managed.id+'#permission-extra">লগইন হিস্ট্রি</a>'+
+    (managed.enabled&&settings.mobile_photo_sync&&managed.allow_photo_sync&&managed.allow_mobile_collection?'<a class="permission-action" href="'+officerPermissionsPath+'?device='+managed.id+'#permission-extra">মোবাইল লগইন QR</a>':'')+'</div>'+accountActions(managed)+'</section>':'';
   function accountActions(account) {
     const form=(action,confirmText,button)=>'<form method="post" action="'+officerPermissionsPath+'">'+
       '<input type="hidden" name="account_action" value="'+action+'"><input type="hidden" name="account_target" value="'+account.id+'">'+
@@ -3014,8 +3017,8 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
   return renderWorkspace('অফিসার ও পারমিশন','officers','admin',
     '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
     (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+
-    ((confirmation||form||aux||editor)?'<div class="permissions-roster-layout">'+table+
-      '<div class="permissions-side-panel">'+confirmation+form+aux+editor+'</div></div>':table),
+    ((confirmation||form||aux||editor||management)?'<div class="permissions-roster-layout">'+table+
+      '<div class="permissions-side-panel">'+confirmation+form+aux+editor+management+'</div></div>':table),
     {directory:{action:created||add?'':'<a class="directory-primary" href="'+officerPermissionsPath+'?add=1#new-officer">＋ নতুন অফিসার যুক্ত করুন</a>',admin:true,permissions:true},deskSession});
 }
 
@@ -3733,7 +3736,7 @@ async function officerProfile(request,response,url) {
     '<details class="profile-panel"><summary>নাম ও প্রোফাইল ছবি</summary><form method="post" action="'+route+'"><label>পূর্ণ নাম<input name="display_name" maxlength="100" value="'+escapeHtml(officer.name??'')+'" required></label><button>নাম সংরক্ষণ করুন</button></form><h3>কর্মকর্তার ছবি '+(officer.photo?'বদলান':'যোগ করুন')+'</h3><form method="post" enctype="multipart/form-data" action="'+route+'"><label>JPG বা PNG · সর্বোচ্চ ৫০০ কিলোবাইট<input type="file" name="photo" accept="image/jpeg,image/png" required></label><button>ছবি সংরক্ষণ করুন</button></form>'+(access.photoSync?photoQrButton('officer',id):'')+'</details>'+
     '<dl class="profile-metrics">'+[['অধীন সদস্য',number.format(officer.count)],['আজকের আদায়','৳'+number.format(officer.total)],['আজকের রসিদ',number.format(officer.receipts)]].map(([label,value])=>
       '<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+
-    (access.role==='admin' && ['manager','credit_officer'].includes(officer.role)?'<p><a class="profile-link" href="'+quickAssignmentPath+'?officer='+id+'">দ্রুত সদস্য বরাদ্দ</a></p>':'')+
+    (access.role==='admin' && ['manager','credit_officer'].includes(officer.role)?'<p><a class="profile-link" href="'+quickAssignmentPath+'?officer='+id+'">দ্রুত সদস্য বরাদ্দ</a> <a class="profile-link" href="'+officerPermissionsPath+'?manage='+id+'#permission-extra">অ্যাকাউন্ট ব্যবস্থাপনা</a></p>':'')+
     '<section class="profile-panel"><h3>অধীন সদস্য</h3>'+
       (officer.members.length?'<ul>'+officer.members.map(m=>'<li><a href="/members/profile?id='+escapeHtml(m.id)+'">'+escapeHtml(m.full_name)+'</a> · '+escapeHtml(m.member_number)+'</li>').join('')+'</ul>':'<p>এখনও সদস্য নেই।</p>')+
       (officer.count>100?'<p>প্রথম ১০০ জন দেখানো হচ্ছে।</p>':'')+'</section></div>'));
@@ -3814,7 +3817,7 @@ async function adminOfficers(request, response, url) {
         '<a class="permission-action" href="'+loginPath+'">লগইন পেজ খুলুন</a></section>';
     }
     if(url.searchParams.has('device')&&!device?.enabled)return send(response,404,render('<p>সক্রিয় অফিসারের লগইন QR পাওয়া যায়নি।</p><p><a href="'+officerPermissionsPath+'">অফিসার তালিকায় ফিরুন</a></p>'));
-    return send(response,200,officerPanel({...panel,accountId:session.accountId,edit:url.searchParams.get('edit'),add:url.searchParams.has('add'),aux,permissionsSaved:url.searchParams.get('saved')==='1',temporaryNotice:pendingTemporaryNotice(session,url.searchParams.get('temporary'))}));
+    return send(response,200,officerPanel({...panel,accountId:session.accountId,edit:url.searchParams.get('edit'),manage:url.searchParams.get('manage'),add:url.searchParams.has('add'),aux,permissionsSaved:url.searchParams.get('saved')==='1',temporaryNotice:pendingTemporaryNotice(session,url.searchParams.get('temporary'))}));
   }
   if (!isFormPost(request)) return officerPanelError(session, response, 403, 'অনুমোদন যাচাই করা যায়নি।');
   // Body first, slot second (see login): slow bodies hold no global slot.
@@ -3877,7 +3880,7 @@ async function adminOfficers(request, response, url) {
         session.pendingTemporary={kind:'reset',id:target,email:targetEmail,password:temporary,expiresAt:Date.now()+10*60*1000};
         return redirect(response, officerPermissionsPath+'?temporary='+target+'#temporary-password-panel');
       }
-      return redirect(response, officerPermissionsPath+'?edit='+target+'#permission-editor');
+      return redirect(response, officerPermissionsPath+'?manage='+target+'#permission-extra');
     }
     if(fields.has('permission_batch')) {
       const target=fields.get('permission_batch'), role=fields.get('permission_role');
@@ -3938,8 +3941,8 @@ async function adminOfficers(request, response, url) {
         target + ' AND staff.role=' + sqlText(settingPermission ? 'manager' : 'credit_officer') + managerCheck + ' RETURNING staff.id,staff.society_id), ' +
         "audit AS (INSERT INTO vidyanidhi.audit_events(society_id,actor_id,event_type,target) SELECT society_id," + session.accountId + ",'permission_changed'," + 'sqlText(auditTarget) FROM updated RETURNING id) SELECT id FROM updated;'
       );
-      if (!saved) return officerPanelError(session, response, 403, 'বরাদ্দের সেটিংস সংরক্ষণ করা যায়নি।', {edit:target});
-      return redirect(response, officerPermissionsPath+'?edit='+target+'#permission-editor');
+      if (!saved) return officerPanelError(session, response, 403, 'বরাদ্দের সেটিংস সংরক্ষণ করা যায়নি।', {manage:target});
+      return redirect(response, officerPermissionsPath+'?manage='+target+'#permission-extra');
     }
     if(fields.has('member_permission_staff')){
       const id=fields.get('member_permission_staff'), kind=fields.get('member_permission'), allowed=fields.get('member_permission_allowed');
