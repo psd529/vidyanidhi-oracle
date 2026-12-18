@@ -5749,11 +5749,11 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+
     '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧',Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি। বরাদ্দ না হলে আদায় এন্ট্রি খুলবে না। '+(role==='admin'?'আগে সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।':'অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।'):'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য নেই। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই এখানে এন্ট্রি খুলবে।',
       term?'/collection':role==='admin'?'/members/quick-assignment':'/members',term?'সব সদস্য দেখুন':role==='admin'?'সদস্য বরাদ্দ করুন':'সদস্য তালিকা দেখুন'))+'</div>';
-  const todayAside = '<aside class="collection-col collection-today-card"><h2>আজকের তালিকা</h2><p class="collection-today-count">'+bn.format(collectedCount)+'/'+bn.format(report.rows.length)+'</p><p>জমা হয়েছে '+bn.format(collectedCount)+' জন · বাকি '+bn.format(remainingCount)+' জন</p><a href="/reports/daily?day='+date+'">আজকের রসিদ দেখুন</a></aside>';
+  const todayAside = '<aside class="collection-col collection-today-card"><h2>আজকের তালিকা</h2><nav class="video-collection-members" aria-label="আদায়ের সদস্য বাছাই" hidden></nav><p class="collection-today-count">'+bn.format(collectedCount)+'/'+bn.format(report.rows.length)+'</p><p>জমা হয়েছে '+bn.format(collectedCount)+' জন · বাকি '+bn.format(remainingCount)+' জন</p><a href="/reports/daily?day='+date+'">আজকের রসিদ দেখুন</a></aside>';
   const hisabAside = '<aside class="collection-col collection-hisab-card"><h2>আমার আজকের হিসাব</h2><p class="collection-hisab-total">'+taka(report.total)+'</p><p>বাকি '+bn.format(remainingCount)+' জন</p>'+(notice||'')+'</aside>';
   return renderWorkspace('আদায় নিন','collection',role,summary+
     entryNotice+
-    '<div class="collection-3col">'+todayAside+
+    '<div class="collection-3col video-collection-desk">'+todayAside+
     '<section class="directory-frame collection-desk-single collection-col-main"><div class="directory-filters collection-reference-filters">'+officerTabs+
     '<form method="get" action="/collection">'+(officer?'<input type="hidden" name="officer" value="'+escapeHtml(officer)+'">':'')+
     '<input id="collection-member-search" type="search" name="q" aria-label="সদস্যের নাম বা নম্বর" placeholder="নাম বা সদস্য নম্বর" maxlength="100" value="'+escapeHtml(term)+'"'+(filters.focusSearch?' autofocus':'')+'>'+
@@ -6789,6 +6789,33 @@ function renderAllocationPreview() {
   const quickMember = document.getElementById('quick-member');
   const quickAmount = document.getElementById('quick-collection-amount');
   const confirmations = new Map();
+  const desk = document.querySelector('.video-collection-desk');
+  const memberList = desk?.querySelector('.video-collection-members');
+  const rows = [...(desk?.querySelectorAll('.collection-desk-table tbody tr') || [])];
+  if (memberList && rows.length) {
+    const controls = rows.map(row => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const name = document.createElement('strong');
+      name.textContent = row.dataset.memberName;
+      const number = document.createElement('small');
+      number.textContent = 'সদস্য নং '+row.dataset.memberNumber;
+      button.append(name,number);
+      memberList.append(button);
+      return button;
+    });
+    const select = index => {
+      rows.forEach((row,i)=>{
+        row.hidden = i!==index;
+        controls[i].classList.toggle('selected',i===index);
+        controls[i].setAttribute('aria-pressed',String(i===index));
+      });
+    };
+    controls.forEach((button,index)=>button.addEventListener('click',()=>select(index)));
+    memberList.hidden = false;
+    desk.classList.add('video-collection-selected');
+    select(Math.max(0,rows.findIndex(row=>row.querySelector('form.collection-entry-form'))));
+  }
   for (const preset of document.querySelectorAll('[data-preset-amount]')) {
     preset.addEventListener('click', () => {
       const field = preset.form?.querySelector('#amount,[data-collection-total]');
@@ -7352,22 +7379,22 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     '" data-bank="' + escapeHtml(data.bank ?? 0) + '">' +
     '<input type="hidden" name="action" value="record">' +
     '<input type="hidden" name="request_id" value="' + randomUUID() + '">' +
-    '<div class="member-fields">' +
-    '<label for="expense-day">তারিখ</label><input id="expense-day" name="day" type="date" required max="' + escapeHtml(today) +
-    '" value="' + escapeHtml(values.day || today) + '">' +
-    '<label for="expense-voucher">ভাউচার নং</label><input id="expense-voucher" value="স্বয়ংক্রিয় (EXP-…)" readonly aria-readonly="true">' +
-    '<label for="expense-account">খরচের খাত</label><select id="expense-account" name="account" required>' +
+    '<div class="member-fields expense-fields">' +
+    '<div><label for="expense-day">তারিখ</label><input id="expense-day" name="day" type="date" required max="' + escapeHtml(today) +
+    '" value="' + escapeHtml(values.day || today) + '"></div>' +
+    '<div><label for="expense-voucher">ভাউচার নং</label><input id="expense-voucher" value="স্বয়ংক্রিয় (EXP-…)" readonly aria-readonly="true"></div>' +
+    '<div><label for="expense-account">খরচের খাত</label><select id="expense-account" name="account" required>' +
     expenseHeads.map(([value,label]) => '<option value="' + value + '"' +
-      (values.account === value ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>' +
-    '<label for="expense-amount">টাকা (৳)</label><input id="expense-amount" name="amount" inputmode="decimal" required value="' +
-    escapeHtml(values.amount || '') + '">' +
+      (values.account === value ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></div>' +
+    '<div><label for="expense-amount">টাকা (৳)</label><input id="expense-amount" name="amount" inputmode="decimal" required value="' +
+    escapeHtml(values.amount || '') + '"></div>' +
     '<fieldset class="vn-seg expense-method"><legend>পরিশোধের মাধ্যম</legend>' +
     [['cash','নগদ'],['bank','ব্যাংক']].map(([value,label]) =>
       '<label class="vn-seg-option"><input type="radio" name="method" value="' + value + '"' +
       ((values.method || 'cash') === value ? ' checked' : '') + '><span>' + label + '</span></label>').join('') +
     '</fieldset>' +
-    '<label for="expense-note">নোট</label><input id="expense-note" name="note" maxlength="300" required value="' +
-    escapeHtml(values.note || '') + '">' +
+    '<div class="member-field-wide"><label for="expense-note">নোট</label><input id="expense-note" name="note" maxlength="300" required value="' +
+    escapeHtml(values.note || '') + '"></div>' +
     '</div>' +
     '<section class="expense-preview" aria-label="জার্নাল প্রাক্‌হিসাব"><h3>জার্নাল প্রাক্‌হিসাব</h3>' +
     '<table><thead><tr><th scope="col">খাত</th><th scope="col">ডেবিট</th><th scope="col">ক্রেডিট</th></tr></thead><tbody>' +

@@ -2578,6 +2578,14 @@ form[data-insurance-form]:not(:has(input[name="insurance_cash"]:checked)) [data-
   .expense-entry .expense-preview{grid-area:1/2/span 2/3;margin:0}
 }
 .expense-method{border:0;padding:0;margin:.4rem 0}
+.expense-fields{gap:1rem!important}
+.expense-fields>div{min-width:0}
+.expense-fields>div>label{display:block;margin:0 0 .35rem}
+.expense-fields :is(input:not([type=radio]),select){width:100%;border-radius:.65rem;background:#f8faf7}
+.expense-fields .expense-method{grid-column:1/-1}
+.expense-fields .expense-method .vn-seg-option:has(input:checked) span{background:linear-gradient(105deg,#e9cb78,#c9a24a);color:#12372a}
+.expense-entry .expense-submit button{width:100%;border-radius:.75rem}
+@media(min-width:1100px){.expense-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .expense-preview{border:1px solid var(--line,#dde7e1);border-radius:12px;padding:.8rem 1rem;margin:1rem 0;background:#fbfdfb}
 .expense-preview table{width:100%;border-collapse:collapse}
 .expense-preview th,.expense-preview td{padding:.4rem;border-bottom:1px solid #e3ece6;text-align:start}
@@ -2705,6 +2713,26 @@ body.screenshot-shell{background:var(--cream)!important}
 .video-installment-strip li.late{background:#c83b30;color:white}
 .video-installment-strip p{display:flex;flex-wrap:wrap;gap:1rem;font-size:.75rem;color:#526c60;margin:.65rem 0}
 .video-installment-strip p span:first-child{color:#17865f}.video-installment-strip p span:nth-child(2){color:#c83b30}
+
+.video-collection-desk.video-collection-selected{grid-template-columns:minmax(13rem,1fr) minmax(0,1.9fr);align-items:start}
+.video-collection-selected .collection-col-main{order:initial;min-height:34rem;padding:.6rem 1rem}
+.video-collection-selected .collection-today-card{order:initial;min-height:34rem}
+.video-collection-selected .collection-hisab-card{grid-column:1/-1;order:3;min-height:0}
+.video-collection-members{display:grid;gap:.2rem;max-height:29rem;overflow:auto;margin:.75rem 0}
+.video-collection-members button{display:grid;gap:.15rem;text-align:start;border:0;border-left:3px solid transparent;border-radius:.65rem;padding:.7rem;background:#fff;color:#173a2b;box-shadow:none}
+.video-collection-members button small{color:#688075;font-size:.75rem}
+.video-collection-members button.selected{background:#fdf2d1;border-left-color:#c9a24a}
+.video-collection-selected .collection-desk-table{display:block;min-width:0!important;width:100%;table-layout:auto}
+.video-collection-selected .collection-desk-table thead{display:none}
+.video-collection-selected .collection-desk-table tbody{display:block}
+.video-collection-selected .collection-desk-table tr:not([hidden]){display:flex;flex-direction:column;border:0}
+.video-collection-selected .collection-desk-table tr[hidden]{display:none!important}
+.video-collection-selected .collection-desk-table td{display:block;width:100%;padding:.55rem .35rem!important;border:0}
+.video-collection-selected .collection-desk-table td::before{display:none!important}
+.video-collection-selected .collection-desk-table .collection-entry-form{display:flex;flex-direction:column;gap:.7rem;min-width:0}
+.video-collection-selected .collection-desk-table input[data-collection-total]{width:100%;min-height:3.7rem;font-size:1.65rem;font-weight:800}
+.video-collection-selected .collection-desk-table .collection-entry-form>.directory-primary{margin-top:.5rem;width:100%;background:linear-gradient(105deg,#e9cb78,#c9a24a);color:#12372a}
+@media(max-width:720px){.video-collection-desk.video-collection-selected{grid-template-columns:minmax(0,1fr)}.video-collection-selected .collection-today-card,.video-collection-selected .collection-col-main{min-height:0}.video-collection-members{max-height:13rem}.video-collection-selected .collection-today-card{order:0}.video-collection-selected .collection-col-main{order:1}}
 .video-profile-content{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(13rem,1fr);gap:1rem;margin-top:1rem;align-items:start}
 .video-profile-main,.video-profile-side>section,.video-profile-side .video-nid-card{min-width:0;background:#fff;border:1px solid #e6e8df;border-radius:1rem;padding:1rem;box-shadow:0 .4rem 1rem #173a2b0e}
 .video-profile-main .member-profile-tabs{background:#e8eee3;border:0;border-radius:999px;padding:.2rem;margin:0 0 1rem;display:inline-flex}
