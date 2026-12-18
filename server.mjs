@@ -7469,7 +7469,7 @@ function expensePage(data, role, accountId, {error = '', notice = '', today = ''
     escapeHtml(values.note || '') + '"></div>' +
     '<div class="member-field-wide expense-photo-field"><label for="expense-photo">রসিদের ছবি (ঐচ্ছিক)</label>' +
     '<div class="expense-photo-control"><img data-expense-photo-preview alt="রসিদের ছবি" hidden>' +
-    '<button type="button" class="expense-photo-qr" data-expense-qr>QR দিয়ে</button><label class="expense-photo-picker" for="expense-photo">📷 ফাইল থেকে</label><input id="expense-photo" name="photo" type="file" accept="image/jpeg,image/png"></div>' +
+    '<button type="button" class="expense-photo-qr" data-expense-qr>QR দিয়ে</button><input id="expense-photo" name="photo" type="file" accept="image/jpeg,image/png"></div>' +
     '<div class="expense-qr-panel" data-expense-qr-panel hidden><img data-expense-qr-image alt="রসিদের ছবি পাঠানোর QR" width="200" height="200"><p data-expense-qr-status role="status"></p><button type="button" data-expense-qr-close>বন্ধ করুন</button></div>' +
     '<small>JPG বা PNG · সর্বোচ্চ ২ মেগাবাইট</small></div>' +
     '</div><div class="expense-submit"><label><input type="checkbox" name="confirm" value="yes" required> তারিখ, খাত ও টাকা মিলিয়ে দেখেছি</label>' +
