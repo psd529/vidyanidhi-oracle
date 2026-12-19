@@ -919,7 +919,9 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     email:'officer'+id+'@example.test',role:id===1?'admin':id===9?'manager':'credit_officer',has_photo:false}));
   const dashboard = session(renderWorkspace('আজকের কাজ','office','manager',
     officerSwitchPanel(roster,'9',true)));
-  const pages = new Map([['/expenses',expense],['/member',member],['/dashboard',dashboard]]);
+  const nid = session(renderWorkspace('সদস্য প্রোফাইল','members','admin',
+    '<section data-nid-flip><a data-nid-side="front" href="/front">সামনের ছবি</a><a data-nid-side="back" href="/back" hidden>পেছনের ছবি</a><button type="button" aria-pressed="false" hidden>পেছনের দিক দেখুন</button></section>'));
+  const pages = new Map([['/expenses',expense],['/member',member],['/dashboard',dashboard],['/nid',nid]]);
   const assets = new Map([
     ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
     ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
@@ -975,6 +977,12 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     await receiptDraftPrompt.getByRole('button',{name:'ফিরে যান'}).click();
     assert.equal(await page.locator('#expense-photo').evaluate(input=>input.files[0]?.name),'receipt.png');
 
+    await page.goto(origin + '/nid');
+    await page.locator('[data-nid-side="front"]').click();
+    assert.equal(await page.locator('[data-nid-side="back"]').isVisible(),true);
+    await page.locator('[data-nid-flip] button').click();
+    assert.equal(await page.locator('[data-nid-side="front"]').isVisible(),true);
+
     // Stepped member form: one step visible, validation blocks empty next.
     await page.goto(origin + '/member');
     assert.equal(await page.locator('fieldset[data-step]:visible').count(), 1);
@@ -992,6 +1000,10 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     assert.equal(await page.locator('#member-permanent').inputValue(),'নমুনা বর্তমান ঠিকানা');
     await page.locator('#member-address').fill('পরিবর্তিত নমুনা ঠিকানা');
     assert.equal(await page.locator('#member-permanent').inputValue(),'পরিবর্তিত নমুনা ঠিকানা');
+    await page.locator('#member-mobile').fill('০১৮১২-৩৪৫');
+    await page.locator('[data-step-next]').click();
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ২/);
+    assert.match(await page.locator('#member-mobile-live-feedback').textContent(),/মোবাইল নম্বর ঠিক নয়/);
     await page.locator('#member-mobile').fill('01700000000');
     await page.locator('[data-step-next]').click();
     assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ৩ \/ ৪/);

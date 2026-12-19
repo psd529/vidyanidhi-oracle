@@ -2719,6 +2719,17 @@ body.screenshot-shell{background:var(--cream)!important}
   .screenshot-shell .topbar-search{min-width:min(21rem,34vw);padding:.3rem .75rem}
   .screenshot-shell .topbar-bell{width:2.55rem;height:2.55rem}
 }
+.directory-action-row:has(.member-add-action){justify-content:flex-end}
+.member-add-action{background:linear-gradient(105deg,#e9cb78,#c9a24a)!important;color:#12372a!important}
+.member-inline-feedback{display:block;color:var(--danger);font-size:.85rem;margin:.3rem 0}
+.member-inline-feedback:empty{display:none}
+.video-nid-card h3{margin:0 0 .75rem}
+.video-nid-card .nid-face{display:block;transform-origin:center}
+.video-nid-card .nid-face[hidden]{display:none}
+.video-nid-card .nid-flip-button{margin-top:.65rem;width:100%;border-radius:.65rem}
+.video-nid-card.is-flipped .nid-face:not([hidden]),.video-nid-card:not(.is-flipped) .nid-face:not([hidden]){animation:nid-turn .32s var(--ease-out) both}
+@keyframes nid-turn{from{transform:perspective(700px) rotateY(-85deg);opacity:.35}to{transform:perspective(700px) rotateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.video-nid-card .nid-face{animation:none!important}}
 .video-member-directory .directory-total-label{margin:0 0 .6rem;color:#687d70;font-size:.9rem}
 .video-member-directory .directory-filters{padding:.15rem 0 .8rem;gap:.65rem}
 .video-member-directory .directory-filters form{flex:1 1 20rem}
@@ -2727,6 +2738,11 @@ body.screenshot-shell{background:var(--cream)!important}
 .video-member-directory .directory-segments a[aria-current]{background:#e6c574;color:#173a2b}
 .video-member-directory .directory-table{min-width:750px}
 .video-member-directory .directory-table :is(th,td){padding:.65rem .7rem;border-color:#edf0ea}
+@media(min-width:1000px){
+  .video-member-directory .directory-table :is(th,td){padding:.48rem .7rem}
+  .video-member-directory .directory-actions{gap:.35rem;white-space:nowrap}
+  .video-member-directory .directory-table tr:not(:last-child){border-bottom:1px solid #edf0ea}
+}
 .video-member-directory .directory-table thead th{background:#fff!important}
 .video-member-directory .directory-photo{display:none}
 .video-member-directory .directory-person small{display:none}

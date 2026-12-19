@@ -1018,3 +1018,15 @@ test('audit filters: actor, event and date range beside the member filter', asyn
   assert.match(source,/expense_approved:'খরচ অনুমোদন'/);
   assert.match(source,/fromDay>toDay/);
 });
+
+
+test('member directory hides collection entry for unassigned members in shared PC mode', () => {
+  const row={id:'11',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',total_count:1,status:'active',
+    loan_state:'no_loan',savings_balance:'0',loan_cycles:0,officer_id:null};
+  const access={role:'manager',canRegister:true,canAssign:true,canCollect:true,sharedPc:true};
+  const options={page:1,filters:{},officers:[],operator:{},accountId:'9',qrReady:false};
+  const unassigned=renderMemberDirectory([row],access,options);
+  assert.doesNotMatch(unassigned,/data-collect-href="\/members\/collection\?id=11"/);
+  const assigned=renderMemberDirectory([{...row,officer_id:'7'}],access,options);
+  assert.match(assigned,/data-collect-href="\/members\/collection\?id=11"/);
+});

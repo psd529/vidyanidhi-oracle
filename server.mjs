@@ -1250,6 +1250,28 @@ function protectOfficeForms() {
     const back = nav.querySelector('[data-step-back]');
     const next = nav.querySelector('[data-step-next]');
     const skipNid = form.querySelector('[data-step-skip-nid]');
+    for (const field of form.querySelectorAll('#member-mobile,#nominee-mobile')) {
+      const feedback=document.createElement('small');
+      feedback.className='member-inline-feedback';
+      feedback.id=field.id+'-live-feedback';
+      feedback.setAttribute('aria-live','polite');
+      field.after(feedback);
+      const describedBy=field.getAttribute('aria-describedby');
+      field.setAttribute('aria-describedby',[describedBy,feedback.id].filter(Boolean).join(' '));
+      const validate=()=>{
+        const raw=field.value.trim().replace(/[০-৯]/g,digit=>String('০১২৩৪৫৬৭৮৯'.indexOf(digit)))
+          .replace(/[ -]/g,'').replace(/^(?:\+88|88)(?=01)/,'');
+        const invalid=Boolean(raw)&&!/^01[3-9][0-9]{8}$/.test(raw);
+        const message=invalid?'মোবাইল নম্বর ঠিক নয় — ১১ অঙ্ক দিন।':'';
+        field.setCustomValidity(message);
+        if (invalid) field.setAttribute('aria-invalid','true');
+        else field.removeAttribute('aria-invalid');
+        feedback.textContent=message;
+      };
+      field.addEventListener('input',validate);
+      field.addEventListener('blur',validate);
+    }
+
     const currentAddress = form.querySelector('#member-address');
     const permanentAddress = form.querySelector('#member-permanent');
     const sameAddress = form.querySelector('[data-same-address]');
@@ -1469,6 +1491,30 @@ function protectOfficeForms() {
 // nothing here touches ledger, allocation, auth or session behaviour.
 // Reduced motion or a coarse pointer disables the pointer-driven effects.
 function enhanceSignatureMotion() {
+  for (const select of document.querySelectorAll('.video-member-directory select[name="officer"]')) {
+    select.addEventListener('change',()=>select.form.requestSubmit());
+  }
+  for (const card of document.querySelectorAll('[data-nid-flip]')) {
+    const button=card.querySelector('button');
+    const front=card.querySelector('[data-nid-side="front"]');
+    const back=card.querySelector('[data-nid-side="back"]');
+    button.hidden=false;
+    const flip=()=>{
+      const flipped=button.getAttribute('aria-pressed')!=='true';
+      button.setAttribute('aria-pressed',String(flipped));
+      front.hidden=flipped;
+      back.hidden=!flipped;
+      card.classList.toggle('is-flipped',flipped);
+      button.textContent=flipped?'সামনের দিক দেখুন':'পেছনের দিক দেখুন';
+    };
+    button.addEventListener('click',flip);
+    for (const face of [front,back]) face.addEventListener('click',event=>{
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      flip();
+      (front.hidden?back:front).focus({preventScroll:true});
+    });
+  }
   for (const form of document.querySelectorAll('[data-insurance-form]')) {
     const cash = form.querySelector('input[name="insurance_cash"]');
     const disburse = form.querySelector('[data-disburse-button]');
@@ -4647,7 +4693,7 @@ async function memberProfile(request,response,url) {
   const meta = access.role==='credit_officer' && !canEdit ? '' :
     '<p>ফোন: '+(member.mobile?escapeHtml(member.mobile.slice(0,5))+'-XXXXXX':'তথ্য বাকি')+'</p>'+
     '<p>যোগদানের তারিখ: '+escapeHtml(memberDate(member.joined_on))+'</p>'+
-    '<p>জাতীয় পরিচয়পত্র: '+(member.nid_suffix?'•••• '+escapeHtml(member.nid_suffix):'তথ্য বাকি')+'</p>';
+    '<p>জাতীয় পরিচয়পত্র: '+(member.nid_suffix?'•••• '+escapeHtml(member.nid_suffix):'ঐচ্ছিক · যোগ করা হয়নি')+'</p>';
   const previous = '<section class="profile-panel"><h3>পূর্ববর্তী ঋণ চক্র</h3>'+
     (completed.length?'<ul>'+completed.map(cycle=>'<li>'+loanOrdinal(cycle.cycle_no)+' ঋণ ('+moneyLabel(cycle.amount)+
       ') · সম্পূর্ণ পরিশোধিত '+escapeHtml(memberDate(cycle.settled_on))+'</li>').join('')+'</ul>':emptyState('♧','পরিশোধিত ঋণ চক্র নেই।'))+'</section>';
@@ -4690,7 +4736,11 @@ async function memberProfile(request,response,url) {
     '<div class="video-profile-content"><section class="video-profile-main">'+profileTabs+
     (tab==='cycles'?loanCycles+extra:tab==='documents'?details:tab==='savings'?extra||emptyState('♧','সঞ্চয় হিসাব নেই।'):recentInstallments+ledger+(tab==='overview'?previous:''))+'</section>'+
     '<aside class="video-profile-side">'+(access.role==='admin'&&member.has_nid_document?
-      '<details class="video-nid-card" open><summary>জাতীয় পরিচয়পত্র</summary><p>সামনের দিক</p><a href="/members/nid-image?id='+id+'&amp;side=front"><img loading="lazy" src="/members/nid-image?id='+id+'&amp;side=front" alt="NID সামনের ছবি"></a><a class="profile-link" href="/members/nid-image?id='+id+'&amp;side=back">পেছনের দিক দেখুন</a></details>':'')+focusPanel+links+'</aside></div>'+factsPanel+
+      '<section class="video-nid-card" data-nid-flip><h3>জাতীয় পরিচয়পত্র</h3>'+
+      '<a class="nid-face" data-nid-side="front" href="/members/nid-image?id='+id+'&amp;side=front"><img loading="lazy" src="/members/nid-image?id='+id+'&amp;side=front" alt="NID সামনের ছবি"></a>'+
+      '<a class="nid-face" data-nid-side="back" href="/members/nid-image?id='+id+'&amp;side=back" hidden><img loading="lazy" src="/members/nid-image?id='+id+'&amp;side=back" alt="NID পেছনের ছবি"></a>'+
+      '<button type="button" class="nid-flip-button" aria-pressed="false" hidden>পেছনের দিক দেখুন</button>'+
+      '<noscript><a href="/members/nid-image?id='+id+'&amp;side=back">পেছনের দিক দেখুন</a></noscript></section>':'')+focusPanel+links+'</aside></div>'+factsPanel+
     '</div>',{directory:{action:'',breadcrumb},deskSession}));
 }
 
@@ -4959,7 +5009,7 @@ function renderMemberDirectory(rows, access, options) {
   const qr = canRegister && access.photoSync ? '<details class="directory-qr"><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
     '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
   const registrationAction = canRegister ?
-    '<a class="directory-primary" href="/members?register=1">＋ নতুন সদস্য</a>' : '';
+    '<a class="directory-primary member-add-action" href="/members?register=1">＋ নতুন সদস্য যোগ করুন</a>' : '';
   const action=canAssign&&!filters.view?'<div class="directory-actions"><a href="'+escapeHtml(quickAssignmentLink({q:filters.q}))+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
   const statusFilters = [['','সবাই','all'],['regular','সক্রিয়/নিয়মিত','regular'],['overdue','বকেয়া/খেলাপি','overdue'],['no_loan','ঋণহীন','no_loan']];
   const tabCount = key => tabCounts[key]==null ? '' : ' <span class="tab-count">'+number.format(Number(tabCounts[key]))+'</span>';
@@ -4991,7 +5041,7 @@ function renderMemberDirectory(rows, access, options) {
       (editable?'<a href="'+profile+'&amp;tab=documents#documents">প্রোফাইল এডিট</a>':'')+
       (canAssign && active?'<a href="/members/assignment?id='+id+'">কর্মকর্তা বরাদ্দ</a>':'')+
       (active && (role==='admin'||own||(role==='manager'&&row.supervising_manager_id===accountId))?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</details>';
-    const collectHref = canCollect&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active ? '/members/collection?id='+id : '';
+    const collectHref = canCollect&&row.officer_id&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active ? '/members/collection?id='+id : '';
     return '<tr data-motion="waterfall" style="--row-i:'+Math.min(rowIndex,14)+'" data-member-name="'+escapeHtml(row.full_name)+'" data-member-number="'+escapeHtml(row.member_number)+
       '" data-member-summary="'+escapeHtml(status+' · '+cycle+' · সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0))+'" data-profile-href="'+profile+'"'+
       (collectHref?' data-collect-href="'+collectHref+'"':'')+'><td class="member-number-cell" data-label="সদস্য নম্বর">'+escapeHtml(row.member_number)+'</td><td data-label="নাম"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
