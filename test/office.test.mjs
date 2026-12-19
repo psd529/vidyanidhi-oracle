@@ -152,7 +152,7 @@ test('aday desk has one entry path and only three status numbers', () => {
     today:'2026-12-15', officer:'', term:'', device:'mobile', notice:'',
   });
   assert.match(html, /আজকের মোট আদায়[\s\S]*জমা হয়েছে[\s\S]*জমা বাকি/);
-  assert.match(html, /একটাই পথ: সদস্য খুঁজুন → মোট টাকা লিখুন → জমা করুন/);
+  assert.match(html, /id="collection-member-search"/);
   assert.equal((html.match(/action="\/collection\/quick"/g) || []).length, 1);
   assert.doesNotMatch(html, /দ্রুত কালেকশন ফর্ম|Quick Collection Entry|Member Details|একটি পিসি · একাধিক কর্মকর্তা/);
   assert.match(html, /<th scope="col">সদস্য<\/th><th scope="col">অবস্থা<\/th><th scope="col">আজকের হিসাব<\/th><th scope="col">কাজ<\/th>/);
@@ -274,6 +274,16 @@ test('verification gaps: login history decoupled, QR expiry, permissions, office
   const desk=collectionDeskPage('2026-12-15',{display_name:'অফিসার',has_photo:false,total:'0',rows:[],officers:[],unassigned:154},{role:'credit_officer',canCollect:true,sharedPc:false},'7',{today:'2026-12-15',officer:'',term:'',device:'mobile',notice:''});
   assert.match(desk,/১৫৪ জন সদস্য বরাদ্দ হয়নি[\s\S]*আদায় এন্ট্রি খুলবে না[\s\S]*অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন/);
   assert.doesNotMatch(desk,/quick-assignment/,'credit officer must not get the admin-only assignment link');
+  assert.equal((desk.match(/১৫৪ জন সদস্য বরাদ্দ হয়নি/g) || []).length,1);
+  assert.doesNotMatch(desk,/<table class="directory-table collection-desk-table">/);
+  const filteredDesk=collectionDeskPage('2026-12-14',{total:'0',rows:[],officers:[],unassigned:154},
+    {role:'credit_officer',canCollect:true},'7',{today:'2026-12-15',term:'missing',device:'mobile'});
+  assert.match(filteredDesk,/এই খোঁজে কোনো সদস্য পাওয়া যায়নি।/);
+  assert.match(filteredDesk,/href="\/collection\?day=2026-12-14">খোঁজ মুছুন/);
+  assert.doesNotMatch(filteredDesk,/১৫৪ জন সদস্য বরাদ্দ হয়নি/);
+  const memberForm=collectionPage({id:'11',assignment_id:'21',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',installment_due:'500'});
+  assert.equal((memberForm.match(/data-preset-amount="500"/g) || []).length,1);
+  assert.doesNotMatch(memberForm,/>২ কিস্তি<\/button>/);
   assert.match(source,/member-profile-tabs[\s\S]*liquid|liquid-tabs,.directory-segments,.member-tabs,.member-profile-tabs/);
   assert.match(source,/officer-switch[\s\S]*Alt\+O/);
   assert.match(source,/touchend[\s\S]*clientY-touchY>64/);

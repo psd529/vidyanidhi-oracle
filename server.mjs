@@ -5440,8 +5440,9 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
       '<option value="regular">কিস্তি / সঞ্চয়</option><option value="fund"'+(purpose==='fund'?' selected':'')+'>ঝুঁকি/বীমা তহবিল</option></select>':'')+
     '<label for="amount">আদায়ের পরিমাণ (৳)</label><input id="amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="20" value="'+escapeHtml(draftAmount)+'" required'+amountFeedback.attributes+'>'+amountFeedback.text+
     '<div class="amount-presets" role="group" aria-label="দ্রুত পরিমাণ">' +
-    (Number(member.installment_due)>0?'<button type="button" data-preset-amount="'+escapeHtml(member.installment_due)+'">কিস্তি ৳'+bnMoney.format(Number(member.installment_due))+'</button><button type="button" data-preset-amount="'+escapeHtml(Number(member.installment_due)*2)+'">২ কিস্তি</button>':'') +
-    '<button type="button" data-preset-amount="500">৳৫০০</button><button type="button" data-preset-amount="1000">৳১,০০০</button></div>'+
+    (Number(member.installment_due)>0?'<button type="button" data-preset-amount="'+escapeHtml(member.installment_due)+'">কিস্তি ৳'+bnMoney.format(Number(member.installment_due))+'</button>':'') +
+    [500,1000].filter(amount=>amount!==Number(member.installment_due)).map(amount=>
+      '<button type="button" data-preset-amount="'+amount+'">৳'+bnMoney.format(amount)+'</button>').join('')+'</div>'+
     '<span class="aday-vessels" data-motion="money-flow" aria-hidden="true"><span class="vessel vessel-in"><i data-vessel="installment" style="--fill:0"></i></span><span class="vessel vessel-save"><i data-vessel="savings" style="--fill:0"></i></span></span>'+
     '<output class="collection-allocation" id="allocation-preview" aria-live="polite" data-due="'+escapeHtml(member.installment_due??'0')+'" data-arrears="'+escapeHtml(member.arrears_count??'0')+'"></output>'+
     '<p class="member-meta">টাকার ভাগ: এক রসিদে সর্বোচ্চ একটি পূর্ণ কিস্তি কাটবে — একাধিক কিস্তি বকেয়া থাকলেও বাকি টাকা সঞ্চয়ে যাবে। ' +
@@ -5830,15 +5831,24 @@ function collectionDeskPage(date, report, access, accountId, filters) {
       '" data-profile-href="/members/profile?id='+id+'"'+(submit?' data-collect-href="/members/collection?id='+id+'"':'')+'><td data-label="সদস্য">'+person(row)+'</td><td data-label="অবস্থা">'+escapeHtml(state)+'</td>'+
       '<td data-label="আজকের হিসাব">'+account+'</td><td data-label="কাজ">'+submit+receipt+entryState+'</td></tr>';
   }).join('');
-  const hasEntry = entryDay && report.rows.some(row=>canEnterForRow(row) && row.eligible);
-  const entryNotice = hasEntry ? '' :
+  const entryNotice = entryDay && canCollect ? '' :
     '<p class="collection-one-path">'+(!entryDay?'পুরোনো দিনের আদায় শুধু দেখা যাবে। নতুন জমা আজকের তারিখে করুন।':
-      !canCollect?(role==='admin'?'অ্যাডমিন হিসেবে সরাসরি আদায় নেওয়া যায় না। সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার আদায় নেবেন। <a href="/members/quick-assignment">সদস্য বরাদ্দ করুন</a> · <a href="/reports/daily">আজকের রসিদ দেখুন</a>':'এই অ্যাকাউন্টে আদায় এন্ট্রির অনুমতি নেই। অ্যাডমিনকে অনুমতি চালু করতে বলুন। <a href="/reports/daily">রসিদ দেখুন</a>'):Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি বলে আদায় আটকে আছে। '+(role==='admin'?'<a href="/members/quick-assignment">আগে সদস্য বরাদ্দ করুন</a>':'অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন।'):'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য পাওয়া যায়নি।')+'</p>';
+      !canCollect?(role==='admin'?'অ্যাডমিন হিসেবে সরাসরি আদায় নেওয়া যায় না। সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার আদায় নেবেন। <a href="/members/quick-assignment">সদস্য বরাদ্দ করুন</a> · <a href="/reports/daily">আজকের রসিদ দেখুন</a>':'এই অ্যাকাউন্টে আদায় এন্ট্রির অনুমতি নেই। অ্যাডমিনকে অনুমতি চালু করতে বলুন। <a href="/reports/daily">রসিদ দেখুন</a>'):'')+'</p>';
   const headers = ['সদস্য','অবস্থা','আজকের হিসাব','কাজ'];
-  const table = '<div class="directory-table-wrap"><table class="directory-table collection-desk-table"><thead><tr>'+
+  const table = lines ? '<div class="directory-table-wrap"><table class="directory-table collection-desk-table"><thead><tr>'+
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+
-    '</tr></thead><tbody>'+lines+'</tbody></table>'+(lines?'':emptyState('♧',Number(report.unassigned)>0?bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি। বরাদ্দ না হলে আদায় এন্ট্রি খুলবে না। '+(role==='admin'?'আগে সদস্য বরাদ্দ করুন, তারপর দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।':'অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই দায়িত্বপ্রাপ্ত অফিসার এখানে এন্ট্রি দেবেন।'):'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য নেই। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন; বরাদ্দ হলেই এখানে এন্ট্রি খুলবে।',
-      term?'/collection':role==='admin'?'/members/quick-assignment':'/members',term?'সব সদস্য দেখুন':role==='admin'?'সদস্য বরাদ্দ করুন':'সদস্য তালিকা দেখুন'))+'</div>';
+    '</tr></thead><tbody>'+lines+'</tbody></table></div>' : '';
+  const listUrl = '/collection?day='+date+(officer?'&officer='+encodeURIComponent(officer):'');
+  const emptyList = lines ? '' : term
+    ? emptyState('♧','এই খোঁজে কোনো সদস্য পাওয়া যায়নি।',listUrl,'খোঁজ মুছুন')
+    : !entryDay
+      ? emptyState('♧','এই তারিখে কোনো আদায় পাওয়া যায়নি।')
+      : !canCollect
+        ? emptyState('♧','দেখানোর মতো কোনো সদস্য নেই।')
+        : emptyState('♧', Number(report.unassigned)>0
+          ? bn.format(report.unassigned)+' জন সদস্য বরাদ্দ হয়নি। বরাদ্দ না হলে আদায় এন্ট্রি খুলবে না। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন।'
+          : 'এই তালিকায় আপনার বরাদ্দের কোনো সক্রিয় সদস্য নেই। অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন।',
+          '/members','সদস্য তালিকা দেখুন');
   const todayAside = '<aside class="collection-col collection-today-card"><h2>আজকের তালিকা</h2><nav class="video-collection-members" aria-label="আদায়ের সদস্য বাছাই" hidden></nav></aside>';
   return renderWorkspace('আদায় নিন','collection',role,summary+
     entryNotice+(notice||'')+
@@ -5847,7 +5857,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     '<form method="get" action="/collection">'+(officer?'<input type="hidden" name="officer" value="'+escapeHtml(officer)+'">':'')+
     '<input id="collection-member-search" type="search" name="q" aria-label="সদস্যের নাম বা নম্বর" placeholder="নাম বা সদস্য নম্বর" maxlength="100" value="'+escapeHtml(term)+'"'+(filters.focusSearch?' autofocus':'')+'>'+
     '<label for="collection-day">তারিখ</label><input id="collection-day" type="date" name="day" value="'+date+'" max="'+today+'" required><button>দেখুন</button></form></div>'+
-    table+(report.rows.length>100?'<p class="approval-empty">প্রথম ১০০ জন দেখানো হয়েছে। নির্দিষ্ট সদস্যের নাম বা নম্বর দিয়ে খুঁজুন।</p>':'')+
+    table+emptyList+(report.rows.length>100?'<p class="approval-empty">প্রথম ১০০ জন দেখানো হয়েছে। নির্দিষ্ট সদস্যের নাম বা নম্বর দিয়ে খুঁজুন।</p>':'')+
     '<div class="directory-pagination"><a href="/reports/daily?day='+date+'">দিনের সব রসিদ দেখুন</a></div></section></div><script>'+allocationPreviewScript+'</script>',
     {directory:{action:''},deskSession:operator});
 }
