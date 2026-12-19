@@ -2577,7 +2577,9 @@ form[data-insurance-form]:not(:has(input[name="insurance_cash"]:checked)) [data-
 .staff-timeline{position:fixed;inset:0 0 0 auto;margin:0;inline-size:min(100%,28rem);max-inline-size:100%;block-size:100%;max-block-size:none;padding:1.4rem;border:0;border-inline-start:1px solid var(--line);background:#fff;color:var(--ink);box-shadow:var(--shadow-2);overflow:auto}
 .staff-timeline:popover-open{animation:staff-timeline-in .26s var(--ease-out) both}
 .staff-timeline h3{margin:0;padding-inline-end:3rem}
-.staff-timeline ol{display:grid;gap:.8rem;margin:1.2rem 0;padding-inline-start:1.15rem}
+.staff-timeline ol{display:grid;gap:1rem;margin:1.2rem 0;padding-inline-start:1.25rem;list-style:none;border-inline-start:2px solid var(--line)}
+.staff-timeline li{position:relative}
+.staff-timeline li::before{content:"";position:absolute;inset-inline-start:calc(-1.25rem - 5px);inset-block-start:.45rem;width:8px;height:8px;border:2px solid #fff;border-radius:50%;background:var(--brand-700);box-shadow:0 0 0 1px var(--brand-700)}
 .staff-timeline li small{display:block;color:var(--muted)}
 .staff-timeline-close{position:absolute;inset-block-start:.8rem;inset-inline-end:.8rem;min-inline-size:44px;min-block-size:44px}
 @keyframes staff-timeline-in{from{transform:translateX(100%)}to{transform:none}}
@@ -2801,7 +2803,11 @@ body.screenshot-shell{background:var(--cream)!important}
 @media print{.cashbook-workspace{display:block}}
 .loan-application-layout{display:grid;grid-template-columns:minmax(17rem,3fr) minmax(0,2fr);align-items:start;gap:1rem}
 .loan-application-form,.loan-schedule-panel{min-width:0;border:1px solid var(--line,#dde7e1);border-radius:1rem;background:#fff;padding:1rem;box-shadow:0 .5rem 1rem #123c2d0d}
+.loan-application-form{max-inline-size:none;margin:0}
+.loan-application-form>button[type=submit]{width:100%;margin-top:.65rem;border-radius:.75rem}
+.loan-application-form>textarea{min-height:4.5rem}
 .loan-application-preview{display:grid;min-width:0;gap:1rem}
+.loan-application-preview [data-preview=limit]:empty,.loan-application-preview [data-loan-schedule-status]:empty{padding:0;margin:0;background:none}
 .loan-application-preview .loan-preview-card{margin:0}
 .loan-application-preview .loan-preview-card h2{margin-top:0}
 .loan-receipt-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin:.7rem 0 1.25rem}
@@ -2916,6 +2922,10 @@ body.screenshot-shell.aurora-shell .screenshot-topbar .session button{background
 }
 
 .report-view-tabs,.cashbook-date-filter{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:0 0 1rem}
+.cashbook-date-filter{max-inline-size:none}
+.cashbook-date-filter label{margin:0}
+.cashbook-date-filter input[type=date]{width:auto;max-width:100%;min-width:10rem;margin:0}
+.cashbook-date-filter button{margin:0}
 .report-view-tabs a,.cashbook-date-filter a{padding:.45rem .8rem;border-radius:999px;background:#e9eee7;color:#285544;text-decoration:none}
 .report-view-tabs a[aria-current=page]{background:#e6c574;color:#173a2b}
 .video-collection-desk{grid-template-columns:minmax(13rem,1fr) minmax(0,2.25fr)}
