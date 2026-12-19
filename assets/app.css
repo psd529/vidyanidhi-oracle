@@ -1935,7 +1935,15 @@ thead, tfoot { background: #f0f3fa; }
 .bn-keypad button{min-height:58px;font-size:1.35rem;font-weight:950;border-radius:16px;border:1px solid #d7e5dc;background:#fff;color:#07392c}
 .bn-keypad button:active{transform:scale(.94);background:#edf8f1}
 .hold-confirm{display:none;width:100%;min-height:60px;border:0;border-radius:16px;background:linear-gradient(100deg,#0a5c46,#0d8a68);color:#fff;font-weight:950;position:relative;overflow:hidden}
-.hold-confirm.holding{box-shadow:inset 0 0 0 999px #d8b45f66}
+.hold-confirm{touch-action:none}
+.hold-confirm.holding{background:linear-gradient(90deg,#aa8737,#d8b45f) 0 0/100% 100% no-repeat,#0a5c46;color:#132f26}
+@media(prefers-reduced-motion:no-preference){.hold-confirm.holding{animation:collection-hold-fill 1s linear both}}
+@keyframes collection-hold-fill{from{background-size:0 100%}to{background-size:100% 100%}}
+@media(max-width:720px){
+  form:has(.keypad-wrap.is-active) :is(.drag-confirm,button[type=submit],button:not([type])){display:none}
+  .keypad-wrap.is-active{padding:.6rem;border-radius:1rem;background:#0e362c}
+  .keypad-wrap.is-active .bn-keypad button{background:#23483e;color:#fff}
+}
 @media(max-width:720px){.dashboard-insight{grid-template-columns:1fr}.bn-keypad{display:grid}.hold-confirm{display:block}}
 }
 @media screen and (prefers-reduced-motion:reduce){.insight-line{animation:none}.vessel i{transition:none}}

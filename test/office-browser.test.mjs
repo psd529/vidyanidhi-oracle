@@ -65,19 +65,19 @@ test('collection form keeps its draft across expiry and requires allocation conf
       await page.setViewportSize({width:360,height:800});
     }
     // M4 gate: warning tick missing -> submit and drag knob stay disabled.
-    assert.equal(await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).isDisabled(),true);
+    assert.equal(await page.locator('.hold-confirm').isDisabled(),true);
     assert.equal(await page.locator('.drag-confirm-knob').isDisabled(),true);
     assert.equal(submissions,0);
     assert.equal(await confirm.evaluate(box=>box.validity.valueMissing),true);
     await confirm.check();
-    assert.equal(await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).isDisabled(),false);
+    assert.equal(await page.locator('.hold-confirm').isDisabled(),false);
     assert.equal(await page.locator('.drag-confirm-knob').isDisabled(),false);
-    await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).click();
+    await page.locator('.hold-confirm').press('Enter');
     await page.getByRole('link',{name:'নতুন ট্যাবে লগইন করুন'}).waitFor();
     assert.equal(await amount.inputValue(),'১,২৫০');
     assert.equal(submissions,0);
     authenticated = true;
-    await page.getByRole('button',{name:'আদায় সংরক্ষণ করুন'}).click();
+    await page.locator('.hold-confirm').press('Enter');
     await page.getByText('Saved').waitFor();
     assert.equal(submissions,1);
     await page.goto(origin+'/success');
@@ -207,7 +207,7 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     assert.equal(await field.getAttribute('inputmode'),'none','native keyboard stays down while keypad is active');
     assert.equal(await page.locator('.keypad-wrap.is-active').count(),1);
     for (const key of ['৫','০','০']) {
-      await page.locator('.bn-keypad button',{hasText:key}).first().click();
+      await page.getByRole('button',{name:key,exact:true}).click();
     }
     assert.equal(await field.inputValue(),'৫০০');
     // Allocation preview still splits: due ৫০০, so installment ৫০০, savings ০.
@@ -218,15 +218,26 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     assert.equal(await page.locator('[data-vessel="installment"]').evaluate(node=>node.style.getPropertyValue('--fill')),'0');
     await field.fill('৫০০');
     await page.getByRole('checkbox',{name:'আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি'}).check();
-    // pointercancel cancels the hold; keyboard Enter confirms at once.
-    await page.locator('.hold-confirm').dispatchEvent('pointerdown');
-    await page.locator('.hold-confirm').dispatchEvent('pointercancel');
-    await page.waitForTimeout(900);
+    assert.equal(await page.locator('.bn-keypad button').count(),12);
+    assert.equal(await page.locator('.bn-keypad button',{hasText:'✓'}).count(),0);
+    const hold = page.locator('.hold-confirm');
+    await hold.scrollIntoViewIfNeeded();
+    const point = await hold.boundingBox();
+    await hold.click();
+    assert.equal(submissions,0,'single tap must not post');
+    await page.mouse.move(point.x + point.width/2,point.y + point.height/2);
+    await page.mouse.down();
+    await hold.dispatchEvent('pointercancel',{pointerId:1,pointerType:'mouse',isPrimary:true});
+    await page.mouse.up();
+    await page.waitForTimeout(1050);
     assert.equal(submissions,0,'pointercancel must cancel hold-confirm');
-    await page.locator('.hold-confirm').focus();
-    await page.keyboard.press('Enter');
+    await page.mouse.move(point.x + point.width/2,point.y + point.height/2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    assert.equal(submissions,0,'the hold must last a full second');
     await page.getByText('Saved').waitFor();
-    assert.equal(submissions,1,'holding the button must submit the collection form');
+    await page.mouse.up();
+    assert.equal(submissions,1,'holding the button must submit the collection form exactly once');
     assert.deepEqual(pageErrors,[]);
     await page.close();
   } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }

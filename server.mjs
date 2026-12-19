@@ -3013,9 +3013,9 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
   const editor=selected?'<section class="permissions-editor" id="permission-editor"><div class="permission-panel-heading"><div><h2>'+escapeHtml(staffLabel(selected))+'</h2><p>'+officeRoles[selected.role]+'</p></div><a class="permission-close" href="'+officerPermissionsPath+'" aria-label="প্যানেল বন্ধ করুন">×</a></div>'+
     (permissionsSaved?'<p class="permission-saved" role="status">অনুমতি সংরক্ষিত হয়েছে।</p>':'')+
     '<form method="post" action="'+officerPermissionsPath+'" class="permission-batch-form"><input type="hidden" name="permission_batch" value="'+selected.id+'"><input type="hidden" name="permission_role" value="'+selected.role+'"><div class="permission-editor-tools">'+switchEditor('desktop','ডেস্কটপ এন্ট্রি',selected.allow_desktop_collection)+
-    switchEditor('mobile','মোবাইল কালেকশন',selected.allow_mobile_collection)+switchEditor('photo','মোবাইল QR ছবি সিঙ্ক',selected.allow_photo_sync)+
+    switchEditor('mobile','মোবাইল কালেকশন',selected.allow_mobile_collection)+switchEditor('photo','ছবি পাঠানো (QR)',selected.allow_photo_sync)+
     switchEditor('edit','সদস্য সম্পাদনা',selected.can_edit_members)+(selected.role==='manager'?
-      '<details class="permission-advanced"><summary>ম্যানেজারের অন্যান্য অনুমতি</summary>'+switchEditor('collection','বরাদ্দকৃত সদস্যের আদায়',selected.can_collect_members)+switchEditor('register','সদস্য নিবন্ধন ও NID সিঙ্ক',selected.can_register_members)+
+      '<details class="permission-advanced"><summary>ম্যানেজারের অন্যান্য অনুমতি</summary>'+switchEditor('collection','বরাদ্দকৃত সদস্যের আদায়',selected.can_collect_members)+switchEditor('register','সদস্য নিবন্ধন',selected.can_register_members)+
       switchEditor('assign','সদস্য বরাদ্দ',selected.can_manage_assignments)+switchEditor('delete','সদস্য স্থায়ীভাবে মুছার অনুমতি',selected.can_delete_members)+'</details>':'')+'</div><button class="permission-save" type="submit">সংরক্ষণ করুন</button></form>'+
     ((!collectionEnabled(selected)&&(selected.allow_desktop_collection||selected.allow_mobile_collection))?
       '<p class="permission-note" role="status">ডেস্কটপ/মোবাইল এন্ট্রি চালু আছে, কিন্তু “বরাদ্দকৃত সদস্যের আদায়” মাস্টার সুইচ বন্ধ — মাস্টার চালু না হলে এন্ট্রি কার্যকর হবে না।</p>':'')+
@@ -5293,7 +5293,7 @@ function collectionSuccess(receipt, amount, message, next) {
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   return '<section class="collection-success" data-motion="receipt-print" aria-label="সফল আদায়"><span class="success-particles" aria-hidden="true">'+'<i></i>'.repeat(12)+'</span><p role="status"><strong><span class="collection-success-icon" aria-hidden="true">✓</span> ৳'+
     money.format(Number(amount))+' আদায় সংরক্ষিত</strong> · '+escapeHtml(message)+'</p><div>'+
-    '<a href="/print/receipt?id='+escapeHtml(receipt)+'">রসিদ দেখুন ও প্রিন্ট করুন</a>'+
+    '<a href="/print/receipt?id='+escapeHtml(receipt)+'&amp;from=desk">রসিদ প্রিন্ট</a>'+
     '<a href="'+next+'">পরের সদস্য বাছুন</a></div></section>';
 }
 
@@ -7066,39 +7066,50 @@ function renderAllocationPreview() {
     if (field.dataset.keypadReady) continue; field.dataset.keypadReady='1';
     const wrap=document.createElement('div'); wrap.className='keypad-wrap';
     const pad=document.createElement('div'); pad.className='bn-keypad'; pad.setAttribute('aria-label','বাংলা সংখ্যার কিপ্যাড');
-    for (const key of ['১','২','৩','৪','৫','৬','৭','৮','৯','⌫','০','✓']) {
+    for (const key of ['১','২','৩','৪','৫','৬','৭','৮','৯','০০','০','⌫']) {
       const btn=document.createElement('button'); btn.type='button'; btn.textContent=key;
-      btn.setAttribute('aria-label', key==='⌫' ? 'শেষ অঙ্ক মুছুন' : key==='✓' ? 'জমা দিন' : key);
+      btn.setAttribute('aria-label', key==='⌫' ? 'শেষ অঙ্ক মুছুন' : key);
       btn.addEventListener('click',()=>{
         if (key==='⌫') field.value=field.value.slice(0,-1);
-        else if (key==='✓') { if (!field.form.dataset.allocationGated) field.form.requestSubmit(); return; }
         else field.value+=key;
         field.dispatchEvent(new Event('input',{bubbles:true})); field.focus();
       });
       pad.append(btn);
     }
     const hold=document.createElement('button'); hold.type='button'; hold.className='hold-confirm';
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    hold.textContent = reduced ? 'জমা দিন' : 'চেপে ধরে জমা দিন';
-    hold.setAttribute('aria-label', reduced ? 'জমা দিন' : 'চেপে ধরে জমা দিন। কীবোর্ডে Enter বা Space চাপলেও জমা হবে');
+    hold.textContent = 'চেপে ধরে জমা দিন';
+    hold.setAttribute('aria-label','চেপে ধরে জমা দিন। কীবোর্ডে Enter বা Space চাপলেও জমা হবে');
     let timer;
-    const confirm = () => { if (field.form.dataset.allocationGated) return; field.form.requestSubmit(); };
-    const start = event => {
-      if (reduced || (event.pointerType === 'mouse' && event.button !== 0)) return;
-      hold.classList.add('holding');
-      timer=setTimeout(()=>{ hold.classList.remove('holding'); confirm(); },800);
+    let pointer;
+    const confirm = () => {
+      if (!field.form.dataset.allocationGated) field.form.requestSubmit();
     };
-    const stop=()=>{hold.classList.remove('holding');clearTimeout(timer);};
-    hold.addEventListener('pointerdown',start);
-    hold.addEventListener('pointerup',stop);
-    hold.addEventListener('pointerleave',stop);
-    hold.addEventListener('pointercancel',stop);
-    hold.addEventListener('click',event=>{
-      // Keyboard Enter/Space arrives as a click with detail 0 and confirms
-      // at once; reduced motion confirms on any click. A pointer click
-      // after a short press must not submit — only the 800ms hold does.
-      if (reduced || event.detail === 0) confirm();
+    const stop = () => {
+      pointer = undefined;
+      hold.classList.remove('holding');
+      clearTimeout(timer);
+      window.removeEventListener('blur',stop);
+    };
+    hold.addEventListener('pointerdown',event=>{
+      if (pointer !== undefined || event.isPrimary === false || event.button !== 0) return;
+      pointer = event.pointerId;
+      hold.classList.add('holding');
+      window.addEventListener('blur',stop,{once:true});
+      timer=setTimeout(()=>{
+        stop();
+        if (wrap.classList.contains('is-active') && mobilePad() && !hold.disabled) confirm();
+      },1000);
     });
+    for (const type of ['pointerup','pointerleave','pointercancel','lostpointercapture']) {
+      hold.addEventListener(type,event=>{if(event.pointerId===pointer)stop();});
+    }
+    hold.addEventListener('pointermove',event=>{
+      if (event.pointerId!==pointer) return;
+      const bounds=hold.getBoundingClientRect();
+      if (event.clientX<bounds.left || event.clientX>bounds.right ||
+          event.clientY<bounds.top || event.clientY>bounds.bottom) stop();
+    });
+    hold.addEventListener('click',event=>{if(event.detail===0)confirm();});
     wrap.append(pad,hold);
     field.after(wrap);
     keypadWraps.push({field,wrap});
@@ -8997,7 +9008,7 @@ async function printFdrReceipt(request,response,url) {
   return send(response,200,fdrReceiptPage(JSON.parse(row)));
 }
 
-function printPage(response, title, body, back, receiptNumber = '') {
+function printPage(response, title, body, back, receiptNumber = '', nextReceipt = false) {
   response.writeHead(200, {
     ...securityHeaders,
     'Content-Type': 'text/html; charset=utf-8',
@@ -9022,7 +9033,7 @@ function printPage(response, title, body, back, receiptNumber = '') {
     '@media screen{body.receipt-preview{background:#ede7d7;padding:0 0 1.5rem}.receipt-preview nav{position:sticky;top:0;z-index:2;max-width:none;margin:0 0 clamp(1rem,4vw,2rem);padding:.65rem clamp(.75rem,3vw,2rem);flex-wrap:wrap;background:#303c36;color:#fff}.receipt-preview nav span{flex:1 0 11rem}.receipt-preview nav button{color:#17312a;background:linear-gradient(105deg,#ecd08b,#c9a24a)}.receipt-preview nav a{color:#17312a;background:#f4f2e9;border-radius:.65rem;padding:.45rem .8rem;text-decoration:none}.receipt-preview main{max-width:34rem;margin-inline:auto;border-radius:.2rem;box-shadow:0 1rem 2rem #182c2830}.receipt-preview header{justify-content:center;text-align:center}.receipt-preview h2{font-size:1.15rem}.receipt-preview dl{grid-template-columns:minmax(7rem,10rem) minmax(0,1fr)}@media(max-width:36rem){.receipt-preview main{margin-inline:.75rem}}}' +
     '</style><body' + (receiptNumber?' class="receipt-preview"':'') + '><nav>' +
     (receiptNumber?'<span>প্রিন্ট প্রিভিউ · রসিদ '+escapeHtml(receiptNumber)+'</span>':'') +
-    '<a href="' + escapeHtml(back) + '">' + (receiptNumber?'আদায়ের তালিকায় ফিরুন':'ফিরে যান') + '</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
+    '<a href="' + escapeHtml(back) + '">' + (nextReceipt?'পরের সদস্য →':receiptNumber?'দৈনিক রিপোর্টে ফিরুন':'ফিরে যান') + '</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
     printWatermark + '<main><header><img src="' + logoPath + '" alt="" width="80" height="80"><div><p class="screen-motto">' + motto +
     '</p><h1>' + escapeHtml(societyName) + '</h1></div></header><h2>' +
     escapeHtml(title) + '</h2>' + body + '</main><script>' + printAction + '</script></body></html>');
@@ -9067,6 +9078,7 @@ async function printRecord(request, response, url) {
       member_savings_payable: 'সঞ্চয়ে জমা', emergency_fund_payable: 'ঝুঁকি/বীমা তহবিল',
     }).flatMap(([code,label]) => data.breakdown?.[code] ? [[label,bnTaka(data.breakdown[code])]] : []);
     const details = allocation.length ? '<h3>খাতায় জমার ভাগ</h3>' + printFacts(allocation) : '';
+    const fromDesk = url.searchParams.get('from') === 'desk';
     const collectorLabel = data.proxy_entry && data.entered_by
       ? data.collector + ' (এন্ট্রি: ' + (officeRoles[data.entered_role] ? officeRoles[data.entered_role] + ' ' : '') + data.entered_by + ')'
       : data.collector;
@@ -9079,7 +9091,7 @@ async function printRecord(request, response, url) {
     details +
     '<div class="receipt-sign" aria-label="স্বাক্ষরের জায়গা">' +
     ['সদস্যের স্বাক্ষর','আদায়কারী কর্মকর্তা','ম্যানেজার'].map(role => '<div>' + role + '</div>').join('') +
-    '</div>', '/reports/daily', bnNum(data.id));
+    '</div>', fromDesk?'/collection?focus=search#collection-member-search':'/reports/daily', bnNum(data.id), fromDesk);
   }
 
   if (!['admin', 'manager'].includes(access.role)) return send(response, 403, render('<p>ভাউচার দেখার অনুমতি নেই।</p>'));
