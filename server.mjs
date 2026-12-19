@@ -1892,6 +1892,9 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
   const motion = !printable && active !== 'arrears';
+  const memberSearch = directory?.memberSearch;
+  const searchFields = memberSearch ? Object.entries(memberSearch).filter(([key,value])=>key!=='q'&&value)
+    .map(([key,value])=>'<input type="hidden" name="'+escapeHtml(key)+'" value="'+escapeHtml(value)+'">').join('') : '';
   const reportActions = printable ? '<div class="report-actions"><button id="print-page" type="button">প্রিন্ট / PDF</button></div>' : '';
   const currentNav = navActive || adminSection || active;
   const links = simpleNavigation(role, currentNav);
@@ -1928,8 +1931,8 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     ${mobileWorkspaceNavigation(role,currentNav)}
     <div class="screenshot-main">
       <header class="topbar screenshot-topbar">
-        <div class="topbar-title"><h1>${title}</h1>${qrSubtitle?'<small>'+escapeHtml(qrSubtitle)+'</small>':'<time>'+headerDate+'</time>'}</div>
-        <form class="topbar-search" method="get" action="/office/search"><span aria-hidden="true">⌕</span><input name="q" type="search" maxlength="100" required aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
+        <div class="topbar-title"><h1>${title}</h1>${directory?.subtitle?'<small class="directory-subtitle">'+escapeHtml(directory.subtitle)+'</small>':qrSubtitle?'<small>'+escapeHtml(qrSubtitle)+'</small>':'<time>'+headerDate+'</time>'}</div>
+        <form class="topbar-search" method="get" action="${memberSearch?'/members':'/office/search'}"><span aria-hidden="true">⌕</span>${searchFields}<input name="q" type="search" maxlength="100" ${memberSearch?'value="'+escapeHtml(memberSearch.q||'')+'"':'required'} aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
         ${alertMenu}
         ${showOfficerSwitch?'<a class="topbar-officer-switch" href="/office#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদল</a>':''}
         <div class="session">${deskSession || '<span class="topbar-officer"><strong data-officer-name>'+officeRoles[role]+'</strong><small data-officer-role>'+officeRoles[role]+'</small></span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
@@ -4253,7 +4256,7 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     (mine?'<input type="hidden" name="mine" value="1">':'')+(unassigned?'<input type="hidden" name="unassigned" value="1">':'')+
     (incomplete?'<input type="hidden" name="incomplete" value="1">':'')+(former?'<input type="hidden" name="former" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+
     '<input type="search" id="member-search" name="q" value="'+escapeHtml(term)+'" maxlength="100">'+
-    ((role==='admin'||role==='manager')?'<label class="officer-filter-label" for="member-officer">অফিসারভিত্তিক</label><select id="member-officer" name="officer"><option value="">সকল কর্মকর্তা</option>'+officerOptions.map(item=>'<option value="'+escapeHtml(item.id)+'"'+(item.id===officerFilter?' selected':'')+'>'+escapeHtml(item.display_name||item.username)+' · '+officeRoles[item.role]+'</option>').join('')+'</select>':'')+
+    ((role==='admin'||role==='manager')?'<label class="officer-filter-label" for="member-officer">অফিসারভিত্তিক</label><select id="member-officer" name="officer"><option value="">অফিসার: সবাই</option>'+officerOptions.map(item=>'<option value="'+escapeHtml(item.id)+'"'+(item.id===officerFilter?' selected':'')+'>'+escapeHtml(item.display_name||item.username)+' · '+officeRoles[item.role]+'</option>').join('')+'</select>':'')+
     '<button type="submit">অনুসন্ধান</button></form>'+filters+'</div>'+
     (canCreate || role==='admin'?'<div class="member-list-tools">'+
       (createForm?'<details><summary>নতুন সদস্য যোগ করুন</summary>'+createForm+'</details>':'')+
@@ -5010,11 +5013,15 @@ function renderMemberDirectory(rows, access, options) {
     '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
   const registrationAction = canRegister ?
     '<a class="directory-primary member-add-action" href="/members?register=1">＋ নতুন সদস্য যোগ করুন</a>' : '';
-  const action=canAssign&&!filters.view?'<div class="directory-actions"><a href="'+escapeHtml(quickAssignmentLink({q:filters.q}))+'">দ্রুত বরাদ্দ</a>'+registrationAction+'</div>':registrationAction;
-  const statusFilters = [['','সবাই','all'],['regular','সক্রিয়/নিয়মিত','regular'],['overdue','বকেয়া/খেলাপি','overdue'],['no_loan','ঋণহীন','no_loan']];
+  const action=registrationAction;
+  const statusFilters = [['','সব'],['regular','নিয়মিত'],['overdue','বকেয়া']];
   const tabCount = key => tabCounts[key]==null ? '' : ' <span class="tab-count">'+number.format(Number(tabCounts[key]))+'</span>';
-  const tabs = statusFilters.map(([value,label,key]) => '<a href="'+href({loan:value,incomplete:'',page:''})+'"'+(!filters.incomplete && (filters.loan||'')===value?' aria-current="true"':'')+'>'+label+tabCount(key)+'</a>').join('') +
-    '<a href="'+href({incomplete:'1',loan:'',page:''})+'"'+(filters.incomplete?' aria-current="true"':'')+'>অসম্পূর্ণ'+tabCount('incomplete')+'</a>';
+  const tabs = statusFilters.map(([value,label])=>'<a href="'+href({loan:value,former:'',incomplete:'',page:''})+'"'+
+    (!filters.former && !filters.incomplete && (filters.loan||'')===value?' aria-current="true"':'')+'>'+label+'</a>').join('')+
+    (role!=='credit_officer'?'<a href="'+href({former:'1',loan:'',incomplete:'',page:''})+'"'+(filters.former?' aria-current="true"':'')+'>নিষ্ক্রিয়</a>':'');
+  const moreFilters = '<nav class="member-extra-filters" aria-label="অন্যান্য সদস্য ফিল্টার">'+
+    '<a href="'+href({loan:'no_loan',former:'',incomplete:'',page:''})+'"'+(filters.loan==='no_loan'?' aria-current="page"':'')+'>ঋণহীন'+tabCount('no_loan')+'</a>'+
+    '<a href="'+href({incomplete:'1',former:'',loan:'',page:''})+'"'+(filters.incomplete?' aria-current="page"':'')+'>অসম্পূর্ণ'+tabCount('incomplete')+'</a></nav>';
   const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">সকল কর্মকর্তা</option>'+
     officers.map(item => '<option value="'+escapeHtml(item.id)+'"'+(item.id===filters.officer?' selected':'')+'>'+
       escapeHtml(staffLabel(item))+' ('+number.format(item.member_count)+' জন)</option>').join('')+'</select>';
@@ -5047,38 +5054,41 @@ function renderMemberDirectory(rows, access, options) {
       (collectHref?' data-collect-href="'+collectHref+'"':'')+'><td class="member-number-cell" data-label="সদস্য নম্বর">'+escapeHtml(row.member_number)+'</td><td data-label="নাম"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
        '<small>সদস্য নম্বর: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small><span class="member-preview" role="note"><strong>'+escapeHtml(row.full_name)+'</strong><span>সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0)+'</span><span>'+escapeHtml(status)+' · '+escapeHtml(cycle)+'</span><span>'+officer+'</span></span>'+
       (row.officer_name?'<small>'+officer+'</small>':'')+'</div></div></td>'+
-      '<td data-label="এলাকা ও অফিসার"><div>'+escapeHtml(row.area||'এলাকা দেওয়া হয়নি')+'<small>'+officer+'</small></div></td>'+
+      '<td data-label="এলাকা"><div>'+escapeHtml(row.area||'—')+'<small class="member-officer-detail">'+officer+'</small></div></td>'+
       '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
-      '<td data-label="ঋণ বাকি">'+(row.loan_balance==null?'—':bnTaka(row.loan_balance))+'<small>'+cycle+'</small>'+progress+'</td>'+
+      '<td data-label="ঋণ বাকি">'+(row.loan_balance==null?'—':bnTaka(row.loan_balance))+'<div class="member-loan-detail"><small>'+cycle+'</small>'+progress+'</div></td>'+
       '<td data-label="অবস্থা"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span></td>'+
-      '<td data-label="কাজ"><div class="directory-actions">'+(collectHref?'<a class="directory-primary" href="'+collectHref+'">＋ এন্ট্রি করুন</a>':'')+
+      '<td class="member-row-actions" data-label="কাজ"><div class="directory-actions">'+(collectHref?'<a class="directory-primary" href="'+collectHref+'">＋ এন্ট্রি করুন</a>':'')+
       more+'</div></td></tr>';
   }).join('');
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(value => value>=1 && value<=last).sort((a,b)=>a-b);
   const pageLink = (value,label) => '<a href="'+href({page:value})+'"'+(value===page?' aria-current="page"':'')+'>'+label+'</a>';
-  const pagination = '<div class="directory-pagination"><span>'+(total?number.format((page-1)*memberDirectoryPageSize+1)+' থেকে '+number.format((page-1)*memberDirectoryPageSize+rows.length)+' দেখানো হচ্ছে (মোট '+number.format(total)+' জন)':'কোনো সদস্য পাওয়া যায়নি।')+
+  const pagination = '<div class="directory-pagination"><span>'+(total?number.format((page-1)*memberDirectoryPageSize+1)+'–'+number.format((page-1)*memberDirectoryPageSize+rows.length)+' / '+number.format(total):'কোনো সদস্য পাওয়া যায়নি।')+
     '</span><nav aria-label="সদস্য তালিকার পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+
-    pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'›'):'')+'</nav></div>';
+    pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'পরের ›'):'')+'</nav></div>';
   const misc = (canRegister?'<a href="/members/nid">NID ফাইল আপলোড</a>':'')+
     (role==='admin'?' · <a href="/members/import">পুরোনো সদস্য যোগ</a> · <a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a> · <a href="'+href({former:filters.former?'':'1'})+'">'+(filters.former?'সক্রিয় সদস্য':'পুরোনো অবস্থা')+'</a>':'')+
     (role==='manager'?' <a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>':'');
-  const headers = [['সদস্য নম্বর',''],['নাম',''],['এলাকা ও অফিসার',''],['সঞ্চয়',''],['ঋণ বাকি',''],['অবস্থা',''],['কাজ','']];
+  const headers = ['সদস্য নং','নাম','এলাকা','সঞ্চয়','ঋণ বাকি','অবস্থা','কাজ'];
   const profile = '/admin/officer?id='+escapeHtml(accountId);
   const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(operator.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
-  const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : (role === 'admin' ? 'সদস্য ব্যবস্থাপনা ও অফিসারভিত্তিক বণ্টন' : 'সদস্য তালিকা — অফিসারভিত্তিক');
+  const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : 'সদস্য';
   return renderWorkspace(title,'members',role,
-    '<div class="video-member-directory"><p class="directory-total-label">মোট '+number.format(total)+' জন সদস্য</p>'+
-    '<div class="directory-filters"><nav class="directory-segments liquid-tabs" data-motion="liquid-tab" data-vt="member-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav>'+
-    '<form action="/members" method="get">'+retainedFields+officerSelect+
-    '<input type="search" name="q" maxlength="100" aria-label="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন" placeholder="নাম, আইডি বা মোবাইল দিয়ে খুঁজুন…" value="'+escapeHtml(filters.q || '')+'"><button>খুঁজুন</button></form>'+
+    '<div class="video-member-directory"><div class="directory-filters"><nav class="directory-segments liquid-tabs" data-motion="liquid-tab" data-vt="member-tabs" aria-label="ঋণের অবস্থা">'+tabs+'</nav>'+
+    (officerSelect?'<form class="member-officer-filter" action="/members" method="get">'+retainedFields+officerSelect+
+      '<input type="hidden" name="q" value="'+escapeHtml(filters.q || '')+'"><noscript><button>ফিল্টার করুন</button></noscript></form>':'')+
     ((filters.q||filters.officer||filters.loan||filters.incomplete||filters.unassigned||filters.mine||filters.former)?
-      '<a class="profile-link" href="/members'+(filters.view?'?view=savings':'')+'">✕ সব ফিল্টার সরান</a>':'')+'</div>'+
-    '<section class="directory-frame">'+(tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map(([bn,en])=>'<th scope="col">'+bn+'<small>'+en+'</small></th>').join('')+
+      '<a class="profile-link member-clear-filters" href="/members'+(filters.view?'?view=savings':'')+'">✕ সব ফিল্টার সরান</a>':'')+
+    (action?'<div class="member-directory-action">'+action+'</div>':'')+'</div>'+
+    '<section class="directory-frame">'+(tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map((label,index)=>'<th scope="col"'+(index===6?' class="member-row-actions"':'')+'>'+label+'</th>').join('')+
       '</tr></thead><tbody>'+tableRows+'</tbody></table></div>':'')+pagination+'</section>'+
-    '<details class="directory-extra"><summary>সদস্যের পরিসংখ্যান ও অন্যান্য কাজ</summary><div class="member-directory-stats">'+stats+'</div>'+qr+
-    (misc?'<p class="member-meta">'+misc+'</p>':'')+'</details></div>', {directory:{action},deskSession,navActive:filters.view?'savings':''});
+    '<details class="directory-extra"><summary>সদস্যের পরিসংখ্যান ও অন্যান্য কাজ</summary>'+moreFilters+
+    (canAssign&&!filters.view?'<p><a href="'+escapeHtml(quickAssignmentLink({q:filters.q}))+'">দ্রুত বরাদ্দ</a></p>':'')+
+    '<div class="member-directory-stats">'+stats+'</div>'+qr+
+    (misc?'<p class="member-meta">'+misc+'</p>':'')+'</details></div>',
+    {directory:{action:'',subtitle:'মোট '+number.format(total)+' জন সদস্য',memberSearch:filters},deskSession,navActive:filters.view?'savings':''});
 }
 
 async function members(request, response, url) {
@@ -5097,7 +5107,7 @@ async function members(request, response, url) {
   const termSql = sqlText(term);
   const mine = access.role==='manager' && url.searchParams.get('mine')==='1';
   const unassigned = access.role==='admin' && url.searchParams.get('unassigned')==='1';
-  const former = access.role==='admin' && url.searchParams.get('former')==='1';
+  const former = ['admin','manager'].includes(access.role) && url.searchParams.get('former')==='1';
   const incomplete = url.searchParams.get('incomplete')==='1';
   const requestedOfficer=url.searchParams.get('officer');
   const requestedState=url.searchParams.get('loan');
@@ -5114,8 +5124,10 @@ async function members(request, response, url) {
   const mobileSearch=/^[0-9]{4,15}$/.test(phoneTerm) ? " OR strpos(translate(coalesce(m.mobile,''),'০১২৩৪৫৬৭৮৯','0123456789'),"+sqlText(phoneTerm)+")>0" : '';
   const operator = JSON.parse(await query("SELECT json_build_object('display_name',s.display_name,'has_photo',s.photo_bytes IS NOT NULL) FROM vidyanidhi.staff_accounts s WHERE s.id="+session.accountId+" AND s.society_id="+singleSociety+" AND s.enabled AND NOT s.password_change_required;") || '{}');
   const rows = JSON.parse(await query(
-    "SELECT coalesce(json_agg(m ORDER BY m.full_name, m.sort_id), '[]'::json) FROM (" +
-    'SELECT m.id::text AS id,m.id AS sort_id,m.member_number,m.full_name,m.area,m.status,m.photo_bytes IS NOT NULL AS has_photo,coalesce(o.display_name,o.username) AS officer_name,' +
+    "SELECT coalesce(json_agg(m ORDER BY m.sort_number NULLS LAST,m.sort_label,m.sort_id), '[]'::json) FROM (" +
+    "SELECT m.id::text AS id,m.id AS sort_id,m.member_number,m.full_name,m.area,m.status,m.photo_bytes IS NOT NULL AS has_photo,coalesce(o.display_name,o.username) AS officer_name," +
+    "CASE WHEN translate(m.member_number,'০১২৩৪৫৬৭৮৯','0123456789') ~ '^[0-9]+$' THEN translate(m.member_number,'০১২৩৪৫৬৭৮৯','0123456789')::numeric END AS sort_number," +
+    "translate(m.member_number,'০১২৩৪৫৬৭৮৯','0123456789') AS sort_label," +
     "assigned.officer_id::text,o.role AS officer_role,o.supervising_manager_id::text,m.registered_by::text,left(m.mobile,5) AS mobile_prefix, " +
     '(SELECT count(*)::text FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS loan_cycles, ' +
     'stats.installments, stats.paid_installments, stats.late_installments, state.loan_state, ' +
@@ -5149,7 +5161,7 @@ async function members(request, response, url) {
     (loanState ? 'AND state.loan_state='+sqlText(loanState)+' ' : '')+
     'AND (strpos(lower(normalize(m.full_name)), lower(normalize(' + termSql + '))) > 0 ' +
     "OR strpos(translate(lower(m.member_number),'০১২৩৪৫৬৭৮৯','0123456789'), translate(lower(" + termSql + "),'০১২৩৪৫৬৭৮৯','0123456789')) > 0"+mobileSearch+") " +
-    'ORDER BY m.full_name,m.id LIMIT '+memberDirectoryPageSize+' OFFSET ' + ((page - 1)*memberDirectoryPageSize) + ') AS m;'
+    'ORDER BY sort_number NULLS LAST,sort_label,m.id LIMIT '+memberDirectoryPageSize+' OFFSET ' + ((page - 1)*memberDirectoryPageSize) + ') AS m;'
   ));
   if (!rows.length && page>1) {
     const params=new URLSearchParams(Object.entries(filters).filter(([,value])=>value));

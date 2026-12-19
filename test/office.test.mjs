@@ -374,7 +374,7 @@ test('brief fixes: emergency column, allocation tick, denial reasons, tab counts
   const directory = renderMemberDirectory([], {role:'credit_officer',canRegister:false,canAssign:false,canCollect:true,canEdit:false,sharedPc:false},
     {page:1,filters:{},officers:[],operator:{},accountId:'7',qrReady:false,
      tabCounts:{all:154,regular:132,overdue:12,no_loan:10,incomplete:9}});
-  assert.match(directory, /সবাই <span class="tab-count">১৫৪<\/span>[\s\S]*সক্রিয়\/নিয়মিত <span class="tab-count">১৩২<\/span>[\s\S]*বকেয়া\/খেলাপি <span class="tab-count">১২<\/span>[\s\S]*অসম্পূর্ণ <span class="tab-count">৯<\/span>/);
+  assert.match(directory, />সব<\/a>[\s\S]*>নিয়মিত<\/a>[\s\S]*>বকেয়া<\/a>[\s\S]*অসম্পূর্ণ <span class="tab-count">৯<\/span>/);
   assert.match(directory, /href="\/members\?incomplete=1"/);
 
   assert.equal(collectionChangeNote(1250,1000), 'গতকালের চেয়ে +২৫%');
