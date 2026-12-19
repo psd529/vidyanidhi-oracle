@@ -4394,7 +4394,24 @@ async function memberLedger(scope, canSeeWithdrawals) {
   ].join(' ')));
 }
 
-function memberLedgerTable(rows, money) {
+function memberLedgerTable(rows, money, compact = false) {
+  if (compact) {
+    const date = new Intl.DateTimeFormat('bn-BD',{day:'numeric',month:'long',timeZone:'Asia/Dhaka'});
+    const lines = rows.slice(0,12).flatMap(row => {
+      const receipt = row.receipt ? '/print/receipt?id='+escapeHtml(row.receipt) : '/print/voucher?id='+escapeHtml(row.voucher);
+      const entries = [];
+      if (!row.posted) entries.push(['হিসাবভুক্তির অপেক্ষায়','—']);
+      else if (row.kind==='fund') entries.push(['আপৎকালীন তহবিল','—']);
+      else {
+        if (Number(row.installment)>0) entries.push(['কিস্তি',money(row.installment)]);
+        if (Number(row.savings)!==0) entries.push([row.kind==='withdrawal'?'সঞ্চয় উত্তোলন':'সঞ্চয়',money(row.savings)]);
+        if (!entries.length) entries.push(['সঞ্চয়',money(row.savings)]);
+      }
+      return entries.map(([label,amount])=>'<tr><td>'+escapeHtml(date.format(new Date(row.displayed_at)))+'</td><td>'+label+'</td><td>'+amount+'</td><td><a href="'+receipt+'">'+(row.receipt?'রসিদ':'ভাউচার')+'</a></td></tr>');
+    }).join('');
+    return '<section class="profile-summary-ledger" aria-label="সাম্প্রতিক লেনদেন">'+(lines?'<table><thead><tr><th>তারিখ</th><th>ধরন</th><th>টাকা</th><th>রসিদ</th></tr></thead><tbody>'+lines+'</tbody></table>':emptyState('▤','এখনও কোনো লেনদেন নেই।'))+'</section>';
+  }
+
   const time = new Intl.DateTimeFormat('bn-BD',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Dhaka'});
   const headers = [['তারিখ ও সময়',''],['বিবরণ',''],['সংগ্রহকারী অফিসার',''],['কিস্তি আদায় (৳)',''],['সঞ্চয় জমা (৳)',''],['লেনদেন মাধ্যম',''],['সঞ্চয় স্থিতি',''],['রসিদ','']];
   const lines = rows.map(row => {
@@ -4711,7 +4728,7 @@ async function memberProfile(request,response,url) {
       ') · সম্পূর্ণ পরিশোধিত '+escapeHtml(memberDate(cycle.settled_on))+'</li>').join('')+'</ul>':emptyState('♧','পরিশোধিত ঋণ চক্র নেই।'))+'</section>';
   const savingsPanel = accounts?'<section class="profile-panel"><h3>সঞ্চয় হিসাব</h3><ul>'+accounts+'</ul><a href="/members/savings?id='+id+'&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a></section>':emptyState('♧','সঞ্চয় হিসাব নেই।');
   const loanPanel = activeLoan?'<section class="profile-panel"><h3>চলমান ঋণ</h3>'+loanSummary+'</section>':'';
-  const ledger=tab==='ledger'||tab==='overview'?memberLedgerTable(await memberLedger(scope,access.role!=='credit_officer'),moneyLabel):'';
+  const ledger=tab==='ledger'||tab==='overview'?memberLedgerTable(await memberLedger(scope,access.role!=='credit_officer'),moneyLabel,tab==='overview'):'';
   const totalInstallments=Number(activeLoan?.installments)||0;
   const paidInstallments=Number(activeLoan?.paid_installments)||0;
   const lateInstallments=Number(activeLoan?.late_installments)||0;
@@ -4746,7 +4763,7 @@ async function memberProfile(request,response,url) {
     '<div class="profile-overview-main">'+
     profileRingPanel({paidInstallments,totalInstallments,savingsLabel:moneyLabel(savings.savings_total),percentage:true})+'</div></section>'+
     '<div class="video-profile-content"><section class="video-profile-main">'+profileTabs+
-    (tab==='cycles'?loanPanel+loanCycles:tab==='documents'?details:tab==='savings'?savingsPanel:recentInstallments+ledger+(tab==='overview'?previous:''))+'</section>'+
+    (tab==='cycles'?loanPanel+loanCycles:tab==='documents'?details:tab==='savings'?savingsPanel:recentInstallments+ledger+(tab==='overview'&&completed.length?previous:''))+'</section>'+
     '<aside class="video-profile-side">'+(access.role==='admin'&&member.has_nid_document?
       '<section class="video-nid-card" data-nid-flip><h3>জাতীয় পরিচয়পত্র</h3>'+
       '<a class="nid-face" data-nid-side="front" href="/members/nid-image?id='+id+'&amp;side=front"><img loading="lazy" src="/members/nid-image?id='+id+'&amp;side=front" alt="NID সামনের ছবি"></a>'+

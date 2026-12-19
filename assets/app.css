@@ -3030,3 +3030,20 @@ body.screenshot-shell.aurora-shell .screenshot-topbar .session button{background
 @media(hover:hover) and (pointer:fine){.video-member-directory tr[data-profile-href]{cursor:pointer}.video-member-directory tr[data-profile-href]:hover>td{background:#f5f7eb}}
 @media(max-width:560px){.video-member-profile .member-profile-overview{grid-template-columns:minmax(0,1fr);padding:.9rem;gap:.8rem}.video-member-profile .member-identity{gap:.7rem}.video-member-profile .profile-overview-main{justify-content:center}.profile-summary-balances{gap:.5rem 1rem}.directory-page .video-profile-main .member-profile-tabs.liquid-tabs{border-radius:.8rem;max-width:100%}.directory-page .video-profile-main .member-profile-tabs.liquid-tabs a{padding:.35rem .65rem}}
 @media(prefers-reduced-motion:reduce){.directory-page .video-profile-main .member-profile-tabs.liquid-tabs a{transition:none}}
+
+.video-member-profile{gap:.75rem}
+.video-member-profile .member-profile-overview{padding:1.15rem;align-items:center;box-shadow:0 .45rem 1.2rem #1b392813}
+.directory-page .video-member-profile .member-identity{padding:0;align-items:flex-start}
+.video-member-profile .member-photo,.video-member-profile .member-identity img.member-photo{box-shadow:none;animation:none;transform:none}
+.video-member-profile .profile-photo-empty{background:#f1efe5;border-color:#e0ddce}
+.video-member-profile .profile-identity-body p{margin:.15rem 0;font-size:.82rem}
+.video-member-profile .profile-summary-balances{margin:.55rem 0 .3rem}
+.video-member-profile .profile-code-details{border:0;padding:0;margin:.25rem 0 0;box-shadow:none;background:transparent}
+.video-member-profile .profile-code-details summary{padding:.2rem 0;min-height:0;border:0}
+.video-member-profile .video-profile-content{margin-top:0}
+.video-profile-main .profile-summary-ledger{overflow:auto;min-width:0}
+.video-profile-main .profile-summary-ledger table{width:100%;min-width:0;table-layout:auto;border-collapse:collapse}
+.video-profile-main .profile-summary-ledger :is(th,td){text-align:start;padding:.6rem .55rem;border-bottom:1px solid #edf0e9;background:transparent;color:#294138;white-space:normal;font-size:.85rem}
+.video-profile-main .profile-summary-ledger th{font-size:.78rem;color:#657b6d;font-weight:750}
+.video-profile-main .profile-summary-ledger [class*="empty"]{margin:.5rem 0;padding:1rem;min-height:0}
+@media(max-width:560px){.video-member-profile .member-profile-overview{padding:.85rem}}
