@@ -5022,7 +5022,7 @@ function renderMemberDirectory(rows, access, options) {
   const moreFilters = '<nav class="member-extra-filters" aria-label="অন্যান্য সদস্য ফিল্টার">'+
     '<a href="'+href({loan:'no_loan',former:'',incomplete:'',page:''})+'"'+(filters.loan==='no_loan'?' aria-current="page"':'')+'>ঋণহীন'+tabCount('no_loan')+'</a>'+
     '<a href="'+href({incomplete:'1',former:'',loan:'',page:''})+'"'+(filters.incomplete?' aria-current="page"':'')+'>অসম্পূর্ণ'+tabCount('incomplete')+'</a></nav>';
-  const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">সকল কর্মকর্তা</option>'+
+  const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">অফিসার: সবাই</option>'+
     officers.map(item => '<option value="'+escapeHtml(item.id)+'"'+(item.id===filters.officer?' selected':'')+'>'+
       escapeHtml(staffLabel(item))+' ('+number.format(item.member_count)+' জন)</option>').join('')+'</select>';
   const retainedFields = Object.entries(filters).filter(([key,value]) => key!=='q' && key!=='officer' && value)

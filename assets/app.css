@@ -2977,7 +2977,7 @@ body.screenshot-shell.aurora-shell .screenshot-topbar .session button{background
 .video-member-directory .directory-segments{flex:none;gap:.25rem;padding:.15rem .35rem;background:#e9eee5}
 .video-member-directory .directory-segments a{padding:.35rem 1rem;font-weight:750;color:#536c62}
 .video-member-directory .directory-segments a[aria-current]{color:#163d2e}
-.video-member-directory .member-officer-filter{flex:0 1 16rem;justify-content:flex-start;min-width:10rem}
+.video-member-directory .directory-filters .member-officer-filter{flex:0 1 16rem;justify-content:flex-start;min-width:10rem}
 .video-member-directory .member-officer-filter select{width:100%;max-width:100%;margin:0;background:#fafbf8;border:1px solid var(--line)}
 .member-directory-action{margin-inline-start:auto}
 .member-extra-filters{display:flex;flex-wrap:wrap;gap:.6rem;margin:.75rem 0}
@@ -2986,11 +2986,11 @@ body.screenshot-shell.aurora-shell .screenshot-topbar .session button{background
 .video-member-directory .directory-table th{color:#60776d;font-size:.9rem;font-weight:750}
 .video-member-directory .directory-pagination nav a:last-child{width:auto;padding-inline:.75rem;border-radius:999px;white-space:nowrap}
 @media(min-width:901px){
-  .video-member-directory .member-row-actions,.video-member-directory .member-officer-detail,.video-member-directory .member-loan-detail{display:none}
+  .video-member-directory .member-row-actions,.video-member-directory .directory-table .member-officer-detail,.video-member-directory .directory-table .member-loan-detail{display:none}
   .video-member-directory .directory-table{min-width:0;table-layout:fixed}
   .video-member-directory .directory-table tbody tr{background:#fff}
   .video-member-directory .directory-table tbody tr:hover{background:#f6faf6}
-  .video-member-directory .directory-table :is(td,th){padding:.65rem .7rem}
+  .video-member-directory .directory-table :is(td,th){padding:.5rem .7rem}
   .video-member-directory .directory-table th:nth-child(1){width:13%}
   .video-member-directory .directory-table th:nth-child(2){width:24%}
   .video-member-directory .directory-table th:nth-child(3){width:13%}
