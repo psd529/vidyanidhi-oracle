@@ -1941,7 +1941,7 @@ thead, tfoot { background: #f0f3fa; }
 @keyframes collection-hold-fill{from{background-size:0 100%}to{background-size:100% 100%}}
 @media(max-width:720px){
   form:has(.keypad-wrap.is-active) :is(.drag-confirm,button[type=submit],button:not([type])){display:none}
-  .keypad-wrap.is-active{padding:.6rem;border-radius:1rem;background:#0e362c}
+  .keypad-wrap.is-active{inline-size:100%;padding:.6rem;border-radius:1rem;background:#0e362c}
   .keypad-wrap.is-active .bn-keypad button{background:#23483e;color:#fff}
 }
 @media(max-width:720px){.dashboard-insight{grid-template-columns:1fr}.bn-keypad{display:grid}.hold-confirm{display:block}}

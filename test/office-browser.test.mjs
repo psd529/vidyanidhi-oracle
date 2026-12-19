@@ -81,6 +81,7 @@ test('collection form keeps its draft across expiry and requires allocation conf
     await page.getByText('Saved').waitFor();
     assert.equal(submissions,1);
     await page.goto(origin+'/success');
+    assert.equal(await page.locator('#amount').count(),0);
     assert.equal(await page.locator('.collection-success-icon').evaluate(node=>getComputedStyle(node).animationName),'receipt-pop');
     await page.goto(origin+'/invalid');
     assert.equal(await page.locator('#amount').getAttribute('aria-describedby'),'amount-error');
@@ -198,12 +199,14 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     assert.match(await page.locator('.dashboard-kpis dd > small').nth(2).textContent(),/১০ জন সদস্য/);
     assert.equal(await page.locator('.dashboard-tree').count(),0);
 
-    await page.setViewportSize({width:360,height:800}); // keypad/hold are mobile-only by CSS
+    await page.setViewportSize({width:390,height:900}); // keypad/hold are mobile-only by CSS
     await page.goto(origin+'/desk');
     assert.equal(await page.locator('.bn-keypad').count(),1,'Bengali keypad must render on the desk');
     assert.equal(await page.locator('.hold-confirm').count(),1,'hold-to-confirm must render on the desk');
     const field = page.locator('[data-collection-total]');
-    await field.focus(); // only the focused row shows its keypad
+    await page.locator('.video-collection-members button').click();
+    assert.equal(await field.evaluate(node=>document.activeElement===node),true);
+    assert.equal(await page.locator('.collect-sheet-open').count(),0);
     assert.equal(await field.getAttribute('inputmode'),'none','native keyboard stays down while keypad is active');
     assert.equal(await page.locator('.keypad-wrap.is-active').count(),1);
     for (const key of ['৫','০','০']) {
@@ -221,6 +224,15 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     assert.equal(await page.locator('.bn-keypad button').count(),12);
     assert.equal(await page.locator('.bn-keypad button',{hasText:'✓'}).count(),0);
     const hold = page.locator('.hold-confirm');
+    const output = process.env.VIDYANIDHI_SCREENSHOTS;
+    if (output) {
+      await mkdir(output,{recursive:true});
+      await field.evaluate(async node=>{
+        await document.fonts.ready;
+        window.scrollTo({top:node.getBoundingClientRect().top+scrollY-265,behavior:'instant'});
+      });
+      await page.screenshot({path:join(output,'credit-officer-desk-keypad-test.png'),animations:'disabled'});
+    }
     const pointer = {pointerId:1,pointerType:'touch',isPrimary:true,button:0};
     assert.equal(await hold.isVisible(),true);
     await hold.dispatchEvent('pointerdown',pointer);

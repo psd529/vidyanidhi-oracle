@@ -284,6 +284,10 @@ test('verification gaps: login history decoupled, QR expiry, permissions, office
   const memberForm=collectionPage({id:'11',assignment_id:'21',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',installment_due:'500'});
   assert.equal((memberForm.match(/data-preset-amount="500"/g) || []).length,1);
   assert.doesNotMatch(memberForm,/>২ কিস্তি<\/button>/);
+  const savedForm=collectionPage({id:'11',assignment_id:'21',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1'},
+    [],undefined,'রসিদ নম্বর ১।',false,'credit_officer','regular',{id:'1',amount:500});
+  assert.match(savedForm,/collection-success[\s\S]*রসিদ প্রিন্ট[\s\S]*পরের সদস্য বাছুন/);
+  assert.doesNotMatch(savedForm,/<form action="\/members\/collection\?|id="amount"/);
   assert.match(source,/member-profile-tabs[\s\S]*liquid|liquid-tabs,.directory-segments,.member-tabs,.member-profile-tabs/);
   assert.match(source,/officer-switch[\s\S]*Alt\+O/);
   assert.match(source,/touchend[\s\S]*clientY-touchY>64/);
@@ -316,7 +320,7 @@ test('live bug pass: alerts counts, calendar nav, login show/forgot, permission 
 test('desktop sidebar exposes expenses only to admin and manager', () => {
   for (const role of ['admin','manager','credit_officer']) {
     const html = simpleNavigation(role,'members');
-    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, role==='credit_officer'?8:10);
+    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, role==='credit_officer'?7:10);
     assert.equal(html.includes('data-simple="expenses"'),role!=='credit_officer');
     assert.match(html, /ড্যাশবোর্ড[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*ঋণ/);
     assert.match(html, /data-simple="members"[^>]*aria-current="page"/);
@@ -515,11 +519,10 @@ test('permission switch shows stored value, QR photo survives failed save, dead 
   // Topbar search cannot be submitted empty.
   assert.match(panel,/class="topbar-search"[^>]*><span aria-hidden="true">⌕<\/span><input name="q" type="search" maxlength="100" required/);
 
-  // Sidebar QR goes to the real QR/NID page (member list for credit officers,
-  // whose photo QR lives on the member profile), never a fake /members jump.
+  // Admin has a dedicated QR/NID page. Officer photo QR stays on the member profile.
   assert.match(simpleNavigation('admin','members'),/data-simple="qr" href="\/members\/nid"/);
   assert.doesNotMatch(simpleNavigation('manager','members'),/data-simple="qr"/);
-  assert.match(simpleNavigation('credit_officer','members'),/data-simple="qr" href="\/members"/);
+  assert.doesNotMatch(simpleNavigation('credit_officer','members'),/data-simple="qr"/);
 
   // Collection desk: only admin gets the quick-assignment link.
   const deskArgs=['2026-12-15',{display_name:'অফিসার',has_photo:false,total:'0',rows:[],officers:[],unassigned:3}];

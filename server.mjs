@@ -665,7 +665,7 @@ function simpleNavigation(role, active) {
       : ['cashbook','/reports/cashbook','ক্যাশবুক','▦',['cashbook','opening','closing','deposits']],
     ['reports', '/reports/daily', 'রিপোর্ট', '▥', ['annual','collection-report','arrears',...(role==='admin'?['audit']:[])]],
     ...(role==='manager'?[['staff','/office#officer-switch','স্টাফ','♙',['staff']],['audit','/reports/audit','অডিট','▤',['audit']],['settings','/office/calendar','সেটিংস','⚙',['calendar','settings']]]:[
-      ['qr', role==='credit_officer'?'/members':'/members/nid', 'ছবি পাঠানো (QR)', '▣', ['qr']],
+      ...(role==='admin'?[['qr','/members/nid','ছবি পাঠানো (QR)','▣',['qr']]]:[]),
       role==='admin'?['settings', adminSettingsPath, 'সেটিংস', '⚙', ['settings','calendar']]:['alerts','/loans?pending=1','সতর্কতা','✦',['alert-pending','alert-loans','alert-arrears','alert-settlement','alert-expense']]]),
   ];
   return items.map(([key,href,label,icon,aliases]) =>
@@ -5428,12 +5428,7 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
         : '<span class="desk-avatar" aria-hidden="true">●</span>') +
       '<span><strong>' + escapeHtml(member.operator_name) + '</strong><small>' + escapeHtml(officeRoles[role] || '') +
       '</small></span></a><form method="post" action="/logout"><button>লগ আউট</button></form>' : '';
-  return renderWorkspace('সদস্যের টাকা আদায়', 'collection', role,
-    '<header class="collection-member-heading"><div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর · ' + escapeHtml(member.member_number) + '</p></div>' +
-    (Number(member.installment_due)>0?'<span class="collection-due">পরের কিস্তির বাকি · ৳' + bnMoney.format(Number(member.installment_due)) + '</span>':'<span class="collection-due">বর্তমানে কিস্তির বকেয়া নেই</span>')+'</header>'+memberInfo+
-    operatorIdentity +
-    (saved ? collectionSuccess(saved.id,saved.amount,message,'/collection?focus=search#collection-member-search') :
-      message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '') +
+  const entry =
     '<form action="/members/collection?id=' + escapeHtml(member.id) + '" method="post">' +
     '<input type="hidden" name="request_id" value="' + escapeHtml(requestId) + '"><input type="hidden" name="assignment_id" value="'+escapeHtml(member.assignment_id)+'">' +
     (member.fund_due?'<label for="collection-purpose">আদায়ের খাত</label><select id="collection-purpose" name="purpose">'+
@@ -5448,8 +5443,15 @@ function collectionPage(member, records = [], requestId = randomUUID(), message 
     '<p class="member-meta">টাকার ভাগ: এক রসিদে সর্বোচ্চ একটি পূর্ণ কিস্তি কাটবে — একাধিক কিস্তি বকেয়া থাকলেও বাকি টাকা সঞ্চয়ে যাবে। ' +
     'কিস্তির চেয়ে কম জমা দিলে পুরো টাকাই সঞ্চয়ে যাবে। জমা কিস্তির দ্বিগুণ বা বেশি হলে নিচের ঘরে টিক দিয়ে এই ভাগ নিশ্চিত করুন।</p>' +
     '<label class="allocation-confirm"><input type="checkbox" name="allocation_confirmed" value="1"> আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি</label>'+
-    '<button type="submit" data-motion="drag-confirm">আদায় সংরক্ষণ করুন</button></form><script>'+allocationPreviewScript+'</script>' + history +
-    '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>', {deskSession});
+    '<button type="submit" data-motion="drag-confirm">আদায় সংরক্ষণ করুন</button></form><script>'+allocationPreviewScript+'</script>';
+  const content = saved
+    ? collectionSuccess(saved.id,saved.amount,message,'/collection?focus=search#collection-member-search')
+    : memberInfo+operatorIdentity+
+      (message ? '<p role="' + (failed ? 'alert' : 'status') + '">' + message + '</p>' : '')+
+      entry+history+'<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>';
+  return renderWorkspace('সদস্যের টাকা আদায়', 'collection', role,
+    '<header class="collection-member-heading"><div><h2>' + escapeHtml(member.full_name) + '</h2><p>সদস্য নম্বর · ' + escapeHtml(member.member_number) + '</p></div>' +
+    (Number(member.installment_due)>0?'<span class="collection-due">পরের কিস্তির বাকি · ৳' + bnMoney.format(Number(member.installment_due)) + '</span>':'<span class="collection-due">বর্তমানে কিস্তির বকেয়া নেই</span>')+'</header>'+content, {deskSession});
 }
 
 function recordOfficeCollection(session, memberId, assignmentId, requestId, amount, purpose, source) {
@@ -5828,7 +5830,7 @@ function collectionDeskPage(date, report, access, accountId, filters) {
     const entryState=submit||receipt?'':'<span class="entry-disabled" aria-disabled="true">'+(!row.eligible?'বরাদ্দ নেই · এন্ট্রি বন্ধ':!entryDay?'পুরোনো দিন · এন্ট্রি বন্ধ':!canCollect?'এন্ট্রির অনুমতি নেই':'অন্য অফিসারের বরাদ্দ · এন্ট্রি বন্ধ')+'</span>';
     return '<tr data-member-name="'+escapeHtml(row.full_name)+'" data-member-number="'+escapeHtml(row.member_number)+
       '" data-member-summary="'+escapeHtml(state+' · বকেয়া '+(Number(row.arrears_count)>0?bn.format(Number(row.arrears_count))+' কিস্তি':'নেই')+' · সঞ্চয় '+(row.savings_balance==null?'তথ্য নেই':taka(row.savings_balance)))+
-      '" data-profile-href="/members/profile?id='+id+'"'+(submit?' data-collect-href="/members/collection?id='+id+'"':'')+'><td data-label="সদস্য">'+person(row)+'</td><td data-label="অবস্থা">'+escapeHtml(state)+'</td>'+
+      '"><td data-label="সদস্য">'+person(row)+'</td><td data-label="অবস্থা">'+escapeHtml(state)+'</td>'+
       '<td data-label="আজকের হিসাব">'+account+'</td><td data-label="কাজ">'+submit+receipt+entryState+'</td></tr>';
   }).join('');
   const entryNotice = entryDay && canCollect ? '' :
@@ -6910,7 +6912,13 @@ function renderAllocationPreview() {
         controls[i].setAttribute('aria-pressed',String(i===index));
       });
     };
-    controls.forEach((button,index)=>button.addEventListener('click',()=>select(index)));
+    controls.forEach((button,index)=>button.addEventListener('click',()=>{
+      select(index);
+      if (!window.matchMedia('(max-width:720px)').matches) return;
+      const amount = rows[index].querySelector('[data-collection-total]');
+      amount?.focus({preventScroll:true});
+      (amount || rows[index]).scrollIntoView({block:'center'});
+    }));
     memberList.hidden = false;
     desk.classList.add('video-collection-selected');
     select(Math.max(0,rows.findIndex(row=>row.querySelector('form.collection-entry-form'))));
@@ -9019,6 +9027,8 @@ async function printFdrReceipt(request,response,url) {
 }
 
 function printPage(response, title, body, back, receiptNumber = '', nextReceipt = false) {
+  const printButton = '<button id="print-page" type="button">প্রিন্ট / PDF</button>';
+  const backLink = '<a href="'+escapeHtml(back)+'">'+(nextReceipt?'পরের সদস্য →':receiptNumber?'দৈনিক রিপোর্টে ফিরুন':'ফিরে যান')+'</a>';
   response.writeHead(200, {
     ...securityHeaders,
     'Content-Type': 'text/html; charset=utf-8',
@@ -9043,7 +9053,7 @@ function printPage(response, title, body, back, receiptNumber = '', nextReceipt 
     '@media screen{body.receipt-preview{background:#ede7d7;padding:0 0 1.5rem}.receipt-preview nav{position:sticky;top:0;z-index:2;max-width:none;margin:0 0 clamp(1rem,4vw,2rem);padding:.65rem clamp(.75rem,3vw,2rem);flex-wrap:wrap;background:#303c36;color:#fff}.receipt-preview nav span{flex:1 0 11rem}.receipt-preview nav button{color:#17312a;background:linear-gradient(105deg,#ecd08b,#c9a24a)}.receipt-preview nav a{color:#17312a;background:#f4f2e9;border-radius:.65rem;padding:.45rem .8rem;text-decoration:none}.receipt-preview main{max-width:34rem;margin-inline:auto;border-radius:.2rem;box-shadow:0 1rem 2rem #182c2830}.receipt-preview header{justify-content:center;text-align:center}.receipt-preview h2{font-size:1.15rem}.receipt-preview dl{grid-template-columns:minmax(7rem,10rem) minmax(0,1fr)}@media(max-width:36rem){.receipt-preview main{margin-inline:.75rem}}}' +
     '</style><body' + (receiptNumber?' class="receipt-preview"':'') + '><nav>' +
     (receiptNumber?'<span>প্রিন্ট প্রিভিউ · রসিদ '+escapeHtml(receiptNumber)+'</span>':'') +
-    '<a href="' + escapeHtml(back) + '">' + (nextReceipt?'পরের সদস্য →':receiptNumber?'দৈনিক রিপোর্টে ফিরুন':'ফিরে যান') + '</a><button id="print-page" type="button">প্রিন্ট / PDF</button></nav>' +
+    (receiptNumber ? printButton+backLink : backLink+printButton)+'</nav>' +
     printWatermark + '<main><header><img src="' + logoPath + '" alt="" width="80" height="80"><div><p class="screen-motto">' + motto +
     '</p><h1>' + escapeHtml(societyName) + '</h1></div></header><h2>' +
     escapeHtml(title) + '</h2>' + body + '</main><script>' + printAction + '</script></body></html>');
