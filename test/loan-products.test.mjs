@@ -1,4 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes, scryptSync } from 'node:crypto';
+import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +13,7 @@ import assert from 'node:assert/strict';
 const database = process.env.VIDYANIDHI_LOAN_TEST_DB;
 const migrations = new URL('../db/migrations/', import.meta.url);
 
-test('loan products, insurance cash at disbursement, allocation rules', {skip:!database}, () => {
+test('loan products, insurance cash at disbursement, allocation rules', {skip:!database}, async () => {
   assert.match(database, /^vidyanidhi_test_[a-z0-9_]+$/, 'Use a disposable test database');
   const sql = input => execFileSync(process.env.VIDYANIDHI_PSQL_BIN || 'psql',
     ['-X', '-w', '-Atq', '-v', 'ON_ERROR_STOP=1', '-d', database],
@@ -117,4 +119,62 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
   // cycle_no has no gaps/dupes per member.
   assert.equal(sql(`SELECT count(*) FROM (SELECT member_id,cycle_no FROM vidyanidhi.disbursed_loans
     GROUP BY 1,2 HAVING count(*)>1) dup;`), '0');
+
+  const password = 'loan-test-account-password';
+  const salt = randomBytes(16);
+  const hash = scryptSync(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
+  sql("UPDATE vidyanidhi.staff_accounts SET password_hash='scrypt$32768$8$3$"+salt.toString('hex')+'$'+hash.toString('hex')+"' WHERE role IN ('manager','credit_officer');");
+  const server = spawn(process.execPath,['--input-type=module','-e',
+    'import {server} from "./server.mjs"; server.listen(0,"127.0.0.1",()=>console.log(server.address().port));'],{
+    cwd:new URL('../',import.meta.url),env:{...process.env,VIDYANIDHI_DB_NAME:database,
+      VIDYANIDHI_DB_HOST:process.env.PGHOST || '/var/run/postgresql',
+      VIDYANIDHI_DB_PORT:process.env.PGPORT || '',
+      VIDYANIDHI_DB_USER:process.env.PGUSER || 'postgres'},stdio:['ignore','pipe','inherit'],
+  });
+  try {
+    const port = await Promise.race([
+      once(server.stdout,'data').then(([data])=>Number(data)),
+      once(server,'exit').then(()=>{throw new Error('Test app exited before listening');}),
+    ]);
+    const origin = 'http://127.0.0.1:'+port;
+    async function session(email) {
+      const response=await fetch(origin+'/login',{method:'POST',redirect:'manual',
+        headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({email,password})});
+      assert.equal(response.status,303);
+      return {cookie:response.headers.get('set-cookie').split(';',1)[0]};
+    }
+    async function get(path,headers) {
+      const response=await fetch(origin+path,{headers,redirect:'manual'});
+      const html=await response.text();
+      assert.equal(response.status,200,path);
+      return html;
+    }
+    const manager=await session('manager@example.test');
+    const officer=await session('officer@example.test');
+    const review='/loans/review?id='+app1;
+    const loan=await get(review,manager);
+    assert.match(loan,/view=disbursement-receipt/);
+    assert.match(loan,/view=insurance-receipt/);
+    const disbursement=await get(review+'&view=disbursement-receipt',manager);
+    assert.match(disbursement,/<dt>নগদ প্রদান<\/dt><dd>৳১০,০০০<\/dd>/);
+    const insurance=await get(review+'&view=insurance-receipt',manager);
+    assert.match(insurance,/<dt>নগদ গ্রহণ<\/dt><dd>৳১৭৫<\/dd>/);
+    const officerView=await get(review+'&view=insurance-receipt',officer);
+    assert.doesNotMatch(officerView,/<dt>নগদ গ্রহণ<\/dt>/);
+    const cashbook=await get('/reports/cashbook?day='+today,manager);
+    const postedRows=[...cashbook.matchAll(/<tr class="cashbook-row"[^>]*>.*?<\/tr>/g)].map(match=>match[0]);
+    const loanRows=postedRows.filter(row=>row.includes('/print/voucher?id='+journal+'"'));
+    assert.equal(loanRows.length,2);
+    assert.match(loanRows[0],/ঋণ বিতরণ.*−৳১০,০০০\.০০/);
+    assert.match(loanRows[1],/ঝুঁকি\/বীমা তহবিলে নগদ গ্রহণ.*\+৳১৭৫\.০০/);
+    const application=await get('/loans/new?id=1',officer);
+    assert.match(application,/<\/form><div class="loan-application-preview"><section class="loan-preview-card"/);
+    assert.match(application,/id="loan-amount"[^>]* disabled/);
+  } finally {
+    if (server.exitCode === null) {
+      const exited=once(server,'exit');
+      server.kill();
+      await exited;
+    }
+  }
 });

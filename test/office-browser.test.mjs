@@ -16,7 +16,9 @@ test('collection form keeps its draft across expiry and requires allocation conf
   const dashboard=adminMasterPage('2026-12-13',{cash:2500,bank:12000,total:1250,active_members:5,members:6,
     members_collected:1,overdue:0,outstanding:2000,loan_pending:1,second_pending:0,member_changes:0,closing_pending:0,
     staff:2,managers:1,credit_officers:0,setup:{unnamed:1,unassigned:5,incomplete:3,opening_posted:false},
-    officers:[],mobile:500,desktop:750,trend:[{day:'2026-12-13',total:1250}]},'1');
+    officers:[],mobile:500,desktop:750,trend:[{day:'2026-12-13',total:1250}],
+    live_staff:[{id:'7',name:'পরীক্ষা অফিসার',role:'credit_officer',has_session:true,last_source:'mobile',today_total:750,
+      timeline:[{kind:'staff_signed_in',at:'2026-12-13T09:00:00Z'}]}]},'1');
   const assets = new Map([
     ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
     ['/assets/fonts/noto-sans-bengali-v33.woff2',['font/woff2',await readFile(new URL('../assets/fonts/noto-sans-bengali-v33.woff2',import.meta.url))]],
@@ -87,6 +89,11 @@ test('collection form keeps its draft across expiry and requires allocation conf
     assert.equal(await page.locator('#amount').getAttribute('aria-describedby'),'amount-error');
     assert.equal(await page.locator('#amount').evaluate(node=>getComputedStyle(node).animationName),'field-shake');
     await page.goto(origin+'/dashboard');
+    const timeline=page.locator('.staff-timeline');
+    await page.getByRole('button',{name:'টাইমলাইন দেখুন'}).click();
+    assert.equal(await timeline.evaluate(node=>node.matches(':popover-open')),true);
+    await page.keyboard.press('Escape');
+    assert.equal(await timeline.evaluate(node=>node.matches(':popover-open')),false);
     const setup=page.locator('.insight-tasks');
     assert.equal(await setup.getByRole('link',{name:'সদস্য বরাদ্দ'}).getAttribute('href'),'/members/quick-assignment');
     assert.equal(await setup.getByRole('link',{name:'সদস্যের প্রোফাইল'}).getAttribute('href'),'/members?incomplete=1');
