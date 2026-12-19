@@ -221,9 +221,8 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     assert.equal(await page.locator('.bn-keypad button').count(),12);
     assert.equal(await page.locator('.bn-keypad button',{hasText:'✓'}).count(),0);
     const hold = page.locator('.hold-confirm');
-    await hold.scrollIntoViewIfNeeded();
-    const point = await hold.boundingBox();
     await hold.click();
+    const point = await hold.boundingBox();
     assert.equal(submissions,0,'single tap must not post');
     await page.mouse.move(point.x + point.width/2,point.y + point.height/2);
     await page.mouse.down();
@@ -231,12 +230,10 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     await page.mouse.up();
     await page.waitForTimeout(1050);
     assert.equal(submissions,0,'pointercancel must cancel hold-confirm');
-    await page.mouse.move(point.x + point.width/2,point.y + point.height/2);
-    await page.mouse.down();
-    await page.waitForTimeout(700);
+    await hold.click({delay:700});
     assert.equal(submissions,0,'the hold must last a full second');
+    await hold.click({delay:1100});
     await page.getByText('Saved').waitFor();
-    await page.mouse.up();
     assert.equal(submissions,1,'holding the button must submit the collection form exactly once');
     assert.deepEqual(pageErrors,[]);
     await page.close();
