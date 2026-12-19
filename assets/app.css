@@ -2550,10 +2550,22 @@ form:has(> #amount) > :is(.member-meta,.allocation-confirm,.allocation-warning,.
 @keyframes vn-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.vn-gold-line,.vn-stagger>*{animation:none}.vn-seg-option span{transition:none}}
 @media print{.vn-gold-line,.vn-stagger>*{animation:none}}
-.vn-shield{display:inline-block;font-size:1.3rem;filter:grayscale(1);opacity:.45;transition:filter 420ms,opacity 420ms,transform 420ms cubic-bezier(.34,1.56,.64,1)}
-form[data-insurance-form]:has(input[name="insurance_cash"]:checked) .vn-shield{filter:none;opacity:1;transform:scale(1.15)}
-form[data-insurance-form]:not(:has(input[name="insurance_cash"]:checked)) [data-disburse-button]{opacity:.55}
-@media (prefers-reduced-motion:reduce){.vn-shield{transition:none}}
+.insurance-step{padding:1rem 0}
+.insurance-step+.insurance-step{border-top:1px solid var(--line)}
+.insurance-step h3{display:flex;align-items:center;gap:.55rem;margin:.2rem 0 .9rem}
+.insurance-step h3 span{font-size:.8rem;background:#f6ebd0;color:#715616;padding:.2rem .48rem;border-radius:1rem}
+.insurance-cash-layout{display:grid;grid-template-columns:5rem minmax(0,1fr);gap:1rem;align-items:center}
+.insurance-cash-layout p{margin:0}
+.insurance-amount{display:block;margin:.2rem 0 .6rem;color:#8c681d;font-size:1.7rem}
+.vn-shield{position:relative;display:grid;place-items:center;width:4.8rem;height:5.8rem;background:#c9a24a;clip-path:polygon(50% 0,100% 17%,100% 55%,90% 76%,72% 90%,50% 100%,28% 90%,10% 76%,0 55%,0 17%);font-size:1.8rem;font-weight:900;color:transparent;transition:color 420ms,transform 420ms}
+.vn-shield::before{content:"";position:absolute;inset:4px;background:#f4f1e6;clip-path:inherit;transition:opacity 420ms}
+form[data-insurance-form]:has(input[name="insurance_cash"]:checked) .vn-shield{color:#fff;transform:scale(1.03)}
+form[data-insurance-form]:has(input[name="insurance_cash"]:checked) .vn-shield::before{opacity:0}
+form[data-insurance-form] [data-disburse-button]{width:100%;border-radius:.75rem}
+form[data-insurance-form] [data-disburse-button]:disabled{opacity:1;cursor:not-allowed;background:#e0e7e3;color:#6c8276;box-shadow:none}
+form[data-insurance-form]:not(:has(input[name="insurance_cash"]:checked)) [data-disburse-button]{opacity:.75}
+@media (max-width:430px){.insurance-cash-layout{grid-template-columns:3.6rem minmax(0,1fr);gap:.75rem}.vn-shield{width:3.5rem;height:4.3rem}}
+@media (prefers-reduced-motion:reduce){.vn-shield,.vn-shield::before{transition:none}}
 .allocation-chip{display:inline-block;padding:.55rem .9rem;border-radius:999px;font-weight:600;transition:background 240ms cubic-bezier(.34,1.56,.64,1),color 240ms}
 .chip-green{background:#e7f5ee;color:#0e5c40}
 .chip-amber{background:#fdf0e0;color:#8a4d0f}

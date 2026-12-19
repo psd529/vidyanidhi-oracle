@@ -1469,6 +1469,14 @@ function protectOfficeForms() {
 // nothing here touches ledger, allocation, auth or session behaviour.
 // Reduced motion or a coarse pointer disables the pointer-driven effects.
 function enhanceSignatureMotion() {
+  for (const form of document.querySelectorAll('[data-insurance-form]')) {
+    const cash = form.querySelector('input[name="insurance_cash"]');
+    const disburse = form.querySelector('[data-disburse-button]');
+    const update = () => { disburse.disabled = !cash.checked; };
+    cash.addEventListener('change', update);
+    window.addEventListener('pageshow', update);
+    update();
+  }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const fine = matchMedia('(pointer: fine)').matches;
   const springBack = el => {
@@ -8656,12 +8664,13 @@ async function loanRoutes(request, response, url) {
       '<a href="/print/voucher?id='+escapeHtml(item.journal_id)+'">জার্নাল ভাউচার</a></nav>':'') : stage==='approved' ?
     '<details open><summary>বীমা গ্রহণ ও নগদ বিতরণ</summary><form method="post" action="/loans/review?id=' + id + '" data-insurance-form>' +
     '<input type="hidden" name="action" value="disburse"><input type="hidden" name="day" value="' + today + '">' +
-    '<p><span class="vn-shield" aria-hidden="true">🛡</span> ধাপ ১ · বীমা নগদ গ্রহণ: সদস্যের কাছ থেকে <strong>' +
-    bnTaka(insuranceAmount) + '</strong> (মূল টাকার ১.৭৫%) নগদ নিন। এই টাকা ফেরত হয় না।</p>' +
+    '<section class="insurance-step"><h3><span>ধাপ ১</span> বীমা নগদ গ্রহণ</h3><div class="insurance-cash-layout">'+
+    '<span class="vn-shield" aria-hidden="true">✓</span><div><p>মূল টাকার ১.৭৫%</p><strong class="insurance-amount">'+bnTaka(insuranceAmount)+'</strong>'+
     '<label class="allocation-confirm"><input type="checkbox" name="insurance_cash" value="1" required> সদস্যের কাছ থেকে ' +
-    bnTaka(insuranceAmount) + ' নগদ পেয়েছি</label>' +
-    '<p>ধাপ ২ · ঋণ বিতরণ: ' + bnTaka(item.amount) + ' সদস্যকে দিন। একই journal-এ দুটোই আজকের ক্যাশবুকে পোস্ট হবে।</p>' +
-    '<button type="submit" data-disburse-button>' + bnTaka(item.amount) + ' বিতরণ খাতায় পোস্ট করুন</button></form></details>' : '';
+    bnTaka(insuranceAmount) + ' নগদ পেয়েছি</label><small>এই টাকা ফেরত হয় না।</small></div></div></section>'+
+    '<section class="insurance-step"><h3><span>ধাপ ২</span> ঋণ বিতরণ</h3>'+
+    '<button type="submit" data-disburse-button>' + bnTaka(item.amount) + ' সদস্যকে দিন ও বিতরণ পোস্ট করুন</button>'+
+    '<p class="member-meta">বীমা নগদ গ্রহণ নিশ্চিত হলে বিতরণ করা যাবে। দুটি লেনদেন আজকের ক্যাশবুকে পোস্ট হবে।</p></section></form></details>' : '';
   const plannedDay = reportDate(url.searchParams.get('disbursement'));
   if (request.method === 'GET' && url.searchParams.get('view') === 'preview') {
     if (url.searchParams.has('disbursement') && (!plannedDay || plannedDay > '9998-12-31')) {
