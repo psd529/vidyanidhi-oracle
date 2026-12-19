@@ -1598,6 +1598,15 @@ function enhanceSignatureMotion() {
       } catch {}
     });
   }
+  for (const row of document.querySelectorAll('tr[data-profile-href]')) {
+    row.addEventListener('click', event => {
+      if (!matchMedia('(hover: hover) and (pointer: fine)').matches || event.defaultPrevented ||
+          event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+          event.target.closest('a,button,input,select,textarea,summary,details,label') ||
+          window.getSelection()?.toString()) return;
+      row.querySelector('a[data-motion="flip-profile"]')?.click();
+    });
+  }
   const flipTarget = document.querySelector('[data-motion="flip-target"]');
   if (flipTarget && !reduced) {
     try {
@@ -4593,7 +4602,7 @@ async function memberProfile(request,response,url) {
       '">ঋণের হিসাব খুলুন</a></p>' : '') + savingsReserveFacts(savings.reserve) :
     '<p>চলমান ঋণ নেই।</p>';
   const photo = member.photo ? '<img class="member-photo" src="' + photoPath + '" alt="সদস্যের ছবি" width="96" height="96">' :
-    '<span class="member-photo" aria-hidden="true">' + escapeHtml(new Intl.Segmenter('bn').segment(member.full_name)[Symbol.iterator]().next().value?.segment ?? '') + '</span>';
+    '<span class="member-photo profile-photo-empty">ছবি নেই</span>';
   const form = canEdit ? '<details class="profile-panel"><summary>' + (member.photo ? 'ছবি বদলান' : 'ছবি যোগ করুন') +
     '</summary><form action="' + path + '" method="post" enctype="multipart/form-data">' +
     '<label for="member-photo">JPG বা PNG, সর্বোচ্চ ৫০০ কিলোবাইট</label><input type="file" id="member-photo" name="photo" accept="image/jpeg,image/png" required>' +
@@ -4636,7 +4645,7 @@ async function memberProfile(request,response,url) {
   const officerName = member.officer ? [officeRoles[member.officer.role],member.officer.name].filter(Boolean).join(' ') : 'বরাদ্দ হয়নি';
   const overdue = activeLoan ? Number(activeLoan.overdue) : 0;
   const metrics = [
-    ['মোট সঞ্চয়',moneyLabel(savings.savings_total),'সঞ্চয়ের ডাল'],
+    ['মোট সঞ্চয়',moneyLabel(savings.savings_total),''],
     ['ঋণ বাকি',activeLoan?moneyLabel(activeLoan.balance):'নেই',activeLoan?bn.format(activeLoan.paid_installments)+'/'+bn.format(activeLoan.installments)+' কিস্তি পরিশোধিত':'চলমান ঋণ নেই'],
     ['বকেয়া',overdue>0?moneyLabel(activeLoan.overdue):'নেই',overdue>0?bn.format(Number(activeLoan.late_installments||0))+' কিস্তি বকেয়া':activeLoan && Number(activeLoan.today)>0?'আজ বাকি '+moneyLabel(activeLoan.today):'আজ বাকি নেই'],
   ];
@@ -4647,12 +4656,12 @@ async function memberProfile(request,response,url) {
     ['ঋণ চক্র',loanCount?loanOrdinal(loanCount)+' ঋণ':'চক্র নেই',completed[0]?loanOrdinal(completed[0].cycle_no)+' ঋণ পরিশোধিত':''],
   ];
   const profileLinks = [];
-  if (canCollectFrom(request,access) && (member.own_assignment || (access.sharedPc && (access.role==='manager'||access.role==='admin'))) && member.status==='active') profileLinks.push(['/members/collection?id='+id,'＋ কিস্তি ও সঞ্চয় জমা','profile-primary']);
+  if (canCollectFrom(request,access) && member.officer && (member.own_assignment || (access.sharedPc && (access.role==='manager'||access.role==='admin'))) && member.status==='active') profileLinks.push(['/members/collection?id='+id,'＋ কিস্তি ও সঞ্চয় জমা','profile-primary']);
   if (member.status==='active' && (access.role==='admin' || member.loan_assignment)) profileLinks.push(['/loans/new?id='+id,'নতুন ঋণ আবেদন ('+nextLoan+')']);
   profileLinks.push([path+'&amp;view=id-card','▣ আইডি কার্ড প্রিন্ট করুন']);
   if (canEdit) profileLinks.push([path+'&amp;tab=documents#documents','✎ প্রোফাইল এডিট']);
   if (access.canAssign && member.status==='active') profileLinks.push(['/members/assignment?id='+id,'কর্মকর্তা বরাদ্দ']);
-  const links = '<span class="profile-quick-label">দ্রুত কাজ</span><nav class="profile-actions" aria-label="সদস্যের কাজ">'+
+  const links = '<nav class="profile-actions" aria-label="সদস্যের কাজ">'+
     profileLinks.map(([href,label,style])=>'<a'+(style?' class="'+style+'"':'')+' href="'+href+'">'+label+'</a>').join('')+'</nav>';
   const cycleRows = cycles.map(cycle => {
     const state = cycle.settled_on?'পরিশোধিত':cycle.balance!==null?'চলমান':
@@ -4690,7 +4699,7 @@ async function memberProfile(request,response,url) {
   const wasEdited=['status_saved','basic_saved','identity_saved','contact_saved'].some(key=>url.searchParams.has(key));
   const tab=(selectedTab==='cycles'||selectedTab==='ledger'||selectedTab==='savings')?selectedTab:
     (selectedTab==='documents' || wasEdited) && hasDetails?'documents':'overview';
-  const tabs = [['overview','সারসংক্ষেপ'],['savings','সঞ্চয়'],['cycles','ঋণ'],['ledger','লেনদেন'],...(hasDetails?[['documents','তথ্য ও নথি']]:[])];
+  const tabs = [['overview','সারসংক্ষেপ'],['savings','সঞ্চয়'],['cycles','ঋণ'],['ledger','লেনদেন'],...(tab==='documents'?[['documents','তথ্য ও নথি']]:[])];
   const profileTabs='<nav class="member-profile-tabs liquid-tabs" data-vt="member-profile-tabs" aria-label="সদস্য প্রোফাইল বিভাগ">'+tabs.map(([key,label])=>
     '<a href="'+path+(key==='overview'?'':'&amp;tab='+key)+(key==='documents'?'#documents':'')+'"'+(key===tab?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>';
   const meta = access.role==='credit_officer' && !canEdit ? '' :
@@ -4700,9 +4709,8 @@ async function memberProfile(request,response,url) {
   const previous = '<section class="profile-panel"><h3>পূর্ববর্তী ঋণ চক্র</h3>'+
     (completed.length?'<ul>'+completed.map(cycle=>'<li>'+loanOrdinal(cycle.cycle_no)+' ঋণ ('+moneyLabel(cycle.amount)+
       ') · সম্পূর্ণ পরিশোধিত '+escapeHtml(memberDate(cycle.settled_on))+'</li>').join('')+'</ul>':emptyState('♧','পরিশোধিত ঋণ চক্র নেই।'))+'</section>';
-  const extra = accounts || activeLoan ? '<div class="profile-grid">'+
-    (accounts?'<section class="profile-panel"><h3>সঞ্চয় হিসাব</h3><ul>'+accounts+'</ul><a href="/members/savings?id='+id+'&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a></section>':'')+
-    (activeLoan?'<section class="profile-panel"><h3>চলমান ঋণ</h3>'+loanSummary+'</section>':'')+'</div>':'';
+  const savingsPanel = accounts?'<section class="profile-panel"><h3>সঞ্চয় হিসাব</h3><ul>'+accounts+'</ul><a href="/members/savings?id='+id+'&amp;view=statement">প্রিন্টযোগ্য বিবরণী</a></section>':emptyState('♧','সঞ্চয় হিসাব নেই।');
+  const loanPanel = activeLoan?'<section class="profile-panel"><h3>চলমান ঋণ</h3>'+loanSummary+'</section>':'';
   const ledger=tab==='ledger'||tab==='overview'?memberLedgerTable(await memberLedger(scope,access.role!=='credit_officer'),moneyLabel):'';
   const totalInstallments=Number(activeLoan?.installments)||0;
   const paidInstallments=Number(activeLoan?.paid_installments)||0;
@@ -4723,27 +4731,28 @@ async function memberProfile(request,response,url) {
   const breadcrumb='<nav class="profile-breadcrumb" aria-label="বর্তমান অবস্থান"><a href="/members">সদস্য তালিকা</a><span aria-hidden="true">/</span><span>সদস্য প্রোফাইল</span></nav>';
   const canCollectHere=profileLinks.some(([, ,style])=>style==='profile-primary');
   const focus=memberProfileFocus({status:member.status,overdue,today:activeLoan?.today,missing:missingGroups,canCollect:canCollectHere,canEdit});
-  const focusHref=focus.target==='collect'?'/members/collection?id='+id:focus.target==='documents'?path+'&amp;tab=documents#documents':path;
-  const focusPanel='<section class="member-focus" aria-label="এখনকার প্রধান কাজ"><div><small>সদস্যের পাতা · এখনকার প্রধান কাজ</small><h3>'+escapeHtml(focus.title)+'</h3><p>'+escapeHtml(focus.detail)+'</p></div><a href="'+focusHref+'">'+escapeHtml(focus.action)+' <span aria-hidden="true">→</span></a></section>';
+  const focusHref=focus.target==='collect'?'/members/collection?id='+id:focus.target==='documents'?path+'&amp;tab=documents#documents':path+'&amp;tab=ledger';
+  const focusPanel = focus.title==='সব ঠিক আছে'?'':'<section class="profile-attention"><strong>'+escapeHtml(focus.title)+'</strong><p>'+escapeHtml(focus.detail)+'</p>'+(focus.target==='collect'?'':'<a href="'+focusHref+'">'+escapeHtml(focus.action)+' →</a>')+'</section>';
   const factsPanel='<details class="dashboard-more profile-facts"><summary>আরও তথ্য দেখুন</summary><dl class="profile-metrics profile-facts-grid">'+profileFacts.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+(note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl></details>';
   return send(response,200,renderWorkspace('সদস্য প্রোফাইল — '+escapeHtml(member.member_number),'members',role,
     registered+(url.searchParams.has('status_saved')?'<p role="status">সদস্যের অবস্থা সংরক্ষিত হয়েছে।</p>':'')+
-    '<div class="member-profile video-member-profile"><section class="member-profile-overview"><div class="member-identity" data-motion="flip-target">'+photo+'<div><h2>'+escapeHtml(member.full_name)+'</h2>'+
+    '<div class="member-profile video-member-profile"><section class="member-profile-overview"><div class="member-identity" data-motion="flip-target">'+photo+'<div class="profile-identity-body"><h2>'+escapeHtml(member.full_name)+'</h2>'+
     '<p>সদস্য নং <bdi>'+escapeHtml(member.member_number)+'</bdi> · '+escapeHtml(member.area||'এলাকা দেওয়া হয়নি')+' · '+escapeHtml(officerName)+' '+memberStatusBadge(member.status)+'</p>'+
+    '<dl class="profile-summary-balances">'+metrics.slice(0,2).map(([label,value])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd></div>').join('')+'</dl>'+
+    (overdue>0?'<small class="profile-overdue">বকেয়া '+escapeHtml(metrics[2][1])+'</small>':'')+
     (canEdit&&access.photoSync?'<div class="profile-qr-actions">'+photoQrButton('member',id,'QR দিয়ে ছবি',true)+
       photoQrButton('nid',id,member.has_nid_document?'NID বদলান':'NID যোগ করুন',true)+'</div>':'')+
     '<details class="profile-code-details"><summary>যোগাযোগ ও সদস্য QR</summary>'+meta+'<p class="profile-member-qr">সদস্য QR কোড <a href="'+qrPath+'"><img src="'+qrPath+'" alt="সদস্য প্রোফাইলের QR"></a></p></details></div></div>'+
-    '<div class="profile-overview-main"><dl class="profile-metrics profile-three" aria-label="সদস্যের তিনটি প্রধান সংখ্যা">'+metrics.map(([label,value,note])=>'<div><dt>'+escapeHtml(label)+'</dt><dd>'+escapeHtml(value)+'</dd>'+
-      (note?'<small>'+escapeHtml(note)+'</small>':'')+'</div>').join('')+'</dl>'+
+    '<div class="profile-overview-main">'+
     profileRingPanel({paidInstallments,totalInstallments,savingsLabel:moneyLabel(savings.savings_total),percentage:true})+'</div></section>'+
     '<div class="video-profile-content"><section class="video-profile-main">'+profileTabs+
-    (tab==='cycles'?loanCycles+extra:tab==='documents'?details:tab==='savings'?extra||emptyState('♧','সঞ্চয় হিসাব নেই।'):recentInstallments+ledger+(tab==='overview'?previous:''))+'</section>'+
+    (tab==='cycles'?loanPanel+loanCycles:tab==='documents'?details:tab==='savings'?savingsPanel:recentInstallments+ledger+(tab==='overview'?previous:''))+'</section>'+
     '<aside class="video-profile-side">'+(access.role==='admin'&&member.has_nid_document?
       '<section class="video-nid-card" data-nid-flip><h3>জাতীয় পরিচয়পত্র</h3>'+
       '<a class="nid-face" data-nid-side="front" href="/members/nid-image?id='+id+'&amp;side=front"><img loading="lazy" src="/members/nid-image?id='+id+'&amp;side=front" alt="NID সামনের ছবি"></a>'+
       '<a class="nid-face" data-nid-side="back" href="/members/nid-image?id='+id+'&amp;side=back" hidden><img loading="lazy" src="/members/nid-image?id='+id+'&amp;side=back" alt="NID পেছনের ছবি"></a>'+
       '<button type="button" class="nid-flip-button" aria-pressed="false" hidden>পেছনের দিক দেখুন</button>'+
-      '<noscript><a href="/members/nid-image?id='+id+'&amp;side=back">পেছনের দিক দেখুন</a></noscript></section>':'')+focusPanel+links+'</aside></div>'+factsPanel+
+      '<noscript><a href="/members/nid-image?id='+id+'&amp;side=back">পেছনের দিক দেখুন</a></noscript></section>':'')+focusPanel+'<section class="profile-quick-actions"><h3>দ্রুত কাজ</h3>'+links+(hasDetails&&!canEdit?'<a class="profile-link" href="'+path+'&amp;tab=documents#documents">তথ্য ও নথি</a>':'')+'</section></aside></div>'+factsPanel+
     '</div>',{directory:{action:'',breadcrumb},deskSession}));
 }
 

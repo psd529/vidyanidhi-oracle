@@ -430,6 +430,11 @@ test('signature motion: magnetic, tilt, waterfall, flip, drag-confirm, reduced a
     assert.ok(await page.locator('[data-motion="flip-target"]').evaluate(
       node => node.getAnimations().length) >= 1, 'profile identity must FLIP in');
 
+    await page.goto(origin+'/members');
+    await page.locator('tr[data-profile-href]').first().locator('td[data-label="সঞ্চয় স্থিতি"]').click();
+    await page.waitForURL('**/members/profile?id=1');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('vn-flip')), null);
+
     // Motion 13: drag knob — mid-drag release does not submit, keyboard
     // arrows step it to the end and submit exactly once.
     await page.goto(origin+'/collection');
