@@ -23,7 +23,9 @@ test('trusts a real client address only from an enabled local proxy', () => {
 });
 
 test('new passwords share the same character and byte floor and cap', () => {
-  assert.equal(validNewPassword('ত'.repeat(11)),false);
+  assert.equal(validNewPassword('1234'),false);
+  assert.equal(validNewPassword('12345'),true);
+  assert.equal(validNewPassword('123456'),true);
   assert.equal(validNewPassword('ত'.repeat(12)),true);
   assert.equal(validNewPassword('ত'.repeat(86)),false);
 });
