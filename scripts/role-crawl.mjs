@@ -1,0 +1,68 @@
+// Role crawler: signs in as admin, manager and credit officer and opens every
+// sidebar / phone-menu link at 1366px and 360px. Reports HTTP status, page
+// errors, horizontal overflow and duplicate menu links; screenshots go to
+// VIDYANIDHI_CRAWL_OUT (default /tmp/crawl).
+// Usage: createdb vidyanidhi_test_crawl && VIDYANIDHI_CRAWL_DB=vidyanidhi_test_crawl node scripts/role-crawl.mjs
+import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes, scryptSync } from 'node:crypto';
+import { once } from 'node:events';
+import { readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+const db=process.env.VIDYANIDHI_CRAWL_DB||'';
+if(!/^vidyanidhi_test_[a-z0-9_]+$/.test(db)) throw Error('Set VIDYANIDHI_CRAWL_DB to an empty vidyanidhi_test_* database');
+const sql=input=>execFileSync('psql',['-X','-w','-Atq','-v','ON_ERROR_STOP=1','-d',db],{input,encoding:'utf8'}).trim();
+const dir=new URL('../db/migrations/',import.meta.url);
+for (const f of readdirSync(dir).filter(f=>/^\d{3}_.+\.sql$/.test(f)).sort()) sql(readFileSync(new URL(f,dir),'utf8'));
+const password='crawl-pass-123456';
+const salt=randomBytes(16);
+const hash='scrypt$32768$8$3$'+salt.toString('hex')+'$'+scryptSync(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024}).toString('hex');
+sql(`INSERT INTO vidyanidhi.societies(name) VALUES ('বিদ্যানিধি পরীক্ষা');
+INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required,display_name) VALUES
+ (1,'admin@example.test','${hash}','admin',true,false,'অ্যাডমিন'),
+ (1,'manager@example.test','${hash}','manager',true,false,'ম্যানেজার'),
+ (1,'officer@example.test','${hash}','credit_officer',true,false,'ক্রেডিট অফিসার');
+UPDATE vidyanidhi.staff_accounts SET supervising_manager_id=2 WHERE id=3;`);
+try { sql(`INSERT INTO vidyanidhi.members(society_id,member_number,full_name) SELECT 1,'M-'||n,'সদস্য '||n FROM generate_series(1,6) n;
+INSERT INTO vidyanidhi.member_assignments(society_id,member_id,officer_id) SELECT 1,id,3 FROM vidyanidhi.members;`); } catch(e){ console.log('seed skipped:',String(e.stderr||e).split('\n')[0]); }
+const app=spawn(process.execPath,['--input-type=module','-e','import {server} from "./server.mjs"; server.listen(0,"127.0.0.1",()=>console.log(server.address().port));'],
+  {cwd:new URL('../',import.meta.url),env:{...process.env,VIDYANIDHI_DB_NAME:db},stdio:['ignore','pipe','pipe']});
+let serverErr=''; app.stderr.on('data',d=>serverErr+=d);
+const port=Number((await once(app.stdout,'data'))[0]); const origin='http://127.0.0.1:'+port;
+const browser=await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME});
+const out=process.env.VIDYANIDHI_CRAWL_OUT||'/tmp/crawl'; mkdirSync(out,{recursive:true});
+const report=[];
+for (const [role,email] of [['admin','admin@example.test'],['manager','manager@example.test'],['credit_officer','officer@example.test']]) {
+  for (const [label,viewport] of [['pc',{width:1366,height:820}],['phone',{width:360,height:780}]]) {
+    const ctx=await browser.newContext({viewport,isMobile:label==='phone',hasTouch:label==='phone'});
+    const page=await ctx.newPage();
+    const errors=[]; page.on('pageerror',e=>errors.push('pageerror '+e.message)); page.on('console',m=>{ if(m.type()==='error') errors.push('console '+m.text()); });
+    await page.goto(origin+'/login');
+    await page.fill('input[name=email]',email); await page.fill('input[name=password]',password);
+    await Promise.all([page.waitForLoadState('load'), page.click('form[action^="/login"] button[type=submit]')]);
+    await page.waitForTimeout(500);
+    const landing=page.url();
+    const links=await page.evaluate(()=>[...document.querySelectorAll('nav a[href^="/"], .sidebar a[href^="/"], .mobile-dock a[href^="/"], details.mobile-more a[href^="/"]')]
+      .map(a=>({href:a.getAttribute('href'),text:a.textContent.trim().replace(/\s+/g,' '),nav:(a.closest('nav')?.getAttribute('aria-label')||a.closest('[class]')?.className||'').slice(0,40)})));
+    const hrefs=[...new Set(links.map(l=>l.href.split('#')[0]))].filter(h=>!/logout|signout/.test(h));
+    const dupes={}; for(const l of links){ const k=l.nav+'|'+l.href; dupes[k]=(dupes[k]||0)+1; }
+    const dup=Object.entries(dupes).filter(([,n])=>n>1).map(([k,n])=>k+' x'+n);
+    report.push({role,label,landing,linkCount:hrefs.length,dup,links:links.map(l=>l.nav+' :: '+l.text+' -> '+l.href)});
+    for (const href of hrefs) {
+      errors.length=0;
+      const resp=await page.goto(origin+href).catch(e=>null);
+      await page.waitForTimeout(350);
+      const m=await page.evaluate(()=>{ const w=innerWidth; const wide=[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect(); const cs=getComputedStyle(e); return r.width>0&&r.right>w+2&&cs.position!=='fixed'&&!e.closest('[style*="overflow"],.table-scroll,.directory-frame,table,pre')}).slice(0,3).map(e=>e.tagName+'.'+(e.className||'').toString().split(' ')[0]+':'+Math.round(e.getBoundingClientRect().right));
+        return {overflow:document.documentElement.scrollWidth>innerWidth+1, sw:document.documentElement.scrollWidth, wide, title:document.querySelector('h1')?.textContent.trim().slice(0,50)||'', alert:document.querySelector('[role=alert]')?.textContent.trim().slice(0,90)||''}; });
+      const name=role+'-'+label+href.replace(/[^a-z0-9]+/gi,'_')+'.png';
+      await page.screenshot({path:out+'/'+name,fullPage:false});
+      report.push({role,label,href,status:resp?.status(),final:page.url().replace(origin,''),...m,errors:[...errors]});
+    }
+    await ctx.close();
+  }
+}
+await browser.close(); app.kill();
+writeFileSync(out+'/report.json',JSON.stringify(report,null,1)); writeFileSync(out+'/server.log',serverErr);
+const problems=report.filter(x=>(x.dup&&x.dup.length)||(x.href&&!/download=/.test(x.href)&&(x.status!==200||x.overflow||x.errors.length)));
+for (const p of problems) console.log('PROBLEM',JSON.stringify(p).slice(0,300));
+console.log(problems.length?problems.length+' problem(s)':'OK: no problems', '-', report.length, 'entries');
+process.exitCode=problems.length?1:0;

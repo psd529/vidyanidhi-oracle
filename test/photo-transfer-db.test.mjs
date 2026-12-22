@@ -28,7 +28,7 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
   assert.equal(Number(sql('SELECT count(*) FROM vidyanidhi.schema_migrations;')), files.length);
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '79');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '80');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
@@ -39,8 +39,8 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
   sql("INSERT INTO vidyanidhi.societies(name) VALUES ('QR test');" +
     "INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) " +
     "SELECT id,'admin@example.test','" + passwordHash + "','admin',true,false FROM vidyanidhi.societies;" +
-    "INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required,can_register_members,can_edit_members) " +
-    "SELECT id,'manager@example.test','" + passwordHash + "','manager',true,false,true,true FROM vidyanidhi.societies;" +
+    "INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required,can_register_members) " +
+    "SELECT id,'manager@example.test','" + passwordHash + "','manager',true,false,true FROM vidyanidhi.societies;" +
     "INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) " +
     "SELECT id,'officer@example.test','" + passwordHash + "','credit_officer',true,false FROM vidyanidhi.societies;");
   const adminId = sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='admin@example.test';");
@@ -225,21 +225,10 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
     assert.equal(officerAgain.status, 409);
     await officerAgain.text();
 
-    // Scope failure at confirm rolls the claim back: the upload remains
-    // available, and confirming after the scope is fixed succeeds.
-    const managerKey = await startTransfer(manager, 'member', managerMemberId);
-    assert.equal((await upload(managerKey, jpeg('manager-member'))).status, 200);
-    sql('INSERT INTO vidyanidhi.member_assignments(society_id,member_id,officer_id) ' +
-      'SELECT id,' + managerMemberId + ',' + officerId + ' FROM vidyanidhi.societies;');
-    const scopedOut = await postForm('/members/profile?id=' + managerMemberId + '&transfer=' + managerKey, {}, manager);
-    assert.equal(scopedOut.status, 404, 'scope changed, confirm refused');
-    await scopedOut.text();
-    assert.equal(sql("SELECT consumed_at IS NULL AND photo_bytes IS NOT NULL FROM vidyanidhi.photo_transfers " +
-      "WHERE token_hash='" + sha256(managerKey) + "';"), 't', 'claim rolled back, upload kept for retry');
-    sql('DELETE FROM vidyanidhi.member_assignments WHERE member_id=' + managerMemberId + ';');
-    const retried = await postForm('/members/profile?id=' + managerMemberId + '&transfer=' + managerKey, {}, manager);
-    assert.equal(retried.status, 303, 'retry after scope fix saves');
-    await retried.text();
+    // Member photo changes are admin-only (076): a manager cannot even start one.
+    const managerStart = await postForm('/photo-transfer/start', {kind:'member', id:managerMemberId}, manager);
+    assert.equal(managerStart.status, 403, 'manager cannot change a member photo');
+    await managerStart.text();
 
     // NID two sides, duplicate sides refused, restart keeps readiness.
     const nidKey = await startTransfer(admin, 'nid', '');

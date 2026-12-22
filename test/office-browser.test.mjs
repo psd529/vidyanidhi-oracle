@@ -331,7 +331,8 @@ test('liquid tab pill follows wrapped rows with readable text', {skip:!process.e
       const nav = document.querySelector('.directory-segments.liquid-tabs');
       const pill = nav?.querySelector('.liquid-pill')?.getBoundingClientRect();
       const active = nav?.querySelector('[aria-current]')?.getBoundingClientRect();
-      return pill && active && Math.abs(pill.x - active.x) <= 2 && Math.abs(pill.y - active.y) <= 2;
+      return pill && active && Math.abs(pill.x - active.x) <= 2 && Math.abs(pill.y - active.y) <= 2
+        && getComputedStyle(nav.querySelector('.liquid-pill')).opacity === '1';
     }, undefined, {timeout:5000});
     const geometry = await page.evaluate(() => {
       const nav = document.querySelector('.directory-segments.liquid-tabs');
@@ -353,8 +354,17 @@ test('liquid tab pill follows wrapped rows with readable text', {skip:!process.e
     assert.ok(geometry.pill.height < geometry.nav.height - 4, 'pill must not span the full wrapped height');
     assert.equal(geometry.activeColor,'rgb(255, 255, 255)','active text must be readable on the dark pill');
     // Hovering a first-row tab moves the pill there, with light text too.
+    // Root smooth scrolling would keep animating after Playwright's own
+    // scroll-into-view and slide the tab out from under the pointer.
+    await page.evaluate(() => { document.documentElement.style.scrollBehavior = 'auto';
+      document.querySelector('.directory-segments.liquid-tabs').scrollIntoView({block:'center'}); });
     await page.locator('.directory-segments.liquid-tabs a').first().hover();
-    await page.waitForTimeout(600);
+    await page.waitForFunction(() => {
+      const nav = document.querySelector('.directory-segments.liquid-tabs');
+      const pill = nav.querySelector('.liquid-pill').getBoundingClientRect();
+      const r = nav.querySelector('a').getBoundingClientRect();
+      return Math.abs(pill.y-r.y) <= 2 && Math.abs(pill.x-r.x) <= 2;
+    }, undefined, {timeout:3000}).catch(() => {});
     const hovered = await page.evaluate(() => {
       const nav = document.querySelector('.directory-segments.liquid-tabs');
       const pill = nav.querySelector('.liquid-pill').getBoundingClientRect();

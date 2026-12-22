@@ -1039,3 +1039,16 @@ test('member directory hides collection entry for unassigned members in shared P
   const assigned=renderMemberDirectory([{...row,officer_id:'7'}],access,options);
   assert.match(assigned,/data-collect-href="\/members\/collection\?id=11"/);
 });
+
+test('More sheet never repeats a dock link, and every link appears once', () => {
+  for (const role of ['admin','manager','credit_officer']) {
+    const html = mobileWorkspaceNavigation(role,'savings');
+    const [dock, sheet] = html.split('<details class="mobile-more"');
+    const dockHrefs = [...dock.matchAll(/class="mobile-tab" href="([^"]+)"/g)].map(m=>m[1]);
+    const sheetHrefs = [...sheet.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
+    assert.ok(dockHrefs.length >= 3, role+' dock has tabs');
+    for (const href of dockHrefs) assert.equal(sheetHrefs.includes(href), false, role+': '+href+' is already on the dock');
+    assert.equal(new Set(sheetHrefs).size, sheetHrefs.length, role+': no duplicate link in More');
+    assert.doesNotMatch(sheet, /<details class="nav-group[^>]*><summary>[\s\S]*?<\/summary><div><\/div>/, role+': no empty group');
+  }
+});
