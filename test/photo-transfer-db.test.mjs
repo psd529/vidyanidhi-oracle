@@ -28,7 +28,7 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
   assert.equal(Number(sql('SELECT count(*) FROM vidyanidhi.schema_migrations;')), files.length);
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '74');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '79');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
@@ -361,6 +361,80 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
     assert.deepEqual(Buffer.from(await stored.arrayBuffer()),expensePhoto);
     assert.equal((await get('/reports/expenses/receipt?id='+voucher,officer)).status,403);
 
+    // A receipt is saved while the voucher is pending. Only the checker can post.
+    const approve=(pin,cookie=manager,id=voucher)=>postForm('/reports/expenses',
+      {action:'approve',voucher:id,confirm:'yes',pin},cookie);
+    const state=id=>sql("SELECT status||':'||coalesce(decided_by::text,'') FROM vidyanidhi.expense_vouchers WHERE id="+id);
+    assert.equal(state(voucher),'pending:');
+    assert.equal((await approve('1234')).status,400);
+    assert.equal((await postForm('/office/staff-pins',{password,new_pin:'1234'},manager)).status,303);
+    assert.equal((await postForm('/office/staff-pins',{password,new_pin:'6789'},admin)).status,303);
+    assert.equal((await approve('6789',admin)).status,400);
+    assert.equal((await approve('1234',officer)).status,403);
+    assert.equal((await approve('')).status,400);
+    for(let n=0;n<5;n++)assert.equal((await approve('6789')).status,400);
+    assert.equal(sql('SELECT pin_locked_until>now() FROM vidyanidhi.staff_accounts WHERE id='+managerId),'t');
+    assert.equal((await approve('1234')).status,400);
+    assert.equal(state(voucher),'pending:');
+    sql("UPDATE vidyanidhi.staff_accounts SET pin_locked_until=now()-interval '1 minute' WHERE id="+managerId);
+    sql(`INSERT INTO vidyanidhi.ledger_accounts(society_id,code,label,account_kind)
+        VALUES (1,'cash_on_hand','Cash','asset'),(1,'opening_equity','Opening','equity') ON CONFLICT DO NOTHING;
+      INSERT INTO vidyanidhi.journal_entries(society_id,entry_day,memo,created_by) VALUES (1,'${day}','Opening',${adminId});
+      INSERT INTO vidyanidhi.journal_lines(society_id,journal_id,line_number,account_code,side,amount_bdt)
+        VALUES (1,1,1,'cash_on_hand','debit',20000),(1,1,2,'opening_equity','credit',20000);
+      UPDATE vidyanidhi.journal_entries SET posted_at=clock_timestamp() WHERE id=1;`);
+    assert.equal((await approve('১২৩৪')).status,303);
+    assert.equal(state(voucher),'posted:'+managerId);
+    assert.equal((await approve('1234')).status,400);
+    const second=sql(`SELECT vidyanidhi.record_expense(1,${managerId},gen_random_uuid(),'${day}','expense_5101_rent','cash',5000.01,'Second');`);
+    assert.equal((await approve('6789',admin,second)).status,303);
+    assert.equal(state(second),'posted:'+adminId);
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.audit_events WHERE event_type='expense_approved'"),'2');
+
+    const undo=reason=>postForm('/reports/expenses',{action:'reverse',voucher,confirm:'yes',
+      request_id:sql('SELECT gen_random_uuid();'),reason},manager);
+    assert.equal((await undo('   ')).status,400);
+    assert.equal((await undo('ভুল খাত')).status,303);
+    assert.match(state(voucher),/^reversed:/);
+    assert.equal((await undo('আবার')).status,400);
+    const history=await (await get('/reports/expenses',manager)).text();
+    assert.match(history,/directory-pill">উল্টো এন্ট্রি</);
+    assert.match(history,/বাতিলের কারণ: ভুল খাত/);
+    assert.deepEqual(Buffer.from(await (await get('/reports/expenses/receipt?id='+voucher,admin)).arrayBuffer()),expensePhoto);
+
+    const book=await get('/reports/cashbook?day='+day,admin);
+    assert.equal(book.status,200);
+    const ledgerHtml=await book.text();
+    assert.match(ledgerHtml,/class="cashbook-row"[^>]*><td><a[^>]*>[০-৯]{2}:[০-৯]{2}</);
+    assert.match(ledgerHtml,/প্রাপ্তি \+ আগের নগদ<br><strong>৳২৬,০০০\.০০/);
+    assert.match(ledgerHtml,/data-counted-out>৳২৬,০০০\.০০/);
+    const bookPath='/reports/cashbook?day='+day;
+    const closeDay=(counted,user=manager)=>postForm(bookPath,{counted},user);
+    assert.equal((await postForm('/reports/cashbook',{counted:'14999.99'},admin)).status,400);
+    const invalidBook=await get(bookPath+'&day='+day,admin);
+    assert.equal(invalidBook.status,400);
+    assert.doesNotMatch(await invalidBook.text(),/id="close-day-submit"/);
+    assert.equal((await closeDay('14999.99',officer)).status,403);
+    assert.equal((await closeDay('15000')).status,409);
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.cash_closings'),'0');
+    assert.equal((await closeDay('১৪,৯৯৯.৯৯')).status,303);
+    assert.equal((await closeDay('14999.99')).status,303);
+    assert.equal((await closeDay('15000')).status,409);
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.cash_closings'),'1');
+    const closedBook=await (await get(bookPath,admin)).text();
+    assert.match(closedBook,/data-match="true">✓ .*দিন বন্ধ · পার্থক্য ৳০/);
+    assert.doesNotMatch(closedBook,/id="close-day-submit"/);
+    assert.throws(()=>sql(`SELECT vidyanidhi.record_expense(1,${adminId},gen_random_uuid(),'${day}','expense_5101_rent','cash',10,'Closed');`),/closed|55000/);
+    const trial=await get(bookPath+'&view=ledger',manager);
+    assert.equal(trial.status,200);
+    const trialHtml=await trial.text();
+    assert.match(trialHtml,/trial-ok[^>]*>✓ ডেবিট = ক্রেডিট/);
+    assert.match(trialHtml,/<tfoot>.*৳২০,০০০.*৳২০,০০০/);
+    assert.equal((await get(bookPath+'&view=ledger',officer)).status,403);
+    const dailyPage=await get('/reports/daily?day='+day,manager);
+    assert.equal(dailyPage.status,200);
+    assert.match(await dailyPage.text(),/দৈনিক আদায় · অফিসারভিত্তিক[\s\S]*<tfoot>/);
+    assert.equal((await get('/reports/daily?day='+day+'&day='+day,manager)).status,400);
     // Cap: 100 live transfers refuse a new start with 429.
     sql('INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary) ' +
       "SELECT lpad(to_hex(i),64,'0'),(SELECT id FROM vidyanidhi.societies)," + adminId +
@@ -386,10 +460,24 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
       sha256(logoutKey) + "';"), '0', 'logout cascaded the transfer');
     assert.equal((await status(logoutKey, admin)).code, 404);
     const lockKey = await startTransfer(manager, 'nid', '');
+    const expiry=()=>sql("SELECT round(extract(epoch from expires_at)*1000)::bigint FROM vidyanidhi.staff_sessions WHERE staff_id="+managerId);
+    const beforeLock=expiry();
+    const stale=await fetch(running.origin+'/office/lock',{method:'POST',
+      headers:{origin:running.origin,cookie:manager,'x-office-account':managerId,'x-office-scope':'previous'}});
+    assert.equal(stale.status,409);
+    assert.equal(expiry(),beforeLock);
     const lock = await fetch(running.origin + '/office/lock',
       {method:'POST', headers:{origin:running.origin, cookie:manager}});
     assert.equal(lock.status, 200);
-    await lock.text();
+    const {challenge}=await lock.json();
+    assert.ok(challenge);
+    const unlock=()=>fetch(running.origin+'/office/unlock',{method:'POST',
+      headers:{origin:running.origin,'x-office-account':managerId,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({challenge,pin:'1234'})});
+    const unlocked=await unlock();
+    assert.equal(unlocked.status,200);
+    assert.equal(expiry(),beforeLock,'PIN restores only the remaining time');
+    assert.equal((await unlock()).status,401,'cannot reuse PIN challenge');
     assert.equal(sql("SELECT count(*) FROM vidyanidhi.photo_transfers WHERE token_hash='" +
       sha256(lockKey) + "';"), '0', 'idle lock cascaded the transfer');
   } finally {

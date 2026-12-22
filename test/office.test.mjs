@@ -107,17 +107,17 @@ test('two slow-drip login bodies do not lock out a normal login', async () => {
 test('one nine-section shell is filtered by role without hiding daily work', () => {
   const sections = html => [...html.matchAll(/data-section="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(sections(sectionNavigation('admin','admin-dashboard')), [
-    'today','collection','members','loans','deposits','expense','accounts','reports','alerts',
+    'today','members','collection','loans','deposits','accounts','reports','administration',
   ]);
   assert.deepEqual(sections(sectionNavigation('manager','office')), [
-    'today','collection','members','loans','deposits','expense','accounts','reports','alerts',
+    'today','members','collection','loans','deposits','accounts','reports','administration',
   ]);
   assert.deepEqual(sections(sectionNavigation('credit_officer','collection')), [
-    'today','collection','members','loans','deposits','alerts',
+    'today','members','collection','loans','deposits','reports',
   ]);
 
   const manager = sectionNavigation('manager','deposits');
-  assert.match(manager, /সঞ্চয় ও আমানত/);
+  assert.match(manager, /সঞ্চয় ও বিনিয়োগ/);
   assert.match(manager, /ডিপিএস ও এফডিআর/);
   assert.doesNotMatch(manager, /প্রারম্ভিক হিসাব|অফিসার ও পারমিশন/);
   assert.match(manager,/দ্রুত সদস্য বরাদ্দ/);
@@ -128,11 +128,17 @@ test('one nine-section shell is filtered by role without hiding daily work', () 
   assert.match(sectionNavigation('credit_officer','reports'), /href="\/reports\/daily" aria-current="page"/);
 });
 
-test('mobile dock always has four daily sections plus more', () => {
+test('mobile dock keeps loans in More for credit officers', () => {
   for (const role of ['admin','manager','credit_officer']) {
     const html = mobileWorkspaceNavigation(role,'savings');
+    if (role==='credit_officer') {
+      assert.equal((html.match(/class="mobile-tab"/g)||[]).length,4);
+      assert.match(html,/হোম[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*আরও[\s\S]*href="\/loans"/);
+      assert.match(mobileWorkspaceNavigation(role,'loans'),/<details class="mobile-more" data-current>/);
+      continue;
+    }
     assert.equal((html.match(/class="mobile-tab"/g) || []).length, 5);
-    assert.match(html, /আজকের কাজ[\s\S]*আদায়[\s\S]*সদস্য[\s\S]*ঋণ[\s\S]*আরও/);
+    assert.match(html, /আজকের কাজ[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*ঋণ[\s\S]*আরও/);
     assert.match(html, /<details class="mobile-more" data-current>/);
     assert.match(html, /সব বিভাগ/);
   }
@@ -240,7 +246,7 @@ test('video gaps: task cards dedupe, chart tooltip, cashbook Bengali scale, vess
   assert.match(insight,/data-label="আদায় ৳২০০"[\s\S]*<title>আদায় ৳২০০<\/title>/);
   const cash=cashbookPage('2026-12-15',{opening:'200.00',received:'1500.00',paid:'700.00',closing:'1000.00',counted:'1000.00',accounts:[],recent:[],more:false,debit:'1500.00',credit:'1500.00'},'admin');
   assert.match(cash,/আগের বইয়ের নগদ ৳২০০\.০০ \+ প্রাপ্তি ৳১,৫০০\.০০ − প্রদান ৳৭০০\.০০ = বইয়ের নগদ ৳১,০০০\.০০/);
-  assert.match(cash,/data-balanced="1"[\s\S]*বইয়ের নগদ[\s\S]*হাতে গোনা নগদ[\s\S]*মিলেছে ✓[\s\S]*বই ৳১,০০০ · গোনা ৳১,০০০ · পার্থক্য ৳০/);
+  assert.match(cash,/data-balanced="1"[\s\S]*প্রাপ্তি \+ আগের নগদ[\s\S]*৳১,৭০০\.০০[\s\S]*প্রদান \+ গোনা নগদ[\s\S]*৳১,৭০০\.০০[\s\S]*মিলেছে ✓[\s\S]*বই ৳১,০০০ · গোনা ৳১,০০০ · পার্থক্য ৳০/);
   const openCash=cashbookPage('2026-12-15',{opening:'200.00',received:'1500.00',paid:'700.00',closing:'1000.00',counted:null,accounts:[],recent:[],more:false,debit:'1500.00',credit:'1500.00'},'admin');
   assert.doesNotMatch(openCash,/মিলেছে ✓/);
   assert.match(openCash,/দিন বন্ধ হয়নি/);
@@ -269,7 +275,8 @@ test('verification gaps: login history decoupled, QR expiry, permissions, office
   assert.doesNotMatch(emptyChart,/insight-line/);
   assert.match(dashboardInsight([100,200],[]),/insight-tracer[\s\S]*animateMotion dur="0\.9s"/);
   const panel=officerPanel({accounts:[{id:'9',email:'m@example.com',display_name:'ম্যানেজার এক',role:'manager',enabled:true,password_change_required:false,member_count:0,can_register_members:true,can_manage_assignments:false,can_collect_members:true,can_edit_members:true,can_delete_members:false,allow_desktop_collection:true,allow_mobile_collection:false,allow_photo_sync:true,supervising_manager_id:null}],settings:{mobile_photo_sync:true},edit:'9',accountId:'1',operator:{}});
-  for (const label of ['ডেস্কটপ এন্ট্রি','মোবাইল কালেকশন','সদস্য সম্পাদনা','বরাদ্দকৃত সদস্যের আদায়','সদস্য নিবন্ধন','সদস্য বরাদ্দ','স্থায়ীভাবে মুছা']) assert.match(panel,new RegExp(label));
+  for (const label of ['ডেস্কটপ এন্ট্রি','মোবাইলে আদায়','আদায় এন্ট্রি','নতুন সদস্য','সদস্য বরাদ্দ']) assert.match(panel,new RegExp(label));
+  assert.doesNotMatch(panel,/name="permission_(edit|delete)"|সদস্য সম্পাদনা|স্থায়ীভাবে মুছা/);
   assert.match(panel,/permission-batch-form[\s\S]*সংরক্ষণ করুন/);
   const desk=collectionDeskPage('2026-12-15',{display_name:'অফিসার',has_photo:false,total:'0',rows:[],officers:[],unassigned:154},{role:'credit_officer',canCollect:true,sharedPc:false},'7',{today:'2026-12-15',officer:'',term:'',device:'mobile',notice:''});
   assert.match(desk,/১৫৪ জন সদস্য বরাদ্দ হয়নি[\s\S]*আদায় এন্ট্রি খুলবে না[\s\S]*অ্যাডমিনকে সদস্য বরাদ্দ করতে বলুন/);
@@ -320,7 +327,7 @@ test('live bug pass: alerts counts, calendar nav, login show/forgot, permission 
 test('desktop sidebar exposes expenses only to admin and manager', () => {
   for (const role of ['admin','manager','credit_officer']) {
     const html = simpleNavigation(role,'members');
-    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, role==='credit_officer'?7:10);
+    assert.equal((html.match(/class="simple-nav-item"/g)||[]).length, role==='credit_officer'?6:8);
     assert.equal(html.includes('data-simple="expenses"'),role!=='credit_officer');
     assert.match(html, /ড্যাশবোর্ড[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*ঋণ/);
     assert.match(html, /data-simple="members"[^>]*aria-current="page"/);
@@ -395,17 +402,18 @@ test('brief fixes: emergency column, allocation tick, denial reasons, tab counts
 test('report correctness: pending and unknown source reconcile, fund split, locked cashbook day', () => {
   // Officer total 1000 = mobile 400 + desktop 400 + unknown 200
   //                      = savings 300 + installment 200 + fund 100 + pending 400.
-  const officer={email:'রহিম',role:'credit_officer',member_count:4,total:'1000',mobile_total:'400',
+  const officer={email:'রহিম',role:'credit_officer',count:'4',member_count:4,total:'1000',mobile_total:'400',
     desktop_total:'400',unknown_total:'200',savings_total:'300',installment_total:'200',
     emergency_total:'100',pending_total:'400',pending_count:'1'};
   assert.equal(400+400+200,Number(officer.total));
   assert.equal(300+200+100+400,Number(officer.total));
   const daily=dailyReportPage('2026-12-15',{
     total:'1000',count:'4',mobile_total:'400',desktop_total:'400',unknown_total:'200',
-    members_count:'4',pending_count:'1',pending_total:'400',closed:false,
+    members_count:'4',pending_count:'1',pending_total:'400',closed:false,installment_total:'200',savings_total:'300',emergency_total:'100',
     officers:[officer],
     receipts:[{receipt:'9',full_name:'করিম',member_number:'১',amount:'400',time:'10:00',entered_by:'ম্যানেজার'}],
   },'admin');
+  assert.match(daily,/<tfoot><tr><th scope="row">মোট<\/th><td>৪<\/td>.*৳২০০.*৳৩০০.*৳১০০.*৳৪০০.*৳১,০০০/);
   assert.match(daily,/মাধ্যম জানা নেই \(৳\)[\s\S]*পোস্ট বাকি \(৳\)/);
   assert.match(daily,/data-label="মাধ্যম জানা নেই \(৳\)">৳২০০/);
   assert.match(daily,/data-label="পোস্ট বাকি \(৳\)">৳৪০০/);
@@ -506,9 +514,9 @@ test('permission switch shows stored value, QR photo survives failed save, dead 
   const account={id:'9',email:'m@example.com',display_name:'ম্যানেজার',role:'manager',enabled:true,
     password_change_required:false,member_count:0,can_register_members:false,can_manage_assignments:false,
     can_collect_members:false,can_edit_members:false,can_delete_members:false,allow_desktop_collection:true,
-    allow_mobile_collection:true,allow_photo_sync:true,supervising_manager_id:null};
+    allow_mobile_collection:true,allow_photo_sync:true,grants:['collection.mobile'],supervising_manager_id:null};
   const panel=officerPanel({accounts:[account],settings:{mobile_photo_sync:false},edit:'9',accountId:'1',operator:{}});
-  for (const kind of ['desktop','mobile','photo']) {
+  for (const kind of ['desktop','collection.mobile','photo']) {
     assert.match(panel,new RegExp('name="previous_'+kind+'" value="1"'));
     assert.match(panel,new RegExp('name="permission_'+kind+'" value="1" role="switch"[^>]* checked'),kind+' stored permission must start checked');
   }
@@ -588,11 +596,11 @@ test('permission audit gaps, required DB name, tesseract language pack', () => {
   // Every permission-changing path writes a permission_changed audit row in
   // the same statement: staff switches, office settings, assignment scope,
   // supervising manager, and the legacy member/registration/collection forms.
-  assert.ok((source.match(/\\?'permission_changed\\?'/g)||[]).length>=5,
+  assert.ok((source.match(/\\?'permission_changed\\?'/g)||[]).length>=4,
     'office settings, scope and legacy branches must audit too');
   assert.match(source,/auditTarget='office:'\+kind/);
   assert.match(source,/':supervising_manager:' \+/);
-  assert.match(source,/sqlText\(id\+":"\+kind\+":"\+allowed\)/);
+  assert.match(source,/if\(fields.has\('member_permission_staff'\)\) return send\(response,403/);
   assert.match(source,/collection\?'collection':'register'/);
   // officer_switched was never emitted; the dead label is gone and unknown
   // historical event types fall back to their raw name instead of "undefined".
@@ -912,7 +920,8 @@ test('expense page: heads, journal preview, own-voucher and action rules', () =>
   assert.match(own,/ডেবিট = ক্রেডিট/);
   assert.match(own,/নিজের ভাউচার নিজে অনুমোদন করা যায় না/);
   assert.doesNotMatch(own,/value="approve"/);
-  assert.match(own,/বাতিল করুন \(উল্টো এন্ট্রি\)/);
+  assert.match(own,/ডেবিট · ব্যাংক স্থিতি ৳১,২০০<br>ক্রেডিট · ৫১০৩ বিদ্যুৎ বিল ৳১,২০০/);
+  assert.match(own,/বাতিল \(উল্টো এন্ট্রি\)/);
   const other = expensePage(data,'admin','1',{today:'2026-12-18'});
   assert.match(other,/অনুমোদন ও পোস্ট করুন/);
   assert.match(other,/নাকচের কারণ/);
@@ -952,7 +961,7 @@ test('officer collection bars are proportional on admin and manager dashboards',
   assert.doesNotMatch(source,/weeklyChart|admin-trend|desk-chart/);
 });
 
-test('new member form: four steps, officer dropdown only when assignable, JS-off complete', () => {
+test('new member form: five steps, officer dropdown only when assignable, JS-off complete', () => {
   const officers = [
     {id:'7',username:'officer@example.test',display_name:'অফিসার তিন',role:'credit_officer',password_change_required:false},
     {id:'9',username:'manager@example.test',display_name:'ম্যানেজার দুই',role:'manager',password_change_required:false},
@@ -960,7 +969,7 @@ test('new member form: four steps, officer dropdown only when assignable, JS-off
   ];
   const admin = memberPage([], '', true, '', 1, false, 'admin', true, false,
     new URLSearchParams(), false, false, false, '', '', officers);
-  assert.equal((admin.match(/fieldset data-step/g) || []).length, 4);
+  assert.equal((admin.match(/fieldset data-step/g) || []).length, 5);
   assert.match(admin,/data-stepped/);
   assert.match(admin,/আদায়ের অফিসার \(ঐচ্ছিক\)/);
   assert.match(admin,/অফিসার তিন · ক্রেডিট অফিসার|অফিসার তিন/);

@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { adminMasterPage, cashbookPage, collectionDeskPage, collectionPage, loginPage, logoBytes, officeDashboard, phonePhotoPage, photoTransferDesktopPage, photoTransferProgress, readProfilePhoto, renderMemberDirectory, renderWorkspace, expensePage, memberPage, officerSwitchPanel, profileRingPanel, workspaceSecurityPolicy } from '../server.mjs';
+import { pinSwitchPage, adminMasterPage, dailyReportPage, cashbookPage, collectionDeskPage, collectionPage, loginPage, logoBytes, officeDashboard, phonePhotoPage, photoTransferDesktopPage, photoTransferProgress, readProfilePhoto, renderMemberDirectory, renderWorkspace, expensePage, memberPage, officerSwitchPanel, profileRingPanel, workspaceSecurityPolicy } from '../server.mjs';
 
 test('collection form keeps its draft across expiry and requires allocation confirmation', {skip:!process.env.VIDYANIDHI_BROWSER_TEST}, async () => {
   const { chromium } = await import('playwright');
   const member={id:'1',assignment_id:'2',full_name:'পরীক্ষার সদস্য',member_number:'TEST-1',installment_due:'500',fund_due:true};
   const html = collectionPage(member)
     .replace('name="office-session" content=""','name="office-session" content="1:1800000"');
-  const success=collectionPage(member,[],undefined,'রসিদ নম্বর ১।',false,'credit_officer','regular',{id:'1',amount:1250});
+  const success=collectionPage(member,[],undefined,'রসিদ নম্বর ১।',false,'credit_officer','regular',{id:'1',amount:1250}).replace('name="office-session" content=""','name="office-session" content="1:1800000"');
   const invalid=collectionPage(member,[],undefined,'',true,'credit_officer','regular',null,'abcd','সঠিক অঙ্ক লিখুন।');
   const dashboard=adminMasterPage('2026-12-13',{cash:2500,bank:12000,total:1250,active_members:5,members:6,
     members_collected:1,overdue:0,outstanding:2000,loan_pending:1,second_pending:0,member_changes:0,closing_pending:0,
@@ -40,7 +40,7 @@ test('collection form keeps its draft across expiry and requires allocation conf
     response.writeHead(200,{
       'content-type':'text/html; charset=utf-8',
       'content-security-policy':workspaceSecurityPolicy(),
-    }).end(path==='/success'?success:path==='/invalid'?invalid:path==='/dashboard'?dashboard:html);
+    }).end(path==='/pin'?pinSwitchPage('test@example.test','',true):path==='/success'?success:path==='/invalid'?invalid:path==='/dashboard'?dashboard:html);
   });
   const browser = await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME||undefined});
   host.listen(0,'127.0.0.1');
@@ -83,8 +83,29 @@ test('collection form keeps its draft across expiry and requires allocation conf
     await page.getByText('Saved').waitFor();
     assert.equal(submissions,1);
     await page.goto(origin+'/success');
+    const notice = page.locator('.dynamic-island');
+    assert.equal(await notice.locator('span').nth(1).textContent(),'জমা হয়েছে ৳১,২৫০ · রসিদ নং ১');
+    assert.ok((await notice.boundingBox()).y < 60);
+    await notice.waitFor({state:'detached',timeout:7000});
+    assert.equal(await page.locator('.collection-success a').first().getAttribute('href'),'/print/receipt?id=1&from=desk');
     assert.equal(await page.locator('#amount').count(),0);
     assert.equal(await page.locator('.collection-success-icon').evaluate(node=>getComputedStyle(node).animationName),'receipt-pop');
+    const dock = page.locator('.mobile-navigation-credit');
+    assert.equal(await dock.locator('.mobile-tab').count(),4);
+    const marker = () => dock.evaluate(el=>getComputedStyle(el,'::before').left);
+    const initial = await marker();
+    await dock.locator('summary.mobile-tab').click();
+    await dock.locator('a[href="/loans"]').waitFor({timeout:2500});
+    await page.waitForTimeout(400);
+    assert.ok(parseFloat(await marker())>parseFloat(initial));
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    assert.equal(await marker(),initial);
+    await page.goto(origin+'/pin');
+    for(const digit of ['1','2','erase','3','4','5','6'])await page.locator('[data-digit="'+digit+'"]').click({timeout:3000});
+    assert.equal(await page.locator('[name=pin]').inputValue(),'1345');
+    assert.equal(await page.locator('[name=new_pin]').inputValue(),'6');
+    assert.equal(await page.locator('[name=pin]').getAttribute('type'),'password');
     await page.goto(origin+'/invalid');
     assert.equal(await page.locator('#amount').getAttribute('aria-describedby'),'amount-error');
     assert.equal(await page.locator('#amount').evaluate(node=>getComputedStyle(node).animationName),'field-shake');
@@ -251,6 +272,13 @@ test('count-up keeps KPI suffix, paisa and note; desk keypad and hold render and
     await page.waitForTimeout(1050);
     assert.equal(submissions,0,'pointercancel must cancel hold-confirm');
     await hold.dispatchEvent('pointerdown',pointer);
+    await field.fill('৬০০');
+    await page.getByRole('checkbox',{name:'আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি'}).check();
+    await page.waitForTimeout(1100);
+    assert.equal(submissions,0,'changing the amount must cancel a pending hold');
+    await field.fill('৫০০');
+    await page.getByRole('checkbox',{name:'আমি সদস্যকে কিস্তি/সঞ্চয়ের ভাগটি জানিয়েছি'}).check();
+    await hold.dispatchEvent('pointerdown',pointer);
     assert.equal(await hold.evaluate(el=>el.classList.contains('holding')),true);
     await page.waitForTimeout(700);
     assert.equal(submissions,0,'the hold must last a full second');
@@ -416,6 +444,15 @@ test('signature motion: magnetic, tilt, waterfall, flip, drag-confirm, reduced a
     assert.match(tilt, /perspective\(720px\) rotateX\(-?[\d.]+deg\) rotateY\(-?[\d.]+deg\)/);
     for (const deg of tilt.match(/-?[\d.]+(?=deg)/g)) assert.ok(Math.abs(Number(deg)) <= 4.01);
 
+    // Observe the actual animation even if page load takes longer than its duration.
+    await page.addInitScript(()=>{
+      const animate=Element.prototype.animate;
+      Element.prototype.animate=function(...args){
+        const animation=animate.apply(this,args);
+        if(this.dataset.motion==='flip-target')window.profileFlip=animation.effect.getKeyframes();
+        return animation;
+      };
+    });
     // Motion 10 + 11: waterfall rows stagger, profile click stores FLIP
     // origin and the profile identity animates from it.
     await page.goto(origin+'/members');
@@ -428,7 +465,7 @@ test('signature motion: magnetic, tilt, waterfall, flip, drag-confirm, reduced a
     assert.equal(await page.evaluate(() => sessionStorage.getItem('vn-flip')), null,
       'FLIP origin must be consumed on the profile page');
     assert.ok(await page.locator('[data-motion="flip-target"]').evaluate(
-      node => node.getAnimations().length) >= 1, 'profile identity must FLIP in');
+      () => window.profileFlip?.[0].transform.includes('translate') && window.profileFlip.at(-1).transform==='none'), 'profile identity must FLIP in');
 
     await page.goto(origin+'/members');
     await page.locator('tr[data-profile-href]').first().locator('td[data-label="সঞ্চয় স্থিতি"]').click();
@@ -553,7 +590,9 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     [],undefined,'',false,'credit_officer'),'7',true);
   const otherDesk=desk.replace('content="7:1800000"','content="9:1800000"')
     .replace(Buffer.alloc(32,7).toString('base64'),Buffer.alloc(32,9).toString('base64'));
-  const cashbook = session(cashbookPage('2026-12-15',{opening:'0.00',received:'1000.00',paid:'0.00',
+  const dailySheet=session(dailyReportPage('2026-12-15',{total:'100.25',count:'2',installment_total:'80',savings_total:'20.25',
+    officers:[{email:'রহিমা',role:'manager',count:'2',total:'100.25',installment_total:'80',savings_total:'20.25'}],receipts:[]},'manager'));
+  const cashbook = session(cashbookPage('2026-12-15',{opening:'200.00',received:'1500.00',paid:'700.00',
     closing:'1000.00',counted:null,pending:0,accounts:[],recent:[],more:false,debit:'1000.00',credit:'1000.00'},'admin'),'1',true,'admin@example.com');
   const transfer = {kind:'member',id:'11',expires:Date.now()+300000,phoneSeen:false};
   const assets = new Map([
@@ -568,8 +607,15 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     const html = body => response.writeHead(200,{'content-type':'text/html; charset=utf-8',
       'content-security-policy':workspaceSecurityPolicy()}).end(body);
     if (path === '/office/session') return response.writeHead(200,{'content-type':'application/json'}).end('{"remaining":1800000}');
+    if(path==='/office/unlock'){
+      let data='';
+      for await(const chunk of request)data+=chunk;
+      const form=new URLSearchParams(data);
+      const ok=form.get('pin')==='1234'&&form.get('challenge')==='test-only';
+      return response.writeHead(ok?200:403,{'content-type':'application/json'}).end(JSON.stringify({ok,error:'PIN ভুল'}));
+    }
     if (path === '/office/lock') { lockHits++; return response.writeHead(200,{'content-type':'application/json'})
-      .end(JSON.stringify({login:'/login?email=officer%40example.com'})); }
+      .end(JSON.stringify({challenge:'test-only',login:'/login?email=officer%40example.com'})); }
     if (path === '/logout') {
       logoutHits++;
       return response.writeHead(303,{location:'/login?email='+encodeURIComponent(url.searchParams.get('next_email')||'')+'&switch=1'}).end();
@@ -602,9 +648,11 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     if (path === '/qr') return html(session(photoTransferDesktopPage(transfer,'test'),'7',true));
     if (path === '/other-desk') return html(otherDesk);
     if (request.method === 'POST') return response.end('<!doctype html><style>@view-transition{navigation:auto}</style>Saved');
-    if (path === '/desk-lock') return html(desk.replace('data-lock-idle-ms="300000"','data-lock-idle-ms="600"'));
+    if(path==='/shift')return html(desk.replace('7:1800000','7:28800000:shift'));
+    if(path==='/warning')return html(desk.replace('7:1800000','7:59000'));
+    if (path === '/desk-lock') return html(desk.replace('data-lock-idle-ms="900000"','data-lock-idle-ms="1800"'));
     return html(path==='/dashboard'?dashboard:path==='/desk'?desk:path==='/profile'?profile
-      :path==='/cashbook'?cashbook:dashboard);
+      :path==='/daily-sheet'?dailySheet:path==='/cashbook'?cashbook:dashboard);
   });
   const browser = await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME||undefined});
   host.listen(0,'127.0.0.1');
@@ -616,12 +664,39 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     page.on('pageerror', error => errors.push(String(error)));
 
     // 721–900px keeps a navigation: dock visible, sidebar hidden.
+    let alerts={'alert-new-members':2,'alert-loans':1,'alert-arrears':7};
+    await page.route('**/office/alert-counts',route=>route.fulfill({status:alerts?200:503,json:alerts||{}}));
     await page.goto(origin+'/dashboard');
     assert.equal(await page.locator('.mobile-navigation').isVisible(), true, 'dock at 800px');
     assert.equal(await page.locator('.desktop-navigation').isVisible(), false, 'sidebar hidden at 800px');
     await page.setViewportSize({width:1366,height:900});
     assert.equal(await page.locator('.desktop-navigation').isVisible(), true, 'sidebar at 1366px');
     assert.equal(await page.locator('.mobile-navigation').isVisible(), false, 'dock hidden at 1366px');
+
+    const bell=page.locator('.topbar-bell');
+    await page.locator('.topbar-alert-count').waitFor({state:'visible'});
+    assert.equal(await page.locator('.topbar-alert-count').textContent(),'১০');
+    alerts={};
+    await bell.click();
+    await page.locator('.topbar-alert-empty').waitFor({state:'visible',timeout:4000});
+    await page.keyboard.press('Escape');
+    assert.ok(await page.locator('.topbar-alert-panel').isHidden());
+    await page.setViewportSize({width:390,height:844});
+    alerts={'alert-new-members':3};
+    await bell.click();
+    const fresh=page.locator('.topbar-alert-panel a[href="/members?today=1"]');
+    await fresh.waitFor({state:'visible',timeout:4000});
+    assert.equal(await fresh.locator('span').textContent(),'৩');
+    const box=await page.locator('.topbar-alert-panel').boundingBox();
+    assert.ok(box.x>=0&&box.x+box.width<=390);
+    await page.keyboard.press('Escape');
+    alerts=null;
+    await bell.click();
+    await page.locator('.alert-error').waitFor({state:'visible',timeout:4000});
+    await page.mouse.click(5,500);
+    assert.ok(await page.locator('.topbar-alert-panel').isHidden());
+    alerts={};
+    await page.setViewportSize({width:1366,height:900});
 
     // Officer panel + Alt+O focuses another officer, never while typing.
     assert.equal(await page.locator('[data-officer-switch]').count(), 2);
@@ -686,29 +761,153 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     await page.keyboard.press('Escape');
     assert.equal(logoutHits, 0, 'cancelled switch does not log out');
     await page.keyboard.press('Alt+o');
+    await page.locator('dialog.officer-switch-dialog[open] [data-switch-id="9"]:focus').waitFor();
     await page.keyboard.press('ArrowLeft');
-    await Promise.all([page.waitForURL(/\/login\?.*switch=1/), page.locator('[data-switch-id="7"]').click()]);
+    const selected=page.locator('[data-switch-position="0"] [data-switch-id="7"]');
+    await selected.waitFor();
+    await selected.evaluate(el=>Promise.all(el.closest('dialog').getAnimations({subtree:true})
+      .filter(a=>Number.isFinite(a.effect.getComputedTiming().endTime)).map(a=>a.finished.catch(()=>{}))));
+    await Promise.all([page.waitForURL(/\/login\?.*switch=1/), selected.click()]);
     assert.equal(await page.locator('#email').inputValue(), 'officer@example.com', 'switch prefills that officer email');
     assert.ok(await page.evaluate(() => sessionStorage.getItem('vn-sealed-draft:7:11')));
     await page.goto(origin+'/desk');
     await page.waitForFunction(() => document.querySelector('[data-collection-total]').value==='৭০০');
 
-    // Auto-lock: short idle via data attribute revokes on the server.
+    await page.goto(origin+'/warning');
+    assert.equal(await page.locator('body').getAttribute('data-lock-idle-ms'),'900000');
+    const ring=page.locator('.session-notice:not(.idle-warning) .session-ring');
+    await ring.waitFor({timeout:3000});
+    const before=await ring.textContent();
+    await page.waitForTimeout(1100);
+    assert.notEqual(await ring.textContent(),before);
+    assert.ok(await page.locator('.session-notice:not(.idle-warning) a').isVisible());
+    const timed=await browser.newContext();
+    const peer=await timed.newPage();
+    const clockTime=Date.now()+5000;
+    await peer.clock.install({time:clockTime});
+    await peer.goto(origin+'/shift');
+    await peer.clock.fastForward(841000);
+    await peer.locator('.idle-warning').waitFor({timeout:3000});
+    assert.match(await peer.locator('.idle-warning .session-ring').textContent(),/^[০-৯]:[০-৯]{2}$/);
+    await peer.emulateMedia({media:'print'});
+    assert.ok(await peer.locator('.idle-warning').isHidden());
+    await peer.emulateMedia({media:'screen'});
+    await peer.locator('.idle-warning button').click();
+    await peer.locator('.idle-warning').waitFor({state:'hidden',timeout:3000});
+    await peer.clock.fastForward(841000);
+    await peer.locator('.idle-warning').waitFor({timeout:3000});
+    const activityTab=await timed.newPage();
+
+    await activityTab.goto(origin+'/shift');
+    await activityTab.keyboard.press('Tab');
+    await peer.locator('.idle-warning').waitFor({state:'hidden',timeout:4000});
+    await activityTab.close();
+    const hitsBeforeIdle=lockHits;
+    await peer.clock.fastForward(901000);
+    await peer.locator('dialog.idle-lock:modal').waitFor({timeout:3000});
+    await peer.locator('.idle-lock input').waitFor({timeout:3000});
+    assert.ok(lockHits>hitsBeforeIdle);
+    await timed.close();
     await page.goto(origin+'/desk-lock');
-    await page.waitForURL(/\/login\?email=officer/, {timeout:8000});
-    assert.ok(lockHits >= 1, 'idle lock hits the server revoke endpoint');
-    assert.equal(await page.locator('#email').inputValue(), 'officer@example.com');
+    const unfinished=page.locator('[data-collection-total]').first();
+    await unfinished.fill('৭২৫');
+    const pin=page.locator('.idle-lock input');
+    await pin.waitFor({timeout:7000});
+    assert.ok(lockHits>=1);
+    await page.keyboard.press('Escape');
+    assert.ok(await page.locator('dialog.idle-lock').evaluate(el=>el.matches(':modal')));
+    await page.emulateMedia({media:'print'});
+    assert.ok(await unfinished.isHidden());
+    await page.emulateMedia({media:'screen'});
+    await pin.fill('0000');
+    assert.equal(await page.locator('.idle-lock .pin-dots i.on').count(),4);
+    await pin.press('Enter');
+    await page.locator('.idle-lock [role=status]').filter({hasText:'PIN ভুল'}).waitFor({timeout:3000});
+    assert.equal(await page.locator('.idle-lock .pin-dots i.on').count(),0);
+    await pin.fill('1234');
+    await pin.press('Enter');
+    await pin.waitFor({state:'detached',timeout:3500});
+    assert.equal(await unfinished.inputValue(),'৭২৫');
+    assert.equal(page.url(),origin+'/desk-lock');
+    const mismatch=route=>route.fulfill({status:409,json:{error:'account'}});
+    await page.route('**/office/session*',mismatch);
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    const back=page.locator('.idle-lock button[type=button]');
+    await back.click({timeout:3000});
+    await page.locator('.idle-lock [role=status]').filter({hasText:'যাচাই করা যায়নি'}).waitFor({timeout:3000});
+    assert.equal(await page.locator('dialog.idle-lock:modal').count(),1);
+    await page.unroute('**/office/session*',mismatch);
+    await back.click();
+    await back.waitFor({state:'detached',timeout:3000});
+    assert.equal(await unfinished.inputValue(),'৭২৫');
 
     // Cashbook live diff + tilt.
     await page.setViewportSize({width:1366,height:900});
+    await page.goto(origin+'/daily-sheet');
+    assert.equal(await page.locator('.report-sheet tbody tr').count(),1);
+    assert.equal(await page.locator('.report-view-tabs a').nth(1).getAttribute('href'),'/reports/cashbook?day=2026-12-15&view=ledger');
+    assert.equal(await page.locator('.report-view-tabs a').nth(2).getAttribute('href'),'/reports/loan-arrears?day=2026-12-15');
+    await page.emulateMedia({media:'print'});
+    assert.ok(await page.locator('.report-sheet tfoot').isVisible());
+    assert.match(await page.locator('.report-sheet').innerText(),/১৫ ডিসেম্বর,? ২০২৬[\s\S]*৳১০০\.২৫/);
+    assert.ok(await page.locator('.report-audit-filters').isHidden());
+    await page.emulateMedia({media:'screen'});
     await page.goto(origin+'/cashbook');
+    const pan=page.locator('[data-counted-out]');
+    const closeDay=page.locator('#close-day-submit');
+    assert.match(await pan.textContent(),/১,৭০০/);
+    await page.locator('#counted-cash').fill('১০,০০');
+    assert.ok(await closeDay.isDisabled());
+    assert.equal(await pan.textContent(),'—');
     await page.locator('#counted-cash').fill('৯০০');
+    assert.match(await pan.textContent(),/১,৬০০/);
+    assert.ok(await closeDay.isDisabled());
     assert.match(await page.locator('[data-scale-diff]').textContent(), /পার্থক্য ৳১০০ · গোনা নগদ কম/);
     assert.match(await page.locator('.scale-beam').evaluate(node=>node.style.getPropertyValue('--tilt')), /^-0\.8/);
-    await page.locator('#counted-cash').fill('১০০০');
+    await page.locator('#counted-cash').fill('১,০০০.০০');
+    assert.ok(await closeDay.isEnabled());
+    assert.equal(await page.locator('.balance-scale').getAttribute('data-balanced'),'1');
+    assert.match(await pan.textContent(),/১,৭০০/);
     assert.match(await page.locator('[data-scale-diff]').textContent(), /মিলেছে · পার্থক্য ৳০/);
 
+    const bookDate=page.locator('#cashbook-day');
+    await bookDate.fill('2026-12-14');
+    assert.ok(await closeDay.isDisabled());
+    assert.match(await page.locator('#cash-count-hint').textContent(),/তারিখ বদলেছে/);
+    await bookDate.fill('2026-12-15');
+    assert.ok(await closeDay.isEnabled());
+    await page.locator('.cash-day-form').evaluate(form=>form.addEventListener('submit',event=>event.preventDefault()));
+    await closeDay.click();
+    assert.ok(await closeDay.isDisabled());
+    const sharedContext=await browser.newContext();
+    const logoutTab=await sharedContext.newPage();
+    const sibling=await sharedContext.newPage();
+    await Promise.all([logoutTab,sibling].map(tab=>tab.goto(origin+'/dashboard')));
+    let refuse=true;
+    await logoutTab.goto(origin+'/dashboard?second=1');
+    await logoutTab.route('**/logout',route=>route.fulfill({status:refuse?503:204}));
+    await logoutTab.evaluate(()=>sessionStorage.setItem('vn-test-draft','kept'));
+    await logoutTab.locator('.topbar-bell').click();
+    const logoutButton=logoutTab.locator('.topbar-alert-panel button');
+    await logoutButton.click();
+    await logoutTab.getByText(/লগ আউট নিশ্চিত করা যায়নি/).waitFor({timeout:4000});
+    assert.equal(await logoutTab.evaluate(()=>sessionStorage.getItem('vn-test-draft')),'kept');
+    refuse=false;
+    await logoutButton.click();
+    await logoutTab.locator('.logout-finale[open]').waitFor({timeout:5000});
+    await sibling.waitForURL(origin+'/login',{timeout:5000});
+    assert.equal(await logoutTab.evaluate(()=>sessionStorage.getItem('vn-test-draft')),null);
+    await logoutTab.locator('.logout-finale button').click();
+    assert.ok(await logoutTab.locator('#email').isVisible());
+    // A network history restore gets the same login redirect as the revoked DB session.
+    await logoutTab.route('**/dashboard',route=>route.fulfill({status:303,headers:{location:'/login'}}));
+    await logoutTab.goBack();
+    await logoutTab.waitForURL(origin+'/login',{timeout:5000});
+    assert.ok(await logoutTab.locator('#email').isVisible());
+    assert.equal(await logoutTab.locator('.topbar-alert-menu').count(),0);
+    await sharedContext.close();
     // QR synthetic sync: phone upload -> desktop preview.
+    await page.close();
     const desktop = await browser.newPage({viewport:{width:390,height:844}});
     await desktop.goto(origin+'/qr');
     let previewNavigations = 0;
@@ -755,6 +954,12 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     desktop.on('framenavigated',countPreviewNavigation);
     await desktop.locator('.screenshot-sidebar [data-simple="qr"][aria-current="page"]').waitFor();
     await desktop.locator('.qr-phone-camera img').waitFor();
+    await desktop.setViewportSize({width:1366,height:633});
+    for (const selector of ['.qr-studio-code','.qr-phone-screen']) {
+      const box=await desktop.locator(selector).boundingBox();
+      assert.ok(box.y>=0 && box.y+box.height<=633,selector+' bottom '+(box.y+box.height));
+    }
+    await desktop.setViewportSize({width:1366,height:900});
     Object.assign(transfer,{photo:png,phoneSeen:true});
     await desktop.getByAltText('NID-এর সামনের ছবি').waitFor();
     await desktop.getByText('পেছনের ছবির অপেক্ষায়').waitFor();
@@ -765,14 +970,18 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     assert.equal(previewNavigations,0,'both NID sides arrive without navigating the desktop');
     await phone.close(); await desktop.close();
 
-    // Reduced motion: hold becomes a plain click; touch targets are 44px.
+    // Reduced motion: keep the one-second hold without the animation; touch targets are 44px.
     const reduced = await browser.newContext({reducedMotion:'reduce', viewport:{width:390,height:844}});
     const reducedPage = await reduced.newPage();
     await reducedPage.goto(origin+'/profile');
     await reducedPage.locator('#amount').focus();
-    assert.equal(await reducedPage.locator('.hold-confirm').textContent(), 'জমা দিন');
+    const reducedHold = reducedPage.locator('.hold-confirm');
     await reducedPage.locator('#amount').fill('৫০০');
-    await Promise.all([reducedPage.waitForURL(/\/members\/collection/), reducedPage.locator('.hold-confirm').click()]);
+    await reducedHold.click();
+    assert.equal(reducedPage.url(),origin+'/profile');
+    await reducedHold.dispatchEvent('pointerdown',{pointerId:1,isPrimary:true,button:0});
+    assert.equal(await reducedHold.evaluate(el=>getComputedStyle(el).animationName),'none');
+    await reducedPage.waitForURL(/\/members\/collection/,{timeout:5000});
     await reducedPage.goto(origin+'/dashboard');
     const targetHeight = await reducedPage.evaluate(() => {
       const nav = document.createElement('nav');
@@ -800,7 +1009,7 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
       'no-JS active tab must not be white text on a transparent background');
     await noJs.close();
     assert.deepEqual(errors, []);
-    await page.close();
+
   } finally { await browser.close(); await new Promise(resolve=>host.close(resolve)); }
 });
 
@@ -879,6 +1088,7 @@ test('M3 ring + tab VT names and M8 swipe sheet (keyboard, touch-drag, reduced, 
     await touch('touchEnd', box.x+130, box.y+box.height/2);
     await page.locator('.collect-sheet[open]').waitFor();
     // Drag the sheet down to dismiss.
+    await page.locator('.collect-sheet').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
     const sheetBox = await page.locator('.collect-sheet').boundingBox();
     await touch('touchStart', sheetBox.x+sheetBox.width/2, sheetBox.y+24);
     await touch('touchMove', sheetBox.x+sheetBox.width/2, sheetBox.y+120);
@@ -913,9 +1123,12 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
   const session = html => html
     .replace('name="office-session" content=""','name="office-session" content="9:1800000"')
     .replace('data-shared-pc=""','data-shared-pc="1"')
+    .replace('</head>','<meta name="office-draft-key" content="'+Buffer.alloc(32,9).toString('base64')+'"></head>')
     .replace('data-lock-email=""','data-lock-email="manager@example.test"');
   const expense = session(expensePage(
-    {cash:'4000',bank:'9000',pending_count:0,pending_total:'0',posted_total:'0',rows:[]},
+    {cash:'4000',bank:'9000',pending_count:2,pending_total:'12000',posted_total:'0',approver:'রহিমা',rows:
+      ['1','9','12'].map(id=>({id,entry_day:'2026-12-18',account_code:'expense_5101_rent',payment_method:'cash',
+        amount:'6000',note:'ভাড়া',status:id==='12'?'posted':'pending',requested_by:id,requester:id==='1'?'অ্যাডমিন':'রহিমা'}))},
     'manager','9',{today:'2026-12-18'}));
   const member = session(memberPage([], '', true, '', 1, false, 'admin', true, false,
     new URLSearchParams(), false, false, false, 'তথ্য লিখুন।', '',
@@ -925,7 +1138,7 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
   const dashboard = session(renderWorkspace('আজকের কাজ','office','manager',
     officerSwitchPanel(roster,'9',true)));
   const nid = session(renderWorkspace('সদস্য প্রোফাইল','members','admin',
-    '<section data-nid-flip><a data-nid-side="front" href="/front">সামনের ছবি</a><a data-nid-side="back" href="/back" hidden>পেছনের ছবি</a><button type="button" aria-pressed="false" hidden>পেছনের দিক দেখুন</button></section>'));
+    '<section class="video-nid-card" data-nid-flip><div class="nid-stage"><div class="nid-rotor"><a class="nid-face" data-nid-side="front" href="/front"><img src="/assets/vidyanidhi-seal.png" alt="সামনের ছবি"></a><a class="nid-face" data-nid-side="back" href="/back" hidden><img src="/assets/vidyanidhi-seal.png" alt="পেছনের ছবি"></a></div></div><span role="status" hidden></span><button type="button" aria-pressed="false" hidden>পেছনের দিক দেখুন</button></section>'));
   const pages = new Map([['/expenses',expense],['/member',member],['/dashboard',dashboard],['/nid',nid]]);
   const assets = new Map([
     ['/assets/app.css',['text/css',await readFile(new URL('../assets/app.css',import.meta.url))]],
@@ -953,6 +1166,36 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     // Expense journal preview mirrors amount, warns past cash, routes >5000.
     await page.goto(origin + '/expenses');
     assert.notEqual(await page.locator('.expense-entry').getAttribute('open'),null);
+    await page.setViewportSize({width:1366,height:633});
+    for (const selector of ['.expense-photo-qr','.expense-submit-actions']) {
+      const bounds=await page.locator(selector).boundingBox();
+      assert.ok(bounds && bounds.y>=0 && bounds.y+bounds.height<=633,selector);
+    }
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('button[popovertarget="expense-reverse-12"]').first().click();
+    const reverse=page.locator('#expense-reverse-12:popover-open');
+    assert.match(await reverse.innerText(),/ডেবিট · হাতে নগদ.*৬,০০০[\s\S]*ক্রেডিট · ৫১০১.*৬,০০০/);
+    const reason=reverse.locator('[name=reason]');
+    await reason.fill('   ');
+    assert.ok(!await reason.evaluate(el=>el.validity.valid));
+    await reason.fill('ভুল খাতে লেখা হয়েছিল');
+    await reverse.locator('[name=confirm]').check();
+    assert.ok(await reason.evaluate(el=>el.form.checkValidity()));
+    await page.keyboard.press('Escape');
+    assert.equal(await reverse.count(),0);
+    const approval=page.locator('.expense-approval');
+    assert.equal(await approval.count(),1,'no approval on own voucher');
+    await approval.locator('summary').click();
+    const checker=approval.locator('input[name=pin]');
+    assert.equal(await checker.getAttribute('type'),'password');
+    assert.match(await approval.textContent(),/রহিমা · আপনার PIN দিন/);
+    assert.equal(await approval.locator('[name=voucher]').inputValue(),'1');
+    await checker.fill('১২৩');
+    assert.ok(!await checker.evaluate(el=>el.validity.valid));
+    await checker.fill('১২৩৪');
+    assert.ok(await checker.evaluate(el=>el.validity.valid));
+    await checker.fill('');
+    await approval.locator('summary').click();
     await page.locator('#expense-amount').fill('৬০০০');
     assert.match(await page.locator('[data-expense-warning]').textContent(), /সতর্কতা/);
     assert.match(await page.locator('[data-expense-route]').textContent(), /অনুমোদনের পর/);
@@ -973,6 +1216,49 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     assert.equal(await page.locator('#expense-note').inputValue(),'রসিদের খসড়া');
     assert.equal(await page.locator('#expense-amount').inputValue(),'৬০০০');
 
+    // A late phone response must not overwrite a newer local selection.
+    const photo=page.locator('#expense-photo');
+    const qr=page.locator('[data-expense-qr]');
+    const late='**/photo-transfer/image?*';
+    let finish;
+    const wait=new Promise(resolve=>{finish=resolve});
+    const slow=async route=>{await wait;await route.fulfill({body:logoBytes,contentType:'image/png'});};
+    await page.route(late,slow);
+    const inFlight=page.waitForRequest(req=>req.url().includes('/photo-transfer/image?'));
+    await qr.click();
+    await inFlight;
+    const blocked=await photo.evaluate(el=>!el.validity.valid);
+    await photo.setInputFiles({name:'local.png',mimeType:'image/png',buffer:logoBytes});
+    const response=page.waitForResponse(res=>res.url().includes('/photo-transfer/image?'));
+    finish();
+    await (await response).finished();
+    await page.waitForTimeout(150);
+    await page.unroute(late,slow);
+    assert.equal(await photo.evaluate(el=>el.files[0].name),'local.png');
+    assert.ok(blocked,'pending QR blocks submitting an incomplete receipt');
+    assert.ok(await photo.evaluate(el=>el.validity.valid));
+    const value=page.locator('#expense-amount');
+    assert.equal(await value.evaluate(el=>el.validity.valid),false);
+    await page.locator('[name=method][value=bank]').check();
+    assert.equal(await value.evaluate(el=>el.validity.valid),true);
+    await page.locator('[data-remove-receipt]').click({timeout:2500});
+    assert.equal(await photo.evaluate(el=>el.files.length),0);
+    assert.ok(await page.locator('[data-expense-photo-preview]').isHidden());
+    assert.equal(await page.locator('#expense-note').inputValue(),'রসিদের খসড়া');
+    assert.equal(await value.inputValue(),'৬০০০');
+    await value.fill('১,২');
+    assert.ok(!await value.evaluate(el=>el.validity.valid));
+    await value.fill('৯,০০০');
+    assert.ok(await value.evaluate(el=>el.validity.valid));
+    const totals=await page.locator('.expense-preview tfoot td').allTextContents();
+    assert.deepEqual(totals,['৳৯,০০০','৳৯,০০০']);
+    await page.route('**/photo-transfer/status?*',route=>route.fulfill({json:{ready:false,remaining:50000}}));
+    await qr.click();
+    await page.locator('[data-expense-qr-close]').click();
+    assert.ok(await photo.evaluate(el=>el.validity.valid));
+    await page.unroute('**/photo-transfer/status?*');
+    await page.route('**/photo-transfer/status?*',route=>route.fulfill({json:{ready:true}}));
+
     await page.reload();
     await page.locator('[data-expense-qr]').click();
     await page.locator('[data-expense-photo-preview]').waitFor({state:'visible'});
@@ -983,15 +1269,19 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     assert.equal(await page.locator('#expense-photo').evaluate(input=>input.files[0]?.name),'receipt.png');
 
     await page.goto(origin + '/nid');
+    await page.waitForSelector('[data-nid-flip] button:enabled');
     await page.locator('[data-nid-side="front"]').click();
-    assert.equal(await page.locator('[data-nid-side="back"]').isVisible(),true);
+    assert.equal(await page.locator('[data-nid-side="back"]').evaluate(el=>!el.inert && !el.hidden),true);
     await page.locator('[data-nid-flip] button').click();
-    assert.equal(await page.locator('[data-nid-side="front"]').isVisible(),true);
+    assert.equal(await page.locator('[data-nid-side="front"]').evaluate(el=>!el.inert && !el.hidden),true);
 
     // Stepped member form: one step visible, validation blocks empty next.
+    await page.setViewportSize({width:1366,height:633});
     await page.goto(origin + '/member');
+    const nextBox=await page.locator('[data-step-next]').boundingBox();
+    assert.ok(nextBox.y+nextBox.height<=633,'next bottom '+(nextBox.y+nextBox.height));
     assert.equal(await page.locator('fieldset[data-step]:visible').count(), 1);
-    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ১ \/ ৪/);
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ১ \/ ৫/);
     await page.locator('[data-step-next]').click();
     assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ১/,
       'empty required fields block the next step');
@@ -999,26 +1289,34 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     await page.locator('#member-name').fill('পরীক্ষার সদস্য');
     await page.locator('#member-birth').fill('1990-01-01');
     await page.locator('[data-step-next]').click();
-    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ২ \/ ৪/);
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ২ \/ ৫/);
     await page.locator('#member-address').fill('নমুনা বর্তমান ঠিকানা');
     await page.getByRole('checkbox',{name:'বর্তমান ঠিকানার মতোই'}).check();
     assert.equal(await page.locator('#member-permanent').inputValue(),'নমুনা বর্তমান ঠিকানা');
     await page.locator('#member-address').fill('পরিবর্তিত নমুনা ঠিকানা');
     assert.equal(await page.locator('#member-permanent').inputValue(),'পরিবর্তিত নমুনা ঠিকানা');
+    await page.waitForFunction(()=>sessionStorage.getItem('vn-sealed-draft:9:registration'));
+    await page.reload();
+    await page.locator('#member-address').waitFor({timeout:4000});
+    assert.equal(await page.locator('#member-name').inputValue(),'পরীক্ষার সদস্য');
+    assert.equal(await page.locator('#member-address').inputValue(),'পরিবর্তিত নমুনা ঠিকানা');
+    assert.equal(await page.getByRole('checkbox',{name:'বর্তমান ঠিকানার মতোই'}).isChecked(),true);
     await page.locator('#member-mobile').fill('০১৮১২-৩৪৫');
     await page.locator('[data-step-next]').click();
     assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ২/);
     assert.match(await page.locator('#member-mobile-live-feedback').textContent(),/মোবাইল নম্বর ঠিক নয়/);
     await page.locator('#member-mobile').fill('01700000000');
     await page.locator('[data-step-next]').click();
-    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ৩ \/ ৪/);
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ৩ \/ ৫/);
     await page.getByRole('button',{name:'এখন নয়, পরে দেব'}).click();
-    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ৪ \/ ৪/);
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ৪ \/ ৫/);
     await page.locator('[data-step-back]').click();
     await page.locator('[data-step-back]').click();
     await page.locator('[data-step-back]').click();
-    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ১ \/ ৪/);
+    assert.match(await page.locator('.member-step-progress span').textContent(), /ধাপ ১ \/ ৫/);
 
+    await page.goto(origin+'/member?fresh=1');
+    assert.equal(await page.locator('#member-name').inputValue(),'');
     const desk = await browser.newPage({viewport:{width:1366,height:900}});
     desk.on('pageerror', e => errors.push(String(e)));
     desk.on('console', m => { if (m.type()==='error' && /Content Security Policy/i.test(m.text())) errors.push(m.text()); });
@@ -1030,6 +1328,11 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     assert.equal(await dialog.locator('[data-switch-id="1"]').count(), 0);
     await dialog.getByRole('button', {name:'পরের অফিসার'}).press('Enter');
     assert.equal(await dialog.locator('[data-switch-position="0"] [data-officer-switch]').getAttribute('data-switch-id'), '7');
+    await desk.waitForFunction(() => {
+      const previous=document.querySelector('.officer-roster > [data-switch-position="-1"]');
+      const current=document.querySelector('.officer-roster > [data-switch-position="0"]');
+      return previous && current && previous.getBoundingClientRect().right < current.getBoundingClientRect().left;
+    },null,{timeout:2500});
     await desk.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
     await desk.close();
@@ -1044,7 +1347,7 @@ test('video follow: expense preview, stepped member and shared-PC carousel (CSP,
     const noJs = await browser.newContext({javaScriptEnabled:false, viewport:{width:390,height:844}});
     const np = await noJs.newPage();
     await np.goto(origin + '/member');
-    assert.equal(await np.locator('fieldset[data-step]').count(), 4);
+    assert.equal(await np.locator('fieldset[data-step]').count(), 5);
     assert.equal(await np.locator('fieldset[data-step][hidden]').count(), 0);
     assert.equal(await np.locator('form.member-registration button[type="submit"]').count(), 1);
     assert.equal(await np.locator('#member-officer-assign').count(), 1);

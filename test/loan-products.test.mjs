@@ -21,7 +21,7 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
   assert.equal(sql("SELECT to_regnamespace('vidyanidhi') IS NULL;"), 't', 'Test database must be empty');
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '74');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '79');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
@@ -167,6 +167,26 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
     assert.equal(loanRows.length,2);
     assert.match(loanRows[0],/ঋণ বিতরণ.*−৳১০,০০০\.০০/);
     assert.match(loanRows[1],/ঝুঁকি\/বীমা তহবিলে নগদ গ্রহণ.*\+৳১৭৫\.০০/);
+    // Isolated fixture: three past installments, one paid, fourth due today.
+    sql(`UPDATE vidyanidhi.loan_installments SET due_on='${today}'::date+(installment_no-4)
+      WHERE application_id=${app1} AND installment_no<=4;`);
+    sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name,created_at) VALUES(1,'OLD-99','Older Fixture',now()-interval '2 days');");
+    const alerts=JSON.parse(await get('/office/alert-counts',manager));
+    assert.equal(alerts['alert-arrears'],1);
+    assert.equal(alerts['alert-new-members'],Number(sql("SELECT count(*) FROM vidyanidhi.members WHERE status='active' AND (created_at AT TIME ZONE 'Asia/Dhaka')::date='"+today+"'")));
+    const newList=await get('/members?today=1',manager);
+    assert.match(newList,/Loan Member/);
+    assert.doesNotMatch(newList,/Older Fixture/);
+    assert.match(await get('/members',manager),/Older Fixture/);
+    const arrearsUrl='/reports/loan-arrears?day='+today;
+    const arrears=await get(arrearsUrl,manager);
+    assert.match(arrears,/LOAN-1\)<\/th><td>officer@example.test<\/td><td>২<\/td><td class="amount">৳২০০</);
+    assert.match(arrears,/দিনের কিস্তি বাকি ৳১০০/);
+    assert.match(await get(arrearsUrl+'&view=print',manager),/officer@example.test<\/td><td>২<\/td><td class="amount">৳২০০</);
+    const before=sql(`SELECT '${today}'::date-1;`);
+    const prior=await get('/reports/loan-arrears?day='+before,manager);
+    assert.match(prior,/নির্বাচিত দিনের আগে কোনো বকেয়া নেই/);
+    assert.ok(prior.includes('/reports/daily?day='+before));
     const application=await get('/loans/new?id=1',officer);
     assert.match(application,/<\/form><div class="loan-application-preview"><section class="loan-preview-card"/);
     assert.match(application,/id="loan-amount"[^>]* disabled/);

@@ -18,7 +18,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file,migrations),'utf8'));
   assert.equal(Number(sql('SELECT count(*) FROM vidyanidhi.schema_migrations;')), files.length);
-  sql(readFileSync(new URL('./collection-fixture.sql',import.meta.url),'utf8'));
+
 
   const password='test-account-only-password';
   const salt=randomBytes(16);
@@ -54,10 +54,12 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     running=await start();
     const account=sql('SELECT id FROM vidyanidhi.staff_accounts;');
     const headers={cookie,origin:running.origin,'x-office-account':account};
+    const originalExpiry=sql('SELECT expires_at FROM vidyanidhi.staff_sessions;');
     const continued=await fetch(running.origin+'/office/session?continue=1',{method:'POST',headers});
     assert.equal(continued.status,200);
-    assert.ok((await continued.json()).remaining>1700000);
-    assert.match(continued.headers.get('set-cookie'),/Max-Age=1800/);
+    assert.ok((await continued.json()).remaining>28700000);
+    assert.equal(continued.headers.get('set-cookie'),null);
+    assert.equal(sql('SELECT expires_at FROM vidyanidhi.staff_sessions;'),originalExpiry);
     // B2: four correct logins at once must all succeed (the concurrency
     // gate counts failures, never valid officers), each with its own
     // cookie/session.
@@ -100,6 +102,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.match(dashboardHtml,/প্রারম্ভিক হিসাব/);
     assert.match(dashboardHtml,/মোট স্থিতি → সদস্য মিল → খসড়া → পোস্ট/);
     const memberId=sql("SELECT id FROM vidyanidhi.members WHERE member_number='SETUP-1';");
+    sql('UPDATE vidyanidhi.members SET admission_fee_due_bdt=NULL WHERE id='+memberId); // Legacy member fixture
     const preview=await fetch(running.origin+'/loans/new?id='+memberId+'&amount=10000&disburse=2026-12-18',
       {headers,redirect:'manual'});
     assert.equal(preview.status,200);
@@ -138,11 +141,14 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.match(createdHtml,/permission-batch-form/);
     assert.equal(temporaryFrom(createdHtml),undefined,'password is shown after saving permissions');
     const officerId=sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='officer@example.test';");
-    const permissionForm={permission_batch:officerId,permission_role:'credit_officer'};
-    const permissionColumns={desktop:'allow_desktop_collection',mobile:'allow_mobile_collection',photo:'allow_photo_sync',edit:'can_edit_members'};
+    assert.equal((await postForm('/office/staff-pins',{password,new_pin:'4832'})).status,303);
+    const permissionForm={permission_batch:officerId,permission_role:'credit_officer',pin:'4832',version:sql('SELECT permission_version FROM vidyanidhi.staff_accounts WHERE id='+officerId)};
+    for(const key of sql('SELECT key FROM vidyanidhi.permission_catalog ORDER BY key').split('\n'))permissionForm['previous_'+key]='0';
+    const permissionColumns={desktop:'allow_desktop_collection',photo:'allow_photo_sync'};
     for(const [key,column] of Object.entries(permissionColumns))permissionForm['previous_'+key]=sql('SELECT '+column+' FROM vidyanidhi.staff_accounts WHERE id='+officerId)==='t'?'1':'0';
     permissionForm.permission_desktop='1';
-    permissionForm.permission_mobile='1';
+    permissionForm['permission_collection.mobile']='1';
+    permissionForm['permission_collection.entry']='1';
     const savedPermissions=await postForm(panelPath,permissionForm);
     assert.equal(savedPermissions.status,303);
     assert.match(savedPermissions.headers.get('location'),/temporary=\d+/);
@@ -160,7 +166,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(temporaryFrom(await refreshed.text()),firstTemporary,'refresh keeps the temporary password');
     assert.equal((await officerLogin(firstTemporary)).headers.get('location'),'/password/change');
     const failedPost=await postForm(panelPath,{permission_scope:'staff',target:officerId,permission_kind:'bogus',allowed:'1'});
-    assert.equal(failedPost.status,400);
+    assert.equal(failedPost.status,403);
     const failedHtml=await failedPost.text();
     assert.match(failedHtml,/officer@example\.test/);
     assert.doesNotMatch(failedHtml,/এখনও কর্মকর্তা যুক্ত হয়নি/);
@@ -174,7 +180,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.ok(secondTemporary && secondTemporary!==firstTemporary,'reset issues a new temporary password');
     assert.equal((await officerLogin(firstTemporary)).status,401,'old password stops working after reset');
     assert.equal((await officerLogin(secondTemporary)).headers.get('location'),'/password/change');
-    const disabled=await postForm(panelPath,{account_action:'disable',account_target:officerId,confirm:'yes'});
+    const disabled=await postForm(panelPath,{account_action:'disable',account_target:officerId,confirm:'yes',pin:'4832'});
     assert.equal(disabled.status,303);
     await disabled.arrayBuffer();
     assert.equal((await officerLogin(secondTemporary)).status,401,'disabled officer cannot sign in');
@@ -235,8 +241,15 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const loggedOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers});
     assert.equal(loggedOut.status,303);
     assert.equal(sql('SELECT staff_id FROM vidyanidhi.staff_sessions;'),String(officerId),'admin logout preserves the other officer session');
-    const officerLogout=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers:{origin:running.origin,cookie:officerCookie}});
-    assert.equal(officerLogout.status,303);
+    const deskOut=id=>fetch(running.origin+'/logout',{method:'POST',redirect:'manual',headers:{
+      origin:running.origin,cookie:officerCookie,'X-Office-Logout':'desk','X-Office-Account':String(id)}});
+    assert.equal((await deskOut(account)).status,409);
+    assert.equal(sql('SELECT staff_id FROM vidyanidhi.staff_sessions;'),String(officerId));
+    const officerLogout=await deskOut(officerId);
+    assert.equal(officerLogout.status,204);
+    assert.match(officerLogout.headers.get('set-cookie'),/Max-Age=0/);
+    const signedOut=await fetch(running.origin+'/office',{redirect:'manual',headers:{cookie:officerCookie}});
+    assert.match(signedOut.headers.get('location'),/^\/login/);
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
     const expired=await fetch(running.origin+'/office/session?continue=1',{method:'POST',headers});
     assert.equal(expired.status,401);
@@ -275,6 +288,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     sql('UPDATE vidyanidhi.staff_accounts SET can_manage_assignments=true WHERE id='+from+'; UPDATE vidyanidhi.staff_accounts SET supervising_manager_id='+from+' WHERE id='+supervisedId+';');
     const newMember=number=>sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name,registered_by,area) VALUES ("+societyId+",'"+number+"','Scope test member',"+from+",'Test area') RETURNING id;");
     const first=newMember('MANAGER-SCOPE-1'), second=newMember('MANAGER-SCOPE-2');
+    sql('SELECT vidyanidhi.post_admission_fee('+societyId+','+account+','+first+',gen_random_uuid())');
     const managerHeaders={cookie:handoverCookie,origin:running.origin,'x-office-account':from,'content-type':'application/x-www-form-urlencoded'};
     const scopePage=await fetch(running.origin+'/members/quick-assignment',{headers:managerHeaders});
     assert.equal(scopePage.status,200);
@@ -296,6 +310,42 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.equal(loan.status,303);
     assert.equal(sql('SELECT submitted_by FROM vidyanidhi.loan_applications WHERE member_id='+first),from);
     assert.equal((await fetch(running.origin+'/loans/new?id='+memberId,{headers:managerHeaders})).status,404);
+    const pins=(data,path='/office/staff-pins')=>fetch(running.origin+path,{method:'POST',headers:managerHeaders,redirect:'manual',body:new URLSearchParams(data)});
+    assert.equal((await pins({password,new_pin:'4321'})).status,303);
+    const manage={target:supervisedId,pin:'4832',password,action:'reset'};
+    const controlLogin=await postForm('/login',{email:'session@example.test',password},{origin:running.origin});
+    assert.equal(controlLogin.status,303);
+    const controlHeaders={...adminHeaders,cookie:controlLogin.headers.get('set-cookie').split(';',1)[0]};
+    const adminPins=data=>postForm('/office/staff-pins',data,controlHeaders);
+    assert.equal((await pins(manage)).status,403);
+    assert.equal((await pins({...manage,password:'wrong'})).status,403);
+    assert.equal((await pins({...manage,pin:'1234'})).status,403);
+    assert.equal((await pins({...manage,target:from})).status,403);
+    const issue=async()=>{
+      const res=await adminPins(manage);
+      assert.equal(res.status,200);
+      return (await res.text()).match(/class="pin-secret">([0-9]{4})</)[1];
+    };
+    await issue();
+    const attempt=pin=>pins({email:'switch-co@example.test',pin},'/login?switch=1');
+    for(let i=1;i<=5;i++){
+      const failedPin=await attempt('0000');
+      assert.equal(failedPin.status,i===5?423:401);
+      assert.match(await failedPin.text(),i===5?/১৫ মিনিট/:/PIN ভুল/);
+    }
+    assert.equal(sql("SELECT pin_locked_until>now()+interval '14 minutes' FROM vidyanidhi.staff_accounts WHERE id="+supervisedId),'t');
+    assert.equal((await attempt('0000')).status,423);
+    assert.equal((await adminPins({...manage,action:'unlock'})).status,303);
+    const oneTime=await issue();
+    const audit=await fetch(running.origin+'/reports/audit',{headers:managerHeaders});
+    assert.equal(audit.status,200);
+    const auditHtml=await audit.text();
+    assert.match(auditHtml,/PIN লক [(]৫ বার ভুল[)] · switch-co@example.test/);
+    assert.match(auditHtml,/PIN লক খোলা · switch-co@example.test/);
+    assert.match(auditHtml,/class="audit-pin-reset"[^]*?PIN রিসেট · switch-co@example.test[^]*?session@example.test [(]অ্যাডমিন[)][^]*?অফিস পিসি/);
+    assert.equal(auditHtml.split('class="audit-pin-reset"').length,2);
+    assert.doesNotMatch(auditHtml.split('<tbody>').at(-1).split('</tbody>')[0],/pin_hash|pin-secret|scrypt\$/);
+    assert.equal((await attempt(oneTime)).status,401,'must replace temporary PIN');
     for (const email of ['switch-co@example.test','switch-manager@example.test']) {
       const switchHeaders={cookie:handoverCookie,origin:running.origin,'x-office-account':from,
         'content-type':'application/x-www-form-urlencoded'};
@@ -317,7 +367,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       assert.equal(failed.status,401);
       assert.equal((await fetch(running.origin+'/office/session',{method:'POST',headers:switchHeaders})).status,200);
       const accepted=await fetch(running.origin+'/login?switch=1',{method:'POST',headers:switchHeaders,
-        redirect:'manual',body:new URLSearchParams({email,password})});
+        redirect:'manual',body:new URLSearchParams(email==='switch-co@example.test'?{email,pin:oneTime,new_pin:'0123'}:{email,password})});
       assert.equal(accepted.status,303);
       assert.equal((await fetch(running.origin+'/office/session',{method:'POST',headers:switchHeaders})).status,401);
       handoverCookie=accepted.headers.get('set-cookie').split(';',1)[0];
@@ -325,9 +375,29 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       assert.equal((await fetch(running.origin+'/office/session',{method:'POST',
         headers:{...switchHeaders,cookie:handoverCookie,'x-office-account':from}})).status,200);
     }
+    const idlePost=(path,headers,data={})=>fetch(running.origin+'/office/'+path,{method:'POST',headers,body:new URLSearchParams(data)});
+    const finalHeaders={...managerHeaders,cookie:handoverCookie,'x-office-account':from};
+    assert.equal((await idlePost('lock',{...finalHeaders,'x-office-account':supervisedId})).status,409);
+    const locked=await idlePost('lock',finalHeaders);
+    assert.equal(locked.status,200);
+    const {challenge}=await locked.json();
+    assert.equal(challenge.length,64);
+    assert.equal((await idlePost('session',finalHeaders)).status,401);
+    const unlockHeaders={...finalHeaders,cookie:''};
+    assert.equal((await idlePost('unlock',{...unlockHeaders,'x-office-account':supervisedId},{challenge,pin:'4321'})).status,401);
+    assert.equal((await idlePost('unlock',unlockHeaders,{challenge,pin:'3210'})).status,403);
+    const unlocked=await idlePost('unlock',unlockHeaders,{challenge,pin:'4321'});
+    assert.equal(unlocked.status,200);
+    handoverCookie=unlocked.headers.get('set-cookie').split(';',1)[0];
+    assert.notEqual(handoverCookie,finalHeaders.cookie);
+    assert.equal((await idlePost('unlock',unlockHeaders,{challenge,pin:'4321'})).status,401);
+    assert.equal((await idlePost('session',{...finalHeaders,cookie:handoverCookie})).status,200);
     const handoverOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',
       headers:{cookie:handoverCookie,origin:running.origin}});
     assert.equal(handoverOut.status,303);
+    const controlLogout=await postForm('/logout',{},controlHeaders);
+    assert.equal(controlLogout.status,303);
+    await controlLogout.arrayBuffer();
     assert.equal(sql("SELECT count(*) FROM vidyanidhi.audit_events WHERE event_type='officer_switch';"),'2');
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'0');
   } finally { if (running.app.exitCode===null && running.app.signalCode===null) await stop(running.app); }
