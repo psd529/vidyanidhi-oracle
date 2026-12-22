@@ -3309,3 +3309,7 @@ dialog.idle-lock .idle-lock-card {background:transparent;border:none;max-width:m
 .mobile-menu-panel .section-nav .section-group:not([open]){padding-block:0;margin-block:0}
 .mobile-menu-panel .section-nav .section-group:not([open])>summary{min-height:44px;padding-block:.2rem}
 .simple-navigation .desk-section > details > summary{font:600 17px/1 Arial,sans-serif;align-items:center;justify-content:center;display:flex}
+
+/* Six admin KPIs: two even rows of three instead of five plus one orphan. */
+@media screen and (min-width:1200px){.admin-overview .admin-kpis:has(> :nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+.calendar-week abbr{text-decoration:none}

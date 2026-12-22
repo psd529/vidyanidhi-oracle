@@ -628,8 +628,13 @@ const pageGrants=new Map(Object.entries({
  '/loans/new':'loan.apply','/reports/expenses':'expense.entry','/reports/expenses/receipt':'expense.entry',
  '/reports/monthly-payables':'payable.post','/reports/closing':'day.close','/reports/audit':'audit.view',
  '/reports/cashbook':'cashbook.view','/reports/loan-arrears':'report.view','/reports/term-deposits':'report.view',
- '/reports/annual':'report.view','/members/import':'member.create','/members/nid':'member.create'
+ '/reports/annual':'report.view','/members/import':'member.create','/members/nid':'member.create',
+ '/members/quick-assignment':'member.assign'
 }));
+// member.assign is not a staff_permissions key: it mirrors the admin-set
+// staff_accounts.can_manage_assignments flag so the sidebar never offers a
+// manager a page that would answer 403.
+
 function permits(key){
  const grants=permissionContext.getStore();
  return !key || !grants || grants.has(key);
@@ -699,14 +704,16 @@ function activeWorkspaceSection(role, active) {
     section.items.some(([key]) => key === current))?.key || '';
 }
 
-function sectionNavigation(role, active, {moreOnly = false, expandAll = false} = {}) {
+function sectionNavigation(role, active, {moreOnly = false, expandAll = false, skipHrefs = null} = {}) {
   const current = navigationAliases[active] || active;
   const sections = visibleWorkspaceSections(role)
     .filter(section => !moreOnly || !section.primary);
   return sections.map(section => {
-    const isCurrent = section.items.some(([key]) => key === current);
+    const items = skipHrefs ? section.items.filter(([,href]) => !skipHrefs.has(href)) : section.items;
+    if (!items.length) return '';
+    const isCurrent = items.some(([key]) => key === current);
     const open = expandAll || (role==='credit_officer' && section.key==='loans');
-    const links = section.items.map(([key,href,label]) =>
+    const links = items.map(([key,href,label]) =>
       '<a class="section-link" href="'+href+'"'+(key===current?' aria-current="page"':'')+(section.key==='alerts'?' data-alert-key="'+key+'"':'')+'>'+
       '<span>'+label+'</span>'+(section.key==='alerts'?'<span class="alert-count" hidden></span>':'')+'</a>').join('');
     return '<details class="nav-group section-group '+(section.primary?'is-primary':'is-secondary')+(isCurrent?' is-current':'')+'" data-section="'+section.key+'"'+
@@ -748,7 +755,7 @@ function mobileWorkspaceNavigation(role, active) {
     '<details class="mobile-more"'+(moreCurrent?' data-current':'')+'><summary class="mobile-tab">'+
     '<span class="mobile-tab-icon" aria-hidden="true">⋯</span><span class="mobile-more-label">আরও</span><span class="mobile-close-label">বন্ধ</span></summary>'+
      '<div class="mobile-menu-panel"><div class="mobile-menu-heading"><strong>সব বিভাগ</strong><small>প্রয়োজনীয় বিভাগ বেছে নিন</small></div>'+
-    '<div class="nav section-nav">'+sectionNavigation(role,active)+'</div></div></details></nav><script>'+mobileNavigationScript+'</script>';
+    '<div class="nav section-nav">'+sectionNavigation(role,active,{skipHrefs:new Set(sections.filter(onBar).map(section=>section.items[0][1]))})+'</div></div></details></nav><script>'+mobileNavigationScript+'</script>';
 }
 
 function enhanceMobileNavigation() {
@@ -2291,7 +2298,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     <div class="screenshot-main">
       <header class="topbar screenshot-topbar">
         <div class="topbar-title"><h1>${title}</h1>${directory?.subtitle?'<small class="directory-subtitle">'+escapeHtml(directory.subtitle)+'</small>':qrSubtitle?'<small>'+escapeHtml(qrSubtitle)+'</small>':'<time>'+headerDate+'</time>'}</div>
-        <form class="topbar-search" method="get" action="${memberSearch?'/members':'/office/search'}"><span aria-hidden="true">⌕</span>${searchFields}<input name="q" type="search" maxlength="100" ${memberSearch?'value="'+escapeHtml(memberSearch.q||'')+'"':'required'} aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
+        <form class="topbar-search" method="get" action="${memberSearch?'/members':'/office/search'}"><span aria-hidden="true">⌕</span>${searchFields}<input name="q" type="search" maxlength="100" ${memberSearch?'value="'+escapeHtml(memberSearch.q||'')+'"':'required'} aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
         ${alertMenu}
         ${showOfficerSwitch?'<a class="topbar-officer-switch" href="/office#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদল</a>':''}
         <div class="session">${deskSession || '<span class="topbar-officer"><strong data-officer-name>'+officeRoles[role]+'</strong><small data-officer-role>'+officeRoles[role]+'</small></span><form method="post" action="/logout"><button type="submit">লগ আউট</button></form>'}</div>
@@ -8973,7 +8980,8 @@ async function societyCalendar(request, response, url) {
     const form = await readForm(request);
     const day = reportDate(form?.get('day'));
     const action = form?.get('action');
-    if (!day || isFriday(day) || !['close','open'].includes(action)) return send(response, 400, render('<p>সঠিক তারিখ ও অবস্থা দিন।</p>'));
+    if (day && isFriday(day)) return send(response, 400, render('<p role="alert">শুক্রবার সাপ্তাহিক ছুটি — এটি সবসময় বন্ধ থাকে, বদলানো যায় না। অন্য দিন বাছুন।</p><p><a href="/office/calendar">ক্যালেন্ডারে ফিরুন</a></p>'));
+    if (!day || !['close','open'].includes(action)) return send(response, 400, render('<p>সঠিক তারিখ ও অবস্থা দিন।</p>'));
     const updated = await query([
       'INSERT INTO vidyanidhi.calendar_days (society_id, day, closed, changed_by)',
       "SELECT society_id, '" + day + "'::date, " + (action === 'close') + ', id FROM vidyanidhi.staff_accounts',
@@ -8998,14 +9006,14 @@ async function societyCalendar(request, response, url) {
   const [cy,cm]=monthMatch?[Number(monthMatch[1]),Number(monthMatch[2])]:todayKey.split('-').map(Number);
   const prevMonth=new Date(Date.UTC(cy,cm-2,1)).toISOString().slice(0,7);
   const nextMonth=new Date(Date.UTC(cy,cm,1)).toISOString().slice(0,7);
-  const monthClosed=days.filter(day=>day.startsWith(cy+'-'+String(cm).padStart(2,'0')));
+  const monthClosed=days.filter(day=>!isFriday(day)&&day.startsWith(cy+'-'+String(cm).padStart(2,'0')));
   const first=new Date(Date.UTC(cy,cm-1,1)); const daysInMonth=new Date(Date.UTC(cy,cm,0)).getUTCDate();
   const closedSet=new Set(days); const bnDay=new Intl.NumberFormat('bn-BD');
   const monthName=new Intl.DateTimeFormat('bn-BD',{month:'long',year:'numeric',timeZone:'UTC'}).format(first);
   let cells=''; for(let i=0;i<first.getUTCDay();i++)cells+='<span></span>';
   for(let d=1;d<=daysInMonth;d++){const key=cy+'-'+String(cm).padStart(2,'0')+'-'+String(d).padStart(2,'0');
     cells+='<span class="calendar-cell'+((isFriday(key)||closedSet.has(key))?' is-closed':'')+(key===todayKey?' is-today':'')+'">'+bnDay.format(d)+((isFriday(key)||closedSet.has(key))?'<small>বন্ধ</small>':'')+'</span>';}
-  const grid=(invalidMonth?'<p role="alert">সঠিক মাস বাছুন (YYYY-MM)। চলতি মাস দেখানো হচ্ছে।</p>':'')+'<section class="calendar-grid-wrap"><div class="calendar-nav"><a href="/office/calendar?month='+prevMonth+'" aria-label="আগের মাস">‹ আগের মাস</a><h2>'+monthName+'</h2><a href="/office/calendar?month='+nextMonth+'" aria-label="পরের মাস">পরের মাস ›</a></div>'+(monthClosed.length?'':'<p class="calendar-empty">এই মাসে কোনো বন্ধের দিন নেই।</p>')+'<div class="calendar-week"><span>রবি</span><span>সোম</span><span>মঙ্গল</span><span>বুধ</span><span>বৃহস্পতি</span><span>শুক্র</span><span>শনি</span></div><div class="calendar-grid">'+cells+'</div></section>';
+  const grid=(invalidMonth?'<p role="alert">সঠিক মাস বাছুন (YYYY-MM)। চলতি মাস দেখানো হচ্ছে।</p>':'')+'<section class="calendar-grid-wrap"><div class="calendar-nav"><a href="/office/calendar?month='+prevMonth+'" aria-label="আগের মাস">‹ আগের মাস</a><h2>'+monthName+'</h2><a href="/office/calendar?month='+nextMonth+'" aria-label="পরের মাস">পরের মাস ›</a></div>'+'<p class="calendar-empty">'+(monthClosed.length?'শুক্রবার সাপ্তাহিক ছুটি (বদলানো যায় না)। এ মাসে আরও '+bnDay.format(monthClosed.length)+' দিন অ্যাডমিনের ঠিক করা ছুটি।':'শুক্রবার সাপ্তাহিক ছুটি (বদলানো যায় না)। এ মাসে আর কোনো ছুটি নেই।')+'</p>'+'<div class="calendar-week"><span>রবি</span><span>সোম</span><span>মঙ্গল</span><span>বুধ</span><span><abbr title="বৃহস্পতিবার">বৃহঃ</abbr></span><span>শুক্র</span><span>শনি</span></div><div class="calendar-grid">'+cells+'</div></section>';
   return send(response, 200, renderWorkspace('সমিতির ক্যালেন্ডার', 'calendar', access.role, form + grid +
     '<h2>পরবর্তী বন্ধের দিন</h2>' + (upcoming.length ? '<ul class="items">' + upcoming.map(day => '<li><time datetime="' +
       escapeHtml(day) + '">' + escapeHtml(day) + '</time></li>').join('') + '</ul>' : '<p>সামনে কোনো বন্ধের দিন যোগ করা নেই।</p>')));
@@ -10183,7 +10191,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     if (session && !session.temporary) {
       response.officeSession = session;
       await loadOfficerIdentity(request,response,session);
-      const auth=await query("SELECT a.role,coalesce(string_agg(p.key,','),'') FROM vidyanidhi.staff_accounts a LEFT JOIN vidyanidhi.staff_permissions p ON (p.society_id,p.staff_id)=(a.society_id,a.id) WHERE a.id="+session.accountId+" AND a.society_id="+singleSociety+" AND a.enabled GROUP BY a.role");
+      const auth=await query("SELECT a.role,concat_ws(',',string_agg(p.key,','),CASE WHEN a.can_manage_assignments THEN 'member.assign' END) FROM vidyanidhi.staff_accounts a LEFT JOIN vidyanidhi.staff_permissions p ON (p.society_id,p.staff_id)=(a.society_id,a.id) WHERE a.id="+session.accountId+" AND a.society_id="+singleSociety+" AND a.enabled GROUP BY a.role,a.can_manage_assignments");
       const [role,keys='']=auth.split('|');
       if(!role)return redirect(response,'/login');
       if(role!=='admin'){

@@ -21,7 +21,7 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
   assert.equal(sql("SELECT to_regnamespace('vidyanidhi') IS NULL;"), 't', 'Test database must be empty');
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '79');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '80');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
@@ -54,6 +54,11 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
 
   // T7: weekly application refused while rules are undecided.
   assert.throws(() => submit('00000000-0000-4000-8000-000000000101', 10000, 'weekly'), /22023|not decided/);
+
+  // Admission fee rule (079): no loan application until the ৳50 fee is posted.
+  assert.throws(() => submit('00000000-0000-4000-8000-000000000100', 10000, 'daily'), /Admission fee pending/);
+  sql("SELECT vidyanidhi.post_admission_fee(1,3,1,'00000000-0000-4000-8000-0000000000fe'::uuid);");
+  assert.equal(sql('SELECT admission_fee_journal_id IS NOT NULL FROM vidyanidhi.members WHERE id=1;'), 't');
 
   // T8: same request twice = one application.
   const app1 = submit('00000000-0000-4000-8000-000000000102', 10000, 'daily');
@@ -92,6 +97,7 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
   // T2: uneven amount schedule sums exactly (second member/loan).
   sql(`INSERT INTO vidyanidhi.members(society_id,member_number,full_name) VALUES (1,'LOAN-2','Second Member');
        INSERT INTO vidyanidhi.member_assignments(society_id,member_id,officer_id) VALUES (1,2,3);`);
+  sql("SELECT vidyanidhi.post_admission_fee(1,3,2,gen_random_uuid());");
   const app2 = sql(`SELECT vidyanidhi.submit_loan_application(1,3,2,'00000000-0000-4000-8000-000000000105'::uuid,12345,'Test purpose','daily');`);
   sql(`SELECT vidyanidhi.review_loan_application(1,2,${app2},'approved','');`);
   sql(`SELECT vidyanidhi.disburse_loan(1,2,${app2},'${today}'::date,true);`);
@@ -102,8 +108,10 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
   assert.equal(sql('SELECT count(*) FROM (SELECT application_id,due_on FROM vidyanidhi.loan_installments GROUP BY 1,2 HAVING count(*)>1) dup;'), '0');
   sql(`INSERT INTO vidyanidhi.members(society_id,member_number,full_name) VALUES (1,'LOAN-3','Third Member');
        INSERT INTO vidyanidhi.member_assignments(society_id,member_id,officer_id) VALUES (1,3,3);
+       SELECT vidyanidhi.post_admission_fee(1,3,3,gen_random_uuid());
        INSERT INTO vidyanidhi.calendar_days(society_id,day,closed,changed_by)
          SELECT 1,'${today}'::date+n,true,1 FROM generate_series(1,10) n
+         WHERE extract(isodow FROM '${today}'::date+n)<>5 -- Friday is already a locked holiday (078)
          ON CONFLICT (society_id,day) DO UPDATE SET closed=true;`);
   const app3 = sql(`SELECT vidyanidhi.submit_loan_application(1,3,3,'00000000-0000-4000-8000-000000000106'::uuid,5000,'Test purpose','daily');`);
   sql(`SELECT vidyanidhi.review_loan_application(1,2,${app3},'approved','');`);

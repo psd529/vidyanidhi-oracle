@@ -236,7 +236,7 @@ try {
       await page.waitForTimeout(300);
     }
     if (file.includes('expenses')) {
-      await page.locator('.expense-entry summary').click();
+      if (!(await page.locator('.expense-entry').evaluate(d => d.open))) await page.locator('.expense-entry summary').click();
       await page.locator('#expense-amount').fill('৬০০০');
       await page.locator('.expense-entry').scrollIntoViewIfNeeded();
       await page.waitForTimeout(400);
