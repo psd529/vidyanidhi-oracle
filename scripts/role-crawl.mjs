@@ -6,7 +6,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { once } from 'node:events';
-import { readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chromium } from 'playwright';
 const db=process.env.VIDYANIDHI_CRAWL_DB||'';
 if(!/^vidyanidhi_test_[a-z0-9_]+$/.test(db)) throw Error('Set VIDYANIDHI_CRAWL_DB to an empty vidyanidhi_test_* database');
@@ -24,26 +26,41 @@ INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,ena
 UPDATE vidyanidhi.staff_accounts SET supervising_manager_id=2 WHERE id=3;`);
 try { sql(`INSERT INTO vidyanidhi.members(society_id,member_number,full_name) SELECT 1,'M-'||n,'সদস্য '||n FROM generate_series(1,6) n;
 INSERT INTO vidyanidhi.member_assignments(society_id,member_id,officer_id) SELECT 1,id,3 FROM vidyanidhi.members;`); } catch(e){ console.log('seed skipped:',String(e.stderr||e).split('\n')[0]); }
-const app=spawn(process.execPath,['--input-type=module','-e','import {server} from "./server.mjs"; server.listen(0,"127.0.0.1",()=>console.log(server.address().port));'],
-  {cwd:new URL('../',import.meta.url),env:{...process.env,VIDYANIDHI_DB_NAME:db},stdio:['ignore','pipe','pipe']});
+// Browser cookies use __Host- and Secure, so the local crawl needs real TLS.
+const tlsDir=mkdtempSync(join(tmpdir(),'vn-crawl-tls-'));
+const keyPath=join(tlsDir,'key.pem'), certPath=join(tlsDir,'cert.pem');
+execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+  '-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1',
+  '-keyout',keyPath,'-out',certPath],{stdio:'ignore'});
+const app=spawn(process.execPath,['--input-type=module','-e',
+  'import {server} from "./server.mjs"; import {createServer} from "node:https"; import {readFileSync} from "node:fs"; const tls=createServer({key:readFileSync(process.env.CRAWL_TLS_KEY),cert:readFileSync(process.env.CRAWL_TLS_CERT)},server.listeners("request")[0]); tls.listen(0,"127.0.0.1",()=>console.log(tls.address().port));'],
+  {cwd:new URL('../',import.meta.url),env:{...process.env,VIDYANIDHI_DB_NAME:db,CRAWL_TLS_KEY:keyPath,CRAWL_TLS_CERT:certPath},stdio:['ignore','pipe','pipe']});
 let serverErr=''; app.stderr.on('data',d=>serverErr+=d);
-const port=Number((await once(app.stdout,'data'))[0]); const origin='http://127.0.0.1:'+port;
+const port=Number((await once(app.stdout,'data'))[0]); const origin='https://127.0.0.1:'+port;
 const browser=await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME});
 const out=process.env.VIDYANIDHI_CRAWL_OUT||'/tmp/crawl'; mkdirSync(out,{recursive:true});
 const report=[];
 for (const [role,email] of [['admin','admin@example.test'],['manager','manager@example.test'],['credit_officer','officer@example.test']]) {
   for (const [label,viewport] of [['pc',{width:1366,height:820}],['phone',{width:360,height:780}]]) {
-    const ctx=await browser.newContext({viewport,isMobile:label==='phone',hasTouch:label==='phone'});
+    const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport,isMobile:label==='phone',hasTouch:label==='phone'});
     const page=await ctx.newPage();
     const errors=[]; page.on('pageerror',e=>errors.push('pageerror '+e.message)); page.on('console',m=>{ if(m.type()==='error') errors.push('console '+m.text()); });
     await page.goto(origin+'/login');
     await page.fill('input[name=email]',email); await page.fill('input[name=password]',password);
-    await Promise.all([page.waitForLoadState('load'), page.click('form[action^="/login"] button[type=submit]')]);
-    await page.waitForTimeout(500);
+    const expected=role==='admin'?'/office/admin-dashboard':'/office';
+    try {
+      await Promise.all([page.waitForURL(url=>url.pathname===expected,{timeout:15000}),page.click('form[action^="/login"] button[type=submit]')]);
+    } catch(error) {
+      report.push({role,label,landing:page.url(),linkCount:0,error:'Login did not reach '+expected});
+      await ctx.close();
+      continue;
+    }
+    await page.waitForLoadState('domcontentloaded');
     const landing=page.url();
     const links=await page.evaluate(()=>[...document.querySelectorAll('nav a[href^="/"], .sidebar a[href^="/"], .mobile-dock a[href^="/"], details.mobile-more a[href^="/"]')]
       .map(a=>({href:a.getAttribute('href'),text:a.textContent.trim().replace(/\s+/g,' '),nav:(a.closest('nav')?.getAttribute('aria-label')||a.closest('[class]')?.className||'').slice(0,40)})));
     const hrefs=[...new Set(links.map(l=>l.href.split('#')[0]))].filter(h=>!/logout|signout/.test(h));
+
     const dupes={}; for(const l of links){ const k=l.nav+'|'+l.href; dupes[k]=(dupes[k]||0)+1; }
     const dup=Object.entries(dupes).filter(([,n])=>n>1).map(([k,n])=>k+' x'+n);
     report.push({role,label,landing,linkCount:hrefs.length,dup,links:links.map(l=>l.nav+' :: '+l.text+' -> '+l.href)});
@@ -61,8 +78,9 @@ for (const [role,email] of [['admin','admin@example.test'],['manager','manager@e
   }
 }
 await browser.close(); app.kill();
+rmSync(tlsDir,{recursive:true,force:true});
 writeFileSync(out+'/report.json',JSON.stringify(report,null,1)); writeFileSync(out+'/server.log',serverErr);
-const problems=report.filter(x=>(x.dup&&x.dup.length)||(x.href&&!/download=/.test(x.href)&&(x.status!==200||x.overflow||x.errors.length)));
+const problems=report.filter(x=>(x.linkCount===0)||(x.dup&&x.dup.length)||(x.href&&!/download=/.test(x.href)&&(x.status!==200||x.final?.startsWith('/login')||x.overflow||x.errors.length)));
 for (const p of problems) console.log('PROBLEM',JSON.stringify(p).slice(0,300));
 console.log(problems.length?problems.length+' problem(s)':'OK: no problems', '-', report.length, 'entries');
 process.exitCode=problems.length?1:0;
