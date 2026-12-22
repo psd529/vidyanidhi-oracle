@@ -143,7 +143,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const officerId=sql("SELECT id FROM vidyanidhi.staff_accounts WHERE username='officer@example.test';");
     assert.equal((await postForm('/office/staff-pins',{password,new_pin:'4832'})).status,303);
     const permissionForm={permission_batch:officerId,permission_role:'credit_officer',pin:'4832',version:sql('SELECT permission_version FROM vidyanidhi.staff_accounts WHERE id='+officerId)};
-    for(const key of sql('SELECT key FROM vidyanidhi.permission_catalog ORDER BY key').split('\n'))permissionForm['previous_'+key]='0';
+    for(const key of sql('SELECT key FROM vidyanidhi.permission_catalog ORDER BY key').split(/\r?\n/))permissionForm['previous_'+key]='0';
     const permissionColumns={desktop:'allow_desktop_collection',photo:'allow_photo_sync'};
     for(const [key,column] of Object.entries(permissionColumns))permissionForm['previous_'+key]=sql('SELECT '+column+' FROM vidyanidhi.staff_accounts WHERE id='+officerId)==='t'?'1':'0';
     permissionForm.permission_desktop='1';
