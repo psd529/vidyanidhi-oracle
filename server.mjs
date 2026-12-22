@@ -4050,7 +4050,7 @@ async function photoTransferScope(session,kind,id,access) {
   if (kind==='expense') return !id && ['admin','manager'].includes(access.role);
   if (kind==='nid' && !id) return access.canRegister;
   if (kind==='officer') {
-    if (access.role!=='admin' && String(session.accountId)!==id) return false;
+    if (access.role!=='admin') return false;
     return Boolean(await query('SELECT id FROM vidyanidhi.staff_accounts WHERE society_id='+singleSociety+' AND id='+id+
       ' AND EXISTS (SELECT 1 FROM vidyanidhi.staff_accounts actor WHERE actor.society_id='+singleSociety+
       ' AND actor.id='+session.accountId+" AND actor.enabled AND NOT actor.password_change_required AND (actor.role='admin' OR actor.id="+id+'));'));
@@ -6657,7 +6657,7 @@ async function quickCollection(request,response) {
     return redirect(response,'/collection?receipt='+receipt);
   } catch(error) {
     if(error.databaseCode==='42501')return send(response,403,render('<p>'+await collectionDenial(session,request,memberId,assignmentId)+'</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
-    if(error.databaseCode==='23514')return send(response,409,render('<p>দিনের হিসাব বন্ধ হয়েছে। নতুন আদায় নেওয়া যাচ্ছে না।</p>'));
+    if(error.databaseCode==='23514')return send(response,409,render('<p>শুক্রবার, ঘোষিত ছুটি অথবা দিনের হিসাব বন্ধ। নতুন আদায় নেওয়া যাচ্ছে না।</p>'));
     if(['22023','P0001'].includes(error.databaseCode))return send(response,409,render('<p>আদায়ের তথ্য বা হিসাব যাচাই হয়নি। সদস্য ও টাকার অঙ্ক মিলিয়ে আবার চেষ্টা করুন।</p><p><a href="/collection">দৈনিক আদায়ে ফিরুন</a></p>'));
     throw error;
   }
@@ -8383,7 +8383,7 @@ async function expenseVouchers(request, response, url) {
         '42501':'খরচ এন্ট্রি শুধু অ্যাডমিন ও ম্যানেজারের জন্য।',
         'P0011':'নিজের ভাউচার নিজে অনুমোদন বা নাকচ করা যায় না।',
         'P0001':'নগদ বা ব্যাংক স্থিতি এই খরচের চেয়ে কম — স্থিতি বাড়লে আবার চেষ্টা করুন।',
-        '23514':'ওই তারিখের হিসাব বন্ধ হয়ে গেছে। বন্ধ দিনে খরচ বসানো যায় না; আজকের তারিখে নতুন এন্ট্রি দিন।',
+        '23514':'শুক্রবার বা ঘোষিত ছুটি অথবা ওই তারিখের হিসাব বন্ধ হয়ে গেছে। বন্ধ দিনে খরচ বসানো যায় না; আজকের তারিখে নতুন এন্ট্রি দিন।',
         '23505':'ভাউচারটির সিদ্ধান্ত আগেই হয়েছে, অথবা একই ফরম ভিন্ন অঙ্কে আবার পাঠানো হয়েছে।',
         '22023':'ভাউচারের তথ্য যাচাই করুন।',
       };
@@ -9555,7 +9555,7 @@ async function loanRoutes(request, response, url) {
     } catch (error) {
       if (error.databaseCode === 'P0001') return page(409,action === 'payment' ? 'এই খাতে রসিদ পোস্ট করার মতো বকেয়া নেই বা অঙ্ক বেশি।' : 'খাতায় পর্যাপ্ত নগদ নেই।');
       if (error.databaseCode === '23505') return page(409,action === 'payment' ? 'রসিদটি আগেই পোস্ট হয়েছে।' : 'সদস্যের চলমান ঋণ আছে।');
-      if (error.databaseCode === '23514') return page(409,'দিনের হিসাব বন্ধ হয়েছে।');
+      if (error.databaseCode === '23514') return page(409,'শুক্রবার, ঘোষিত ছুটি অথবা দিনের হিসাব বন্ধ।');
       if (error.databaseCode === '55000') return page(409,'অ্যাডমিনের দ্বিতীয় অনুমোদন প্রয়োজন।');
       if (error.databaseCode === '22023') return page(400,action === 'payment' ? 'সদস্যের সঠিক রসিদ ও প্রয়োজনে চালু সঞ্চয় হিসাব দিন।' : 'অনুমোদন ও আজকের তারিখ যাচাই করুন।');
       if (error.databaseCode === '42501') return page(403,'পোস্ট করার অনুমতি নেই।');
@@ -10197,6 +10197,7 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
       if(role!=='admin'){
         permissionContext.enterWith(new Set(keys.split(',')));
         const key=url.pathname==='/members' && (request.method==='POST'||url.searchParams.has('register'))?'member.create':pageGrants.get(url.pathname);
+        if(['/members/contact','/members/identity','/members/status','/members/basic','/members/delete'].includes(url.pathname))return send(response,403,render('<p>শুধু অ্যাডমিন সদস্যের তথ্য বদলাতে পারবেন।</p>'));
         if(!permits(key) || (key==='collection.entry' && collectionDevice(request)==='mobile' && !permits('collection.mobile')))
           return send(response,403,render('<p>এই কাজের অনুমতি নেই।</p>'));
       }

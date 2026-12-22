@@ -20,7 +20,7 @@ test('expense maker-checker: limit, approval, reject, reverse, idempotency, cash
   assert.equal(sql("SELECT to_regnamespace('vidyanidhi') IS NULL;"), 't', 'Test database must be empty');
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '80');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '81');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
@@ -53,6 +53,10 @@ test('expense maker-checker: limit, approval, reject, reverse, idempotency, cash
 
   // Credit officers cannot record expenses at all.
   assert.throws(() => record(3, 1, 100), /42501|Admin or manager/);
+
+  const friday=sql("SELECT max(d)::date FROM generate_series(current_date-7,current_date,interval '1 day') d WHERE extract(isodow from d)=5;");
+  assert.throws(()=>record(2,991,6000,'cash','expense_5101_rent',friday),/Office holiday/);
+  assert.equal(sql('SELECT count(*) FROM vidyanidhi.expense_vouchers;'),'0');
 
   // Exactly ৳5,000 posts directly with a balanced journal.
   const direct = record(2, 2, '5000');

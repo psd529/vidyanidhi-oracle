@@ -21,7 +21,7 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
   assert.equal(sql("SELECT to_regnamespace('vidyanidhi') IS NULL;"), 't', 'Test database must be empty');
   const files = readdirSync(migrations).filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
   for (const file of files) sql(readFileSync(new URL(file, migrations), 'utf8'));
-  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '80');
+  assert.equal(sql('SELECT max(version) FROM vidyanidhi.schema_migrations;'), '81');
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.schema_migrations WHERE version=65;'), '0',
     '065 stays reserved for the D1 branch');
 
@@ -71,6 +71,10 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
     /22023|Insurance/);
   assert.equal(sql('SELECT count(*) FROM vidyanidhi.disbursed_loans;'), '0');
 
+  const friday=sql("SELECT max(d)::date FROM generate_series(current_date-7,current_date,interval '1 day') d WHERE extract(isodow from d)=5;");
+  assert.throws(()=>sql(`SELECT vidyanidhi.disburse_loan(1,2,${app1},'${friday}'::date,true);`),/Office holiday/);
+  assert.equal(sql('SELECT count(*) FROM vidyanidhi.disbursed_loans;'),'0');
+
   // T1 + T4: disburse 10,000 daily.
   const journal = sql(`SELECT vidyanidhi.disburse_loan(1,2,${app1},'${today}'::date,true);`);
   assert.equal(sql(`SELECT count(*) FROM vidyanidhi.loan_installments WHERE application_id=${app1};`), '112');
@@ -94,6 +98,8 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
   assert.equal(split(collect('00000000-0000-4000-8000-000000000103', 99)), '0/99.00', 'T5: 99 all to savings');
   assert.equal(split(collect('00000000-0000-4000-8000-000000000104', 101)), '100.00/1.00', 'T6: 101 = 100 installment + 1 savings');
 
+  assert.throws(()=>sql(`INSERT INTO vidyanidhi.member_collections(society_id,assignment_id,request_id,amount_bdt,recorded_at) VALUES(1,1,gen_random_uuid(),100,'${friday} 12:00:00+06');`),/Office holiday/);
+
   // T2: uneven amount schedule sums exactly (second member/loan).
   sql(`INSERT INTO vidyanidhi.members(society_id,member_number,full_name) VALUES (1,'LOAN-2','Second Member');
        INSERT INTO vidyanidhi.member_assignments(society_id,member_id,officer_id) VALUES (1,2,3);`);
@@ -113,11 +119,14 @@ test('loan products, insurance cash at disbursement, allocation rules', {skip:!d
          SELECT 1,'${today}'::date+n,true,1 FROM generate_series(1,10) n
          WHERE extract(isodow FROM '${today}'::date+n)<>5 -- Friday is already a locked holiday (078)
          ON CONFLICT (society_id,day) DO UPDATE SET closed=true;`);
+  const existingNext=sql(`SELECT min(due_on) FROM vidyanidhi.loan_installments WHERE application_id=${app2};`);
+  const expectedNext=sql(`SELECT min(d)::date FROM generate_series('${today}'::date+11,'${today}'::date+20,interval '1 day') d WHERE NOT vidyanidhi.closed_day(1,d::date);`);
+  assert.equal(existingNext,expectedNext,'Existing unpaid installment moves past Fridays and other holidays');
   const app3 = sql(`SELECT vidyanidhi.submit_loan_application(1,3,3,'00000000-0000-4000-8000-000000000106'::uuid,5000,'Test purpose','daily');`);
   sql(`SELECT vidyanidhi.review_loan_application(1,2,${app3},'approved','');`);
   sql(`SELECT vidyanidhi.disburse_loan(1,2,${app3},'${today}'::date,true);`);
   assert.equal(sql(`SELECT count(*)||'/'||min(due_on) FROM vidyanidhi.loan_installments WHERE application_id=${app3};`),
-    `112/${sql(`SELECT '${today}'::date+11;`)}`, 'T9: first due after the closed stretch');
+    `112/${expectedNext}`, 'T9: first due after the closed stretch');
 
   // Trial balance: every posted journal balances.
   assert.equal(sql(`SELECT count(*) FROM (SELECT j.id FROM vidyanidhi.journal_entries j

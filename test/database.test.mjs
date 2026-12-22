@@ -300,6 +300,30 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const acceptedBatch=await bulk([first,second]);
     assert.match(acceptedBatch.headers.get('location'),/notice=saved/);
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.member_assignments WHERE member_id IN ('+first+','+second+') AND officer_id='+supervisedId+' AND released_at IS NULL'),'2');
+    const deniedEdits=async(roleHeaders,ownId)=>{
+      for(const path of ['/members/basic','/members/contact','/members/identity','/members/status','/members/delete']){
+        for(const method of ['GET','POST']){
+          const response=await fetch(running.origin+path+'?id='+first,{method,headers:roleHeaders,redirect:'manual',
+            ...(method==='POST'?{body:new URLSearchParams({name:'Unauthorized',status:'closed',confirm_name:'Scope test member',confirm_number:'MANAGER-SCOPE-1'})}:{})});
+          assert.equal(response.status,403,method+' '+path);
+          await response.arrayBuffer();
+        }
+      }
+      for(const [path,data] of [['/members/profile?id='+first,{}],['/admin/officer?id='+ownId,{display_name:'Unauthorized'}],
+        [panelPath,{account_action:'disable',account_target:ownId,confirm:'yes'}],['/photo-transfer/start',{kind:'officer',id:ownId}]]){
+        const response=await postForm(path,data,roleHeaders);
+        assert.equal(response.status,403,path);
+        await response.arrayBuffer();
+      }
+      const panel=await fetch(running.origin+panelPath,{headers:roleHeaders,redirect:'manual'});
+      assert.equal(panel.status,403); await panel.arrayBuffer();
+    };
+    await deniedEdits(managerHeaders,from);
+    const coLogin=await postForm('/login',{email:'switch-co@example.test',password},{origin:running.origin});
+    assert.equal(coLogin.status,303);
+    const coHeaders={...managerHeaders,cookie:coLogin.headers.get('set-cookie').split(';',1)[0],'x-office-account':supervisedId};
+    await deniedEdits(coHeaders,supervisedId);
+    await postForm('/logout',{},coHeaders);
     const picker=await fetch(running.origin+'/loans/new?q=MANAGER-SCOPE',{headers:managerHeaders});
     assert.match(await picker.text(),/MANAGER-SCOPE-1/);
     const form=await fetch(running.origin+'/loans/new?id='+first,{headers:managerHeaders});
