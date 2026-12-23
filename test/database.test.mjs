@@ -319,13 +319,43 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       assert.equal(panel.status,403); await panel.arrayBuffer();
     };
     await deniedEdits(managerHeaders,from);
+    const dashboardWithRestrictedLinks=async(headers,staffId,keys,memberAssignment=false)=>{
+      const original=keys.filter(key=>sql("SELECT vidyanidhi.has_permission("+societyId+","+staffId+",'"+key+"')")==='t');
+      try {
+        for(const key of original) sql("SELECT vidyanidhi.set_staff_permission("+societyId+","+account+","+staffId+",'"+key+"',false)");
+        if(memberAssignment)sql('UPDATE vidyanidhi.staff_accounts SET can_manage_assignments=false WHERE id='+staffId);
+        const dashboard=await fetch(running.origin+'/office',{headers,redirect:'manual'});
+        assert.equal(dashboard.status,200);
+        const html=await dashboard.text();
+        for(const href of ['/reports/opening-balances','/members/quick-assignment','/reports/cashbook','/collection','/reports/loan-arrears','/reports/expenses']){
+          assert.ok(!html.includes('href="'+href+'"')&&!html.includes('href="'+href+'?'),href+' must not be offered without permission');
+        }
+        const loans=await fetch(running.origin+'/loans',{headers,redirect:'manual'});
+        assert.equal(loans.status,200);
+        assert.doesNotMatch(await loans.text(),/href="\/loans\/new(?:[?"#])/);
+      } finally {
+        for(const key of original) sql("SELECT vidyanidhi.set_staff_permission("+societyId+","+account+","+staffId+",'"+key+"',true)");
+        if(memberAssignment)sql('UPDATE vidyanidhi.staff_accounts SET can_manage_assignments=true WHERE id='+staffId);
+      }
+    };
+    const restrictedKeys=['collection.entry','cashbook.view','report.view','expense.entry','loan.apply'];
+    await dashboardWithRestrictedLinks(managerHeaders,from,restrictedKeys,true);
     const coLogin=await postForm('/login',{email:'switch-co@example.test',password},{origin:running.origin});
     assert.equal(coLogin.status,303);
     const coHeaders={...managerHeaders,cookie:coLogin.headers.get('set-cookie').split(';',1)[0],'x-office-account':supervisedId};
     await deniedEdits(coHeaders,supervisedId);
+    await dashboardWithRestrictedLinks(coHeaders,supervisedId,restrictedKeys);
     await postForm('/logout',{},coHeaders);
     const picker=await fetch(running.origin+'/loans/new?q=MANAGER-SCOPE',{headers:managerHeaders});
-    assert.match(await picker.text(),/MANAGER-SCOPE-1/);
+    const pickerHtml=await picker.text();
+    assert.match(pickerHtml,/MANAGER-SCOPE-1/);
+    assert.ok(pickerHtml.includes('href="/loans/new?id='+first+'"'));
+    assert.ok(!pickerHtml.includes('href="/loans/new?id='+second+'"'));
+    assert.ok(pickerHtml.includes('href="/members/profile?id='+second+'"'));
+    assert.match(pickerHtml,/ভর্তি ফি বাকি/);
+    const unpaidProfile=await fetch(running.origin+'/members/profile?id='+second,{headers:managerHeaders});
+    assert.equal(unpaidProfile.status,200);
+    assert.ok(!(await unpaidProfile.text()).includes('href="/loans/new?id='+second+'"'));
     const form=await fetch(running.origin+'/loans/new?id='+first,{headers:managerHeaders});
     assert.equal(form.status,200);
     const request=/name="request_id" value="([^"]+)"/.exec(await form.text())?.[1];

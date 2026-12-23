@@ -1,6 +1,7 @@
 // Role crawler: signs in as admin, manager and credit officer and opens every
-// sidebar / phone-menu link at 1366px and 360px. Reports HTTP status, page
-// errors, horizontal overflow and duplicate menu links; screenshots go to
+// sidebar / phone-menu link at 1366px and 360px, then checks the content and
+// header links exposed by those pages. Reports HTTP status, page errors,
+// horizontal overflow and duplicate menu links; screenshots go to
 // VIDYANIDHI_CRAWL_OUT (default /tmp/crawl).
 // Usage: createdb vidyanidhi_test_crawl && VIDYANIDHI_CRAWL_DB=vidyanidhi_test_crawl node scripts/role-crawl.mjs
 import { execFileSync, spawn } from 'node:child_process';
@@ -40,6 +41,16 @@ const port=Number((await once(app.stdout,'data'))[0]); const origin='https://127
 const browser=await chromium.launch({executablePath:process.env.VIDYANIDHI_CHROME});
 const out=process.env.VIDYANIDHI_CRAWL_OUT||'/tmp/crawl'; mkdirSync(out,{recursive:true});
 const report=[];
+async function collectContentLinks(page, links) {
+  const source=new URL(page.url());
+  const destinations=await page.locator('main a[href^="/"], header a[href^="/"]').evaluateAll(anchors=>
+    anchors.filter(anchor=>!anchor.closest('.session-notice,.idle-lock'))
+      .map(anchor=>({href:anchor.getAttribute('href').split('#')[0],text:anchor.textContent.trim().replace(/\s+/g,' ')})));
+  for(const {href,text} of destinations){
+    if(!href||href.startsWith('//')||/logout|signout/.test(href)||links.has(href))continue;
+    links.set(href,{source:source.pathname+source.search,text});
+  }
+}
 for (const [role,email] of [['admin','admin@example.test'],['manager','manager@example.test'],['credit_officer','officer@example.test']]) {
   for (const [label,viewport] of [['pc',{width:1366,height:820}],['phone',{width:360,height:780}]]) {
     const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport,isMobile:label==='phone',hasTouch:label==='phone'});
@@ -60,11 +71,19 @@ for (const [role,email] of [['admin','admin@example.test'],['manager','manager@e
     const links=await page.evaluate(()=>[...document.querySelectorAll('nav a[href^="/"], .sidebar a[href^="/"], .mobile-dock a[href^="/"], details.mobile-more a[href^="/"]')]
       .map(a=>({href:a.getAttribute('href'),text:a.textContent.trim().replace(/\s+/g,' '),nav:(a.closest('nav')?.getAttribute('aria-label')||a.closest('[class]')?.className||'').slice(0,40)})));
     const hrefs=[...new Set(links.map(l=>l.href.split('#')[0]))].filter(h=>!/logout|signout/.test(h));
+    const contentLinks=new Map();
+    await collectContentLinks(page,contentLinks);
 
     const dupes={}; for(const l of links){ const k=l.nav+'|'+l.href; dupes[k]=(dupes[k]||0)+1; }
     const dup=Object.entries(dupes).filter(([,n])=>n>1).map(([k,n])=>k+' x'+n);
     report.push({role,label,landing,linkCount:hrefs.length,dup,links:links.map(l=>l.nav+' :: '+l.text+' -> '+l.href)});
     for (const href of hrefs) {
+      if(new URL(href,origin).searchParams.has('download')){
+        const resp=await ctx.request.get(origin+href).catch(()=>null);
+        report.push({role,label,href,status:resp?.status(),final:resp?.url().replace(origin,''),errors:[]});
+        await resp?.dispose();
+        continue;
+      }
       errors.length=0;
       const resp=await page.goto(origin+href).catch(e=>null);
       await page.waitForTimeout(350);
@@ -73,6 +92,13 @@ for (const [role,email] of [['admin','admin@example.test'],['manager','manager@e
       const name=role+'-'+label+href.replace(/[^a-z0-9]+/gi,'_')+'.png';
       await page.screenshot({path:out+'/'+name,fullPage:false});
       report.push({role,label,href,status:resp?.status(),final:page.url().replace(origin,''),...m,errors:[...errors]});
+      if(resp?.status()===200 && !page.url().includes('/login'))await collectContentLinks(page,contentLinks);
+    }
+    for(const [href,source] of contentLinks){
+      if(hrefs.includes(href))continue;
+      const resp=await ctx.request.get(origin+href).catch(()=>null);
+      report.push({role,label,href,...source,status:resp?.status(),final:resp?.url().replace(origin,''),errors:[]});
+      await resp?.dispose();
     }
     await ctx.close();
   }
@@ -80,7 +106,7 @@ for (const [role,email] of [['admin','admin@example.test'],['manager','manager@e
 await browser.close(); app.kill();
 rmSync(tlsDir,{recursive:true,force:true});
 writeFileSync(out+'/report.json',JSON.stringify(report,null,1)); writeFileSync(out+'/server.log',serverErr);
-const problems=report.filter(x=>(x.linkCount===0)||(x.dup&&x.dup.length)||(x.href&&!/download=/.test(x.href)&&(x.status!==200||x.final?.startsWith('/login')||x.overflow||x.errors.length)));
+const problems=report.filter(x=>(x.linkCount===0)||(x.dup&&x.dup.length)||(x.href&&(x.status!==200||x.final?.startsWith('/login')||x.overflow||x.errors.length)));
 for (const p of problems) console.log('PROBLEM',JSON.stringify(p).slice(0,300));
 console.log(problems.length?problems.length+' problem(s)':'OK: no problems', '-', report.length, 'entries');
 process.exitCode=problems.length?1:0;

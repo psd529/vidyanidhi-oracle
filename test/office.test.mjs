@@ -192,6 +192,15 @@ test('dashboard shows one focus, three numbers, and folds details', () => {
   assert.match(officer, /আজকের মোট আদায়[\s\S]*বাকি[\s\S]*আদায় হয়েছে[\s\S]*বকেয়া/);
   assert.doesNotMatch(officer, /Quick Tasks|Cash in Hand|Bank Balance/);
   assert.match(officer, /<details class="dashboard-more"><summary>আরও তথ্য দেখুন<\/summary>/);
+  const emptySummary={display_name:'পরীক্ষা',has_photo:false,active_members:0,collected_members:0,total:0,
+    cash:null,bank:null,pending:0,new_members:0,loans:0,arrears_count:0,officers:[],recent:[],unassigned:0,
+    opening_posted:false,weekly:[{day:'2026-12-15',amount:0}]};
+  for(const role of ['credit_officer','manager']){
+    const empty=officeDashboard(role,'2026-12-15',emptySummary,'7','',true);
+    assert.doesNotMatch(empty,/href="\/reports\/opening-balances(?:[?"#])/);
+    assert.doesNotMatch(empty,/প্রারম্ভিক জের যোগ করুন|প্রারম্ভিক হিসাব দেখুন/);
+  }
+  assert.match(dashboardInsight([0],[]),/href="\/reports\/opening-balances"/);
 });
 
 

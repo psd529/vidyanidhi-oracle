@@ -691,6 +691,16 @@ const navigationAliases = {
   'admin-settings':'settings',
 };
 
+// Dashboard actions and alerts must obey the same permission and role rules
+// as the corresponding workspace destinations.
+function workspaceLinkAllowed(role, href) {
+  const path=href.split(/[?#]/,1)[0];
+  const destinations=workspaceSections.flatMap(section=>section.items)
+    .filter(([,url])=>url.split('?')[0]===path);
+  return (role==='admin'||permits(pageGrants.get(path))) &&
+    (!destinations.length||destinations.some(([, , ,roles])=>!roles||roles.includes(role)));
+}
+
 function visibleWorkspaceSections(role) {
   return workspaceSections.map(section => ({
     ...section,
@@ -2272,7 +2282,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   const alertItems = role==='credit_officer'?
     [['alert-pending','/reports/daily?pending=1','রসিদ পোস্ট বাকি'],['alert-arrears','/members?loan=overdue','বকেয়া কিস্তি']]:
     [['alert-new-members','/members?today=1','আজকের নতুন সদস্য নিবন্ধন'],['alert-loans','/loans?pending=1','চলমান ঋণ অনুমোদন'],['alert-arrears','/reports/loan-arrears','বকেয়া কিস্তি']];
-  const alertMenu='<details class="topbar-alert-menu"><summary class="topbar-bell" aria-label="আজকের বাকি কাজ">🔔<span class="topbar-alert-count" hidden></span></summary><div class="topbar-alert-panel"><strong>আজকের বাকি কাজ</strong>'+alertItems.map(([key,href,label])=>'<a href="'+href+'" data-alert-key="'+key+'">'+label+'<span class="alert-count" hidden></span></a>').join('')+'<p class="alert-error" role="status" hidden>সংখ্যা পাওয়া যায়নি। আবার খুলে দেখুন।</p><p class="topbar-alert-empty" hidden>কোনো কাজ বাকি নেই।</p><form method="post" action="/logout"><button type="submit">লগ আউট</button></form></div></details>';
+  const alertMenu='<details class="topbar-alert-menu"><summary class="topbar-bell" aria-label="আজকের বাকি কাজ">🔔<span class="topbar-alert-count" hidden></span></summary><div class="topbar-alert-panel"><strong>আজকের বাকি কাজ</strong>'+alertItems.filter(([,href])=>workspaceLinkAllowed(role,href)).map(([key,href,label])=>'<a href="'+href+'" data-alert-key="'+key+'">'+label+'<span class="alert-count" hidden></span></a>').join('')+'<p class="alert-error" role="status" hidden>সংখ্যা পাওয়া যায়নি। আবার খুলে দেখুন।</p><p class="topbar-alert-empty" hidden>কোনো কাজ বাকি নেই।</p><form method="post" action="/logout"><button type="submit">লগ আউট</button></form></div></details>';
   return `<!doctype html>
 <html lang="bn">
 <head>
@@ -2465,7 +2475,7 @@ function monthlyChart(monthly) {
     labels: rows.map(row => monthName.format(new Date(row.month + 'T00:00:00Z')))};
 }
 
-function dashboardInsight(points, tasks, chartTitle='মাসিক আদায়', labels=[]) {
+function dashboardInsight(points, tasks, chartTitle='মাসিক আদায়', labels=[], role='admin') {
   const nums=points.map(v=>Number(v)||0); const actualPeak=Math.max(0,...nums); const peak=Math.max(1,actualPeak);
   const xAt=i=>Math.round(16+i*(nums.length>1?528/(nums.length-1):528)); const coords=nums.map((v,i)=>xAt(i)+','+Math.round(150-(v/peak)*130)).join(' ');
   const bn=new Intl.NumberFormat('bn-BD');
@@ -2477,7 +2487,9 @@ function dashboardInsight(points, tasks, chartTitle='মাসিক আদা�
       // reduced-motion hides it in CSS, the line and dots stay readable.
       '<circle class="insight-tracer" r="7" aria-hidden="true"><animateMotion dur="0.9s" fill="freeze" path="M'+coords.replaceAll(' ',' L')+'"/></circle></svg>'+
       '<p class="insight-tooltip" role="status">বিন্দুতে ছোঁয়ালে অঙ্ক দেখুন · সর্বোচ্চ ৳'+bn.format(actualPeak)+'</p>'
-    : emptyState('♧','এখনো আদায়ের তথ্য নেই। প্রারম্ভিক জের বসালে হিসাবের ছবি এখানে ফুটবে।','/reports/opening-balances','প্রারম্ভিক জের যোগ করুন');
+    : workspaceLinkAllowed(role,'/reports/opening-balances')
+      ? emptyState('♧','এখনো আদায়ের তথ্য নেই। প্রারম্ভিক জের বসালে হিসাবের ছবি এখানে ফুটবে।','/reports/opening-balances','প্রারম্ভিক জের যোগ করুন')
+      : emptyState('♧','এখনো আদায়ের তথ্য নেই।');
   return '<section class="dashboard-insight"><div class="insight-chart"><h2>'+escapeHtml(chartTitle)+'</h2>'+chartBody+'</div>'+
     '<div class="insight-tasks"><h2>আজকের কাজ</h2>'+(unique.length?'<div class="insight-task-cards">'+unique.slice(0,5).map(t=>'<a class="insight-task-card" href="'+t.href+'"><span class="insight-task-check" aria-hidden="true">○</span><span><strong>'+escapeHtml(t.title)+'</strong><small>'+escapeHtml(t.detail||'')+'</small></span><span aria-hidden="true">→</span></a>').join('')+'</div>':emptyState('✓','আজকের জরুরি কাজ বাকি নেই।'))+'</div></section>';
 }
@@ -2599,9 +2611,10 @@ function moduleFocusPanel({eyebrow,title,detail,href,action,numbers=[]}) {
     (href?'<a href="'+href+'">'+escapeHtml(action)+' <span aria-hidden="true">→</span></a>':'')+'</section>'+nums;
 }
 function loanModuleFocus({pending=0,approved=0,role=''}) {
-  if (Number(pending)>0) return {title:'ঋণ সিদ্ধান্ত বাকি',detail:'আবেদন যাচাই করে অনুমোদন বা বাতিল করুন।',href:'/loans?pending=1',action:'সিদ্ধান্ত দেখুন'};
-  if (role!=='credit_officer') return {title:'বকেয়া ঋণে নজর দিন',detail:'সিদ্ধান্ত বাকি নেই। এখন বকেয়া কিস্তি দেখুন।',href:'/reports/loan-arrears',action:'বকেয়া দেখুন'};
-  return {title:'নতুন আবেদন নিন',detail:'সিদ্ধান্ত বাকি নেই। সদস্যের আবেদন শুরু করুন।',href:'/loans/new',action:'আবেদন শুরু করুন'};
+  if (Number(pending)>0) return {title:'ঋণ সিদ্ধান্ত বাকি',detail:role==='credit_officer'?'জমা দেওয়া আবেদনের সিদ্ধান্তের অবস্থা দেখুন।':'আবেদন যাচাই করে অনুমোদন বা বাতিল করুন।',href:'/loans?pending=1',action:'সিদ্ধান্ত দেখুন'};
+  if (role!=='credit_officer' && workspaceLinkAllowed(role,'/reports/loan-arrears')) return {title:'বকেয়া ঋণে নজর দিন',detail:'সিদ্ধান্ত বাকি নেই। এখন বকেয়া কিস্তি দেখুন।',href:'/reports/loan-arrears',action:'বকেয়া দেখুন'};
+  if (role==='credit_officer' && workspaceLinkAllowed(role,'/loans/new')) return {title:'নতুন আবেদন নিন',detail:'সিদ্ধান্ত বাকি নেই। সদস্যের আবেদন শুরু করুন।',href:'/loans/new',action:'আবেদন শুরু করুন'};
+  return {title:'ঋণ তালিকা দেখুন',detail:'সিদ্ধান্ত বাকি নেই।',href:'/loans',action:'তালিকা দেখুন'};
 }
 function depositModuleFocus({kind='dps',policyMissing=false,unposted=0,maturing=0,total=0}) {
   const label=kind==='fdr'?'এফডিআর':'ডিপিএস';
@@ -2730,8 +2743,10 @@ function officerSwitchPanel(roster, accountId, sharedPc) {
       escapeHtml(officeRoles[person.role] || 'কর্মকর্তা') + '</small><small class="officer-email">' +
       escapeHtml(person.email || '') + '</small>' +
       (current ? '<span class="officer-current-badge">এখন সক্রিয়</span>' : '');
-    if (current) return '<a class="officer-card is-current" data-officer-switch data-switch-id="' + escapeHtml(person.id) +
-      '" href="/collection" aria-current="true" aria-label="' + escapeHtml(name) + ' · এখন সক্রিয়">' + inner + '</a>';
+    if (current) return permits('collection.entry')
+      ? '<a class="officer-card is-current" data-officer-switch data-switch-id="' + escapeHtml(person.id) +
+        '" href="/collection" aria-current="true" aria-label="' + escapeHtml(name) + ' · এখন সক্রিয়">' + inner + '</a>'
+      : '<span class="officer-card is-current" aria-current="true" aria-label="' + escapeHtml(name) + ' · এখন সক্রিয়">' + inner + '</span>';
     return '<form class="officer-switch-form" method="post" action="/logout?next_email=' +
       encodeURIComponent(person.email || '') + '"><button class="officer-card" data-officer-switch data-switch-id="' +
       escapeHtml(person.id) + '" aria-label="' + escapeHtml(name) + ' হিসেবে লগইন করুন">' + inner + '</button></form>';
@@ -2746,6 +2761,8 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
   const money = new Intl.NumberFormat('bn-BD', {maximumFractionDigits: 2});
   const day = new Intl.DateTimeFormat('bn-BD', {dateStyle: 'long', timeZone: 'Asia/Dhaka'});
   const officer = role === 'credit_officer';
+  const canOpen = href => workspaceLinkAllowed(role,href);
+  const collectionLink = canOpen('/collection') ? '/collection' : '';
   const taka = value => value == null ? 'খাতায় তথ্য নেই' : '৳'+money.format(Number(value));
   const tasks = officer ? [['রসিদ পোস্ট বাকি — হিসাব মেলাতে দেখুন', summary.pending, '/reports/daily?pending=1']] : [
     ['আজকের নতুন সদস্য নিবন্ধন', summary.new_members, '/members?today=1'],
@@ -2775,7 +2792,7 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
   const modes = ['manager','credit_officer'].map(target => {
     const label = officeRoles[target]+' এন্ট্রি';
     const indicator = '<span class="desk-mode-indicator" aria-hidden="true"></span>';
-    if (role === target) return '<a class="mode-active officer-card" href="/collection" aria-label="'+label+' · বর্তমান"><span class="officer-avatar" aria-hidden="true">'+escapeHtml(officeRoles[target].slice(0,1))+'</span>'+label+''+indicator+'</a>';
+    if (role === target) return (collectionLink?'<a class="mode-active officer-card" href="/collection" aria-label="'+label+' · বর্তমান">':'<span class="mode-active officer-card" aria-label="'+label+' · বর্তমান">')+'<span class="officer-avatar" aria-hidden="true">'+escapeHtml(officeRoles[target].slice(0,1))+'</span>'+label+indicator+(collectionLink?'</a>':'</span>');
     return '<form method="post" action="/logout?next_role='+target+'"><button class="officer-card" aria-label="'+label+' · অন্য অ্যাকাউন্টে প্রবেশ করুন"><span class="officer-avatar" aria-hidden="true">'+escapeHtml(officeRoles[target].slice(0,1))+'</span>'+label+''+indicator+'</button></form>';
   }).join('');
   // No transfer is created while rendering: the raw QR key cannot be
@@ -2789,17 +2806,17 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
     (Number(summary.pending)>0 ? {title:'রসিদ হিসাবভুক্তি দেখুন',detail:money.format(Number(summary.pending))+'টি রসিদ পোস্টের অপেক্ষায় আছে।',href:'/reports/daily?pending=1',action:'রসিদ দেখুন'} :
       remainingMembers>0 ? {title:'আদায় শুরু করুন',detail:money.format(remainingMembers)+' জন সদস্যের আদায় এখনো বাকি।',href:'/collection',action:'আদায়ে যান'} :
       {title:'আজকের আদায় শেষ',detail:'বরাদ্দের সব সদস্যের আদায় হয়েছে। রসিদ মিলিয়ে নিন।',href:'/reports/daily',action:'রসিদ দেখুন'}) :
-    (Number(summary.unassigned)>0 ? {title:'সদস্য বরাদ্দ বাকি',detail:money.format(Number(summary.unassigned))+' জন সদস্য এখনো অফিসারের অধীনে যাননি। সেটআপ শেষ না হলে আদায় আটকে থাকবে।',href:'/members/quick-assignment',action:'বরাদ্দ দেখুন'} :
-      summary.opening_posted===false ? {title:'প্রারম্ভিক হিসাব বাকি',detail:'শিকড়ের স্থিতি পোস্ট না হলে হিসাব সম্পূর্ণ হবে না।',href:'/reports/opening-balances',action:'প্রারম্ভিক হিসাব দেখুন'} :
+    (Number(summary.unassigned)>0 && canOpen('/members/quick-assignment') ? {title:'সদস্য বরাদ্দ বাকি',detail:money.format(Number(summary.unassigned))+' জন সদস্য এখনো অফিসারের অধীনে যাননি। সেটআপ শেষ না হলে আদায় আটকে থাকবে।',href:'/members/quick-assignment',action:'বরাদ্দ দেখুন'} :
+      summary.opening_posted===false && canOpen('/reports/opening-balances') ? {title:'প্রারম্ভিক হিসাব বাকি',detail:'শিকড়ের স্থিতি পোস্ট না হলে হিসাব সম্পূর্ণ হবে না।',href:'/reports/opening-balances',action:'প্রারম্ভিক হিসাব দেখুন'} :
       Number(summary.incomplete)>0 ? {title:'অসম্পূর্ণ প্রোফাইল',detail:money.format(Number(summary.incomplete))+' জন সদস্যের তথ্য বাকি।',href:'/members?incomplete=1',action:'প্রোফাইল দেখুন'} :
       Number(summary.loans)>0 ? {title:'ঋণ অনুমোদন দেখুন',detail:money.format(Number(summary.loans))+'টি আবেদন সিদ্ধান্তের অপেক্ষায় আছে।',href:'/loans?pending=1',action:'ঋণ দেখুন'} :
       Number(summary.settlement_pending)>0 ? {title:'নিষ্পত্তি অনুমোদন দেখুন',detail:money.format(Number(summary.settlement_pending))+'টি ডিপিএস/এফডিআর প্রস্তাব দ্বিতীয় অনুমোদনের অপেক্ষায় আছে।',href:'/reports/term-deposits/settlements',action:'প্রস্তাব দেখুন'} :
-      Number(summary.expense_pending)>0 ? {title:'খরচ অনুমোদন দেখুন',detail:money.format(Number(summary.expense_pending))+'টি খরচ ভাউচার দ্বিতীয় অনুমোদনের অপেক্ষায় আছে।',href:'/reports/expenses',action:'ভাউচার দেখুন'} :
-      Number(summary.arrears_count)>0 ? {title:'বকেয়া কিস্তিতে নজর দিন',detail:money.format(Number(summary.arrears_count))+'টি বকেয়া কিস্তি আছে।',href:'/reports/loan-arrears',action:'বকেয়া দেখুন'} :
+      Number(summary.expense_pending)>0 && canOpen('/reports/expenses') ? {title:'খরচ অনুমোদন দেখুন',detail:money.format(Number(summary.expense_pending))+'টি খরচ ভাউচার দ্বিতীয় অনুমোদনের অপেক্ষায় আছে।',href:'/reports/expenses',action:'ভাউচার দেখুন'} :
+      Number(summary.arrears_count)>0 && canOpen('/reports/loan-arrears') ? {title:'বকেয়া কিস্তিতে নজর দিন',detail:money.format(Number(summary.arrears_count))+'টি বকেয়া কিস্তি আছে।',href:'/reports/loan-arrears',action:'বকেয়া দেখুন'} :
       Number(summary.new_members)>0 ? {title:'নতুন সদস্য দেখুন',detail:'আজ '+money.format(Number(summary.new_members))+' জন নতুন সদস্য নিবন্ধিত হয়েছেন।',href:'/members?today=1',action:'সদস্য দেখুন'} :
       {title:'আজ সব ঠিক আছে',detail:'জরুরি কোনো কাজ বাকি নেই। আজকের আদায় দেখে নিন।',href:'/reports/daily',action:'আজকের রসিদ দেখুন'});
-  const heroPanel=moduleFocusPanel({eyebrow:officer?'আমার আদায়':'দৈনিক কার্যক্রম',title:hero.title,detail:hero.detail,href:hero.href,action:hero.action});
-  const nextTasks=tasks.filter(([,count,href])=>Number(count)>0 && href!==hero.href);
+  const heroPanel=moduleFocusPanel({eyebrow:officer?'আমার আদায়':'দৈনিক কার্যক্রম',title:hero.title,detail:hero.detail,href:canOpen(hero.href)?hero.href:'',action:hero.action});
+  const nextTasks=tasks.filter(([,count,href])=>Number(count)>0 && href!==hero.href && canOpen(href));
   const officeWeek = summary.weekly || [];
   const weekPeak = Math.max(1, ...officeWeek.map(row => Number(row.amount) || 0));
   const weekday = new Intl.DateTimeFormat('bn-BD',{weekday:'short',timeZone:'Asia/Dhaka'});
@@ -2817,9 +2834,9 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
       weekday.format(new Date(row.day + 'T00:00:00Z')) + '</time></a></li>';
   }).join('');
   const recentPanel='<section class="desk-recent"><h2>সর্বশেষ ৫টি আদায়</h2>'+
-    (recent?'<ul>'+recent+'</ul>':emptyState('♧','এখনও কোনো আদায় নেই।','/collection','আদায় নিন'))+'</section>';
+    (recent?'<ul>'+recent+'</ul>':emptyState('♧','এখনও কোনো আদায় নেই।',collectionLink,'আদায় নিন'))+'</section>';
   const officerSummary = '<section class="desk-queue office-week-officers"><h2>অফিসারভিত্তিক আদায়</h2>' +
-    (officers ? '<ul class="desk-officers">' + officers + '</ul>' : emptyState('♧','আজ কোনো আদায় নেই।','/collection','আদায় নিন')) +
+    (officers ? '<ul class="desk-officers">' + officers + '</ul>' : emptyState('♧','আজ কোনো আদায় নেই।',collectionLink,'আদায় নিন')) +
     (!officer && summary.recent.length ? '<div class="office-week-receipts"><h3>সর্বশেষ রসিদ</h3><ul>'+
       summary.recent.slice(0,3).map(row=>'<li><a href="/print/receipt?id='+escapeHtml(row.id)+'">'+
         escapeHtml(row.full_name)+'</a><strong>'+taka(row.amount)+'</strong></li>').join('')+'</ul></div>':'') + '</section>';
@@ -2829,13 +2846,13 @@ function officeDashboard(role, date, summary, accountId, qrReady, sharedPc=true)
   const chart = monthlyChart(summary.monthly);
   const insight = dashboardInsight(chart?.points || officeWeek.map(row=>row.amount),
     nextTasks.map(([label,count,href])=>({title:label,detail:money.format(Number(count))+'টি',href})),
-    chart ? 'মাসিক আদায় (গত ৬ মাস)' : 'গত ৭ দিনের আদায়', chart?.labels);
+    chart ? 'মাসিক আদায় (গত ৬ মাস)' : 'গত ৭ দিনের আদায়', chart?.labels, role);
   const details='<details class="dashboard-more"><summary>আরও তথ্য দেখুন</summary><div class="dashboard-more-body">'+
     (officer ? officerSummary : heroPanel + insight) +
     (officer ? recentPanel : '') +
     '<div class="desk-sync-row"><section class="desk-mobile-sync"><h2>মোবাইল QR সিঙ্ক</h2>'+qr+'</section></div></div></details>';
   return renderWorkspace(officer ? 'আজকের কাজ' : 'দৈনিক কার্যক্রম', 'office', role,
-    '<dl class="dashboard-kpis dashboard-three'+(officer?' officer-dashboard-kpis':'')+'" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div data-motion="tilt">'+iconHtml+'<dt><a href="'+href+'">'+label+'</a></dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
+    '<dl class="dashboard-kpis dashboard-three'+(officer?' officer-dashboard-kpis':'')+'" aria-label="আজকের তিনটি প্রধান সংখ্যা">'+metrics.map(([iconHtml,label,value,href,note])=>'<div data-motion="tilt">'+iconHtml+'<dt>'+(canOpen(href)?'<a href="'+href+'">'+label+'</a>':label)+'</dt><dd><span'+(value==='খাতায় তথ্য নেই'?' class="metric-unavailable"':'')+'>'+value+'</span><small>'+note+'</small></dd></div>').join('')+'</dl>'+
     (officer ? heroPanel+insight : overview) +
     (summary.roster?.length ? officerSwitchPanel(summary.roster,accountId,sharedPc)
       : '<section class="officer-switch" id="officer-switch" aria-label="অফিসার বদল"><h2>অফিসার বদলুন</h2>'+(sharedPc?'<div class="desk-modes officer-carousel">'+modes+'</div><p>কার্ডে চাপ দিন অথবা Alt+O চাপুন। অন্য অফিসারে গেলে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে হবে।</p>':'<p>অ্যাডমিন কর্মকর্তা বদলের শর্টকাট বন্ধ রেখেছেন। চালু করতে অ্যাডমিনকে ১টি পিসি মোড চালু করতে বলুন।</p>')+'</section>')+details,
@@ -3269,7 +3286,7 @@ async function staffPins(request,response,session){
   const own=JSON.parse(await query('SELECT json_build_object(\'role\',role,\'password\',password_hash,\'pin\',pin_hash,\'locked\',pin_locked_until>now()) FROM vidyanidhi.staff_accounts WHERE '+ownScope+' AND id='+me));
   const scope=pinScope;
   const page=(status,body)=>send(response,status,renderWorkspace('স্টাফ ও PIN','staff',own.role,
-    '<section class="staff-pins"><h2>স্টাফ ও PIN</h2>'+body+(access.role==='credit_officer'?'<p><a href="/office#officer-switch">অফিসার বদল</a></p>':'<p><a href="/reports/expenses">খরচ ও অনুমোদন</a></p>')+'</section>'));
+    '<section class="staff-pins"><h2>স্টাফ ও PIN</h2>'+body+(access.role==='credit_officer'?'<p><a href="/office#officer-switch">অফিসার বদল</a></p>':workspaceLinkAllowed(access.role,'/reports/expenses')?'<p><a href="/reports/expenses">খরচ ও অনুমোদন</a></p>':'')+'</section>'));
   const fail=(message,status=403)=>page(status,'<p role="alert">'+escapeHtml(message)+'</p><a href="/office/staff-pins">ফিরে যান</a>');
   if(request.method==='GET'){
     const rows=own.role==='admin'?JSON.parse(await query(`SELECT coalesce(json_agg(json_build_object('id',id::text,'name',coalesce(nullif(display_name,''),username),'minutes',greatest(0,ceil(extract(epoch from (pin_locked_until-now()))/60)),'active',pin_hash IS NOT NULL) ORDER BY id),'[]') FROM vidyanidhi.staff_accounts WHERE ${scope}`)):[];
@@ -4747,7 +4764,7 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
       '<td data-label="অবস্থা">'+memberStatusBadge(row.status)+'</td><td data-label="কাজ"><div class="directory-row-actions">'+
       (canCollect?'<a href="/members/collection?id='+id+'">আদায়</a>':'')+
       '<a href="/members/profile?id='+id+'">প্রোফাইল</a>'+(canAssign && row.status==='active'?'<a href="/members/assignment?id='+id+'">দায়িত্ব</a>':'')+
-      (row.status==='active' && (role==='admin' || role==='credit_officer')?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</div></td></tr>';
+      (row.status==='active' && (role==='admin' || role==='credit_officer') && workspaceLinkAllowed(role,'/loans/new')?(row.fee_pending?'<span>ভর্তি ফি বাকি</span>':'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>'):'')+'</div></td></tr>';
   }).join('');
   const draftValue=(name,fallback='')=>escapeHtml(draft.get(name)??fallback);
   const nidDocument=draft.get('nid_document');
@@ -5250,7 +5267,8 @@ async function memberProfile(request,response,url) {
   ];
   const profileLinks = [];
   if (canCollectFrom(request,access) && member.officer && (member.own_assignment || (access.sharedPc && (access.role==='manager'||access.role==='admin'))) && member.status==='active') profileLinks.push(['/members/collection?id='+id,'＋ কিস্তি ও সঞ্চয় জমা','profile-primary']);
-  if (member.status==='active' && (access.role==='admin' || member.loan_assignment)) profileLinks.push(['/loans/new?id='+id,'নতুন ঋণ আবেদন ('+nextLoan+')']);
+  const feePending=member.admission_fee_due_bdt!==null&&!member.admission_fee_journal_id;
+  if (member.status==='active' && !feePending && (access.role==='admin' || member.loan_assignment) && workspaceLinkAllowed(access.role,'/loans/new')) profileLinks.push(['/loans/new?id='+id,'নতুন ঋণ আবেদন ('+nextLoan+')']);
   profileLinks.push([path+'&amp;view=id-card','▣ আইডি কার্ড প্রিন্ট করুন']);
   if (canEdit) profileLinks.push([path+'&amp;tab=documents#documents','✎ প্রোফাইল এডিট']);
   if (access.canAssign && member.status==='active') profileLinks.push(['/members/assignment?id='+id,'কর্মকর্তা বরাদ্দ']);
@@ -5656,7 +5674,7 @@ function renderMemberDirectory(rows, access, options) {
     const more = '<details class="directory-action-menu"><summary aria-label="আরও কাজ">⋮</summary><a href="/members/savings?id='+id+'">সঞ্চয় হিসাব</a>'+
       (editable?'<a href="'+profile+'&amp;tab=documents#documents">প্রোফাইল এডিট</a>':'')+
       (canAssign && active?'<a href="/members/assignment?id='+id+'">কর্মকর্তা বরাদ্দ</a>':'')+
-      (active && (role==='admin'||own||(role==='manager'&&row.supervising_manager_id===accountId))?'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>':'')+'</details>';
+      (active && (role==='admin'||own||(role==='manager'&&row.supervising_manager_id===accountId)) && workspaceLinkAllowed(role,'/loans/new')?(row.fee_pending?'<span>ভর্তি ফি বাকি</span>':'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>'):'')+'</details>';
     const collectHref = canCollect&&row.officer_id&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active ? '/members/collection?id='+id : '';
     return '<tr data-motion="waterfall" style="--row-i:'+Math.min(rowIndex,14)+'" data-member-name="'+escapeHtml(row.full_name)+'" data-member-number="'+escapeHtml(row.member_number)+
       '" data-member-summary="'+escapeHtml(status+' · '+cycle+' · সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0))+'" data-profile-href="'+profile+'"'+
@@ -5740,7 +5758,7 @@ async function members(request, response, url) {
     "SELECT m.id::text AS id,m.id AS sort_id,m.member_number,m.full_name,m.area,m.status,m.photo_bytes IS NOT NULL AS has_photo,coalesce(o.display_name,o.username) AS officer_name," +
     "CASE WHEN translate(m.member_number,'০১২৩৪৫৬৭৮৯','0123456789') ~ '^[0-9]+$' THEN translate(m.member_number,'০১২৩৪৫৬৭৮৯','0123456789')::numeric END AS sort_number," +
     "translate(m.member_number,'০১২৩৪৫৬৭৮৯','0123456789') AS sort_label," +
-    "assigned.officer_id::text,o.role AS officer_role,o.supervising_manager_id::text,m.registered_by::text,left(m.mobile,5) AS mobile_prefix, " +
+    "assigned.officer_id::text,o.role AS officer_role,o.supervising_manager_id::text,m.registered_by::text,left(m.mobile,5) AS mobile_prefix, m.admission_fee_due_bdt IS NOT NULL AND m.admission_fee_journal_id IS NULL AS fee_pending, " +
     '(SELECT count(*)::text FROM vidyanidhi.disbursed_loans d WHERE (d.society_id,d.member_id)=(m.society_id,m.id)) AS loan_cycles, ' +
     'stats.installments, stats.paid_installments, stats.late_installments, state.loan_state, ' +
     'CASE WHEN loan.application_id IS NOT NULL THEN round(greatest(coalesce(loan.legacy_principal_due,loan.principal_bdt)+loan.profit_bdt-paid.amount,0),2)::text END AS loan_balance, ' +
@@ -8928,7 +8946,7 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
   };
   const stat = (icon,style,label,value) => '<div><span class="directory-stat-icon '+style+'" aria-hidden="true">'+icon+'</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
   const loanFocus=loanModuleFocus({pending:stats.pending,approved:stats.approved,role});
-  const cards = moduleFocusPanel({eyebrow:'ঋণের ডাল',...loanFocus,numbers:[
+  const cards = moduleFocusPanel({eyebrow:'ঋণের ডাল',...loanFocus,href:workspaceLinkAllowed(role,loanFocus.href)?loanFocus.href:'',numbers:[
     ['সিদ্ধান্ত বাকি',bn.format(stats.pending)+'টি','আবেদন → সিদ্ধান্ত'],
     ['চলতি মাসে অনুমোদিত',bn.format(stats.approved)+'টি','অনুমোদন → বিতরণ'],
     ['সর্বোচ্চ ঋণ চক্র',Number(stats.max_cycle)?loanOrdinal(stats.max_cycle)+' ঋণ':bn.format(0),'চক্র ইতিহাস'],
@@ -8956,7 +8974,7 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
   return renderWorkspace('ঋণ আবেদন, অনুমোদন ও চক্র','loans',role,
     cards+
     '<section class="directory-frame"><div class="directory-filters approval-tools">'+filterForm+pending+
-    '<a class="directory-primary" href="'+picker+'">＋ নতুন ঋণ আবেদন</a></div>'+
+    (workspaceLinkAllowed(role,picker)?'<a class="directory-primary" href="'+picker+'">＋ নতুন ঋণ আবেদন</a>':'')+'</div>'+
     '<div class="directory-table-wrap"><table class="directory-table approval-table"><thead><tr>'+
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+
     rows.map(row=>loanEntry(row,role,accountId)).join('')+'</tbody></table>'+
@@ -9257,14 +9275,14 @@ async function loanRoutes(request, response, url) {
   if (url.pathname==='/loans/new' && !url.searchParams.has('id') && request.method==='GET') {
     const term=(url.searchParams.get('q') ?? '').replace(/\u0000/g,'').trim().normalize('NFC').slice(0,100);
     const members=JSON.parse(await query([
-      "SELECT coalesce(json_agg(m ORDER BY full_name,id),'[]'::json) FROM (SELECT m.id::text,m.full_name,m.member_number FROM vidyanidhi.members m",
+      "SELECT coalesce(json_agg(m ORDER BY full_name,id),'[]'::json) FROM (SELECT m.id::text,m.full_name,m.member_number,m.admission_fee_due_bdt IS NOT NULL AND m.admission_fee_journal_id IS NULL AS fee_pending FROM vidyanidhi.members m",
       'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=m.society_id AND actor.id='+session.accountId,
       "WHERE m.society_id="+singleSociety+" AND actor.enabled AND NOT actor.password_change_required AND m.status='active'",
       "AND (actor.role='admin' OR "+loanAssignmentScope('m','actor')+')',
     'AND (strpos(lower(normalize(m.full_name)),lower('+sqlText(term)+'))>0 OR strpos(lower(m.member_number),lower('+sqlText(term)+'))>0)',
       'ORDER BY m.full_name,m.id LIMIT 30) m;'
     ].join(' ')));
-    const list=members.map(member=>'<li><a href="/loans/new?id='+escapeHtml(member.id)+'">'+escapeHtml(member.full_name)+' · '+escapeHtml(member.member_number)+'</a></li>').join('');
+    const list=members.map(member=>'<li><a href="'+(member.fee_pending?'/members/profile?id=':'/loans/new?id=')+escapeHtml(member.id)+'">'+escapeHtml(member.full_name)+' · '+escapeHtml(member.member_number)+'</a>'+(member.fee_pending?' <small>ভর্তি ফি বাকি</small>':'')+'</li>').join('');
     return send(response,200,renderWorkspace('নতুন ঋণ আবেদনের সদস্য বাছুন','loans',access.role,
       '<form method="get" action="/loans/new"><label for="loan-member-q">সদস্যের নাম বা নম্বর</label><input id="loan-member-q" name="q" type="search" maxlength="100" value="'+escapeHtml(term)+'"><button>খুঁজুন</button></form>'+
       '<p class="muted">নাম বা নম্বর লিখে খুঁজুন; একবারে সর্বোচ্চ ৩০ জন দেখানো হয়। বরাদ্দপ্রাপ্ত সক্রিয় সদস্যই আসবেন।</p>'+(list?'<ul class="loan-member-picker">'+list+'</ul>':'<p>আবেদনের জন্য সক্রিয় সদস্য পাওয়া যায়নি। বরাদ্দ আছে কি না যাচাই করুন।</p>')+'<p><a href="/loans">ঋণ তালিকায় ফিরুন</a></p>'));
