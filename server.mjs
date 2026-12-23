@@ -2290,7 +2290,7 @@ const officeSessionHash = createHash('sha256').update(officeSessionScript).diges
 function renderWorkspace(title, active, role, content, {dashboard = false, deskSession = '', directory = null, adminSection = '', navActive = '', qrSubtitle = ''} = {}) {
   const headerDate = new Intl.DateTimeFormat('bn-BD', {day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Dhaka'}).format(new Date());
   const printable = ['reports', 'cashbook', 'audit'].includes(active);
-  const motion = !printable && active !== 'arrears';
+  const motion = !printable && !['arrears','annual'].includes(active);
   const memberSearch = directory?.memberSearch;
   const searchFields = memberSearch ? Object.entries(memberSearch).filter(([key,value])=>key!=='q'&&value)
     .map(([key,value])=>'<input type="hidden" name="'+escapeHtml(key)+'" value="'+escapeHtml(value)+'">').join('') : '';
@@ -2317,6 +2317,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   ${favicon}
   ${installHead}
   <link rel="stylesheet" href="${workspaceStyleUrl}">
+  ${active === 'annual' ? '<style>@view-transition{navigation:none}</style>' : ''}
   ${printable ? '<style>'+watermarkStyle+'</style>' : ''}
 </head>
 <body${pageClasses?' class="'+pageClasses+'"':''} data-shared-pc="" data-lock-email="" data-lock-idle-ms="900000">
@@ -9982,35 +9983,43 @@ async function annualAudit(request, response, url) {
     "'debit',round(debit,2)::text,'credit',round(credit,2)::text,'balance',round(balance,2)::text)",
     "ORDER BY label,account_code),'[]'::json)) FROM balances;",
   ].join(' '),reportQueryOptions));
-  const amount = value => '৳' + escapeHtml(value.startsWith('-') ? value.slice(1) : value);
+  const currency = new Intl.NumberFormat('bn-BD',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const amount = value => '৳' + currency.format(value.startsWith('-') ? value.slice(1) : value);
   const balance = value => amount(value) + (value === '0.00' ? '' : value.startsWith('-') ? ' ক্রেডিট' : ' ডেবিট');
   const rows = report.rows.map(row => '<tr><th scope="row">' + escapeHtml(row.label) +
     '</th><td class="amount">' + balance(row.opening) + '</td><td class="amount">' + amount(row.debit) +
     '</td><td class="amount">' + amount(row.credit) + '</td><td class="amount">' + balance(row.balance) + '</td></tr>').join('');
-  const totals = printFacts([['শুরুর তারিখ',from],['হিসাব নেওয়া হয়েছে',through],['অর্থবছর শেষ',end],
-    ['পোস্ট করা জার্নাল',String(report.entries)],['মোট লেনদেন ডেবিট',amount(report.totals[0])],
+  const totals = printFacts([['মোট লেনদেন ডেবিট',amount(report.totals[0])],
     ['মোট লেনদেন ক্রেডিট',amount(report.totals[1])],['শেষের মোট ডেবিট ব্যালেন্স',amount(report.totals[2])],
-    ['শেষের মোট ক্রেডিট ব্যালেন্স',amount(report.totals[3])]]);
-  const table = rows ? '<div class="table-scroll"><table><thead><tr><th scope="col">খাত</th><th scope="col">শুরুর ব্যালেন্স</th>' +
+    ['শেষের মোট ক্রেডিট ব্যালেন্স',amount(report.totals[3])]], {grouped:true});
+  const table = rows ? '<div class="table-scroll" role="region" tabindex="0" aria-labelledby="annual-trial-title"><table><thead><tr><th scope="col">খাত</th><th scope="col">শুরুর ব্যালেন্স</th>' +
     '<th scope="col">বছরের ডেবিট</th><th scope="col">বছরের ক্রেডিট</th><th scope="col">শেষের ব্যালেন্স</th>' +
-    '</tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p>এই সময় পর্যন্ত খাতায় পোস্ট করা হিসাব নেই।</p>';
+    '</tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="annual-empty">এই সময় পর্যন্ত খাতায় পোস্ট করা হিসাব নেই।</p>';
   const signed = value => (value.startsWith('-') ? '−' : '') + amount(value);
   const p = report.position;
-  const statements = '<h3>আয় ও ব্যয়</h3>' + printFacts([
+  const fiscalYear = new Intl.NumberFormat('bn-BD',{useGrouping:false});
+  const statements = '<div class="annual-statements"><section class="annual-card"><h3>আয় ও ব্যয়</h3>' + printFacts([
     ['মোট আয়',signed(p.income)],['মোট ব্যয়',signed(p.expense)],['উদ্বৃত্ত / ঘাটতি',signed(p.net)],
-  ]) + '<h3>আর্থিক অবস্থান</h3>' + printFacts([
+  ]) + '</section><section class="annual-card"><h3>আর্থিক অবস্থান</h3>' + printFacts([
     ['মোট সম্পদ',signed(p.assets)],['মোট দায়',signed(p.liabilities)],['মূলধন',signed(p.equity)],
     ['সমাপনী খাতে স্থানান্তর বাকি নিট আয়-ব্যয়',signed(p.unclosed)],['দায়, মূলধন ও নিট আয়-ব্যয়',signed(p.funding)],
-  ]);
-  const content = (through < end ? '<p>চলতি অর্থবছর ('+(year-1)+'–'+year+') — বছর শেষ হয়নি, আজ পর্যন্ত হিসাব</p>' : '') + statements +
-    '<h3>খাতভিত্তিক ট্রায়াল ব্যালেন্স</h3>' + totals + table;
+  ]) + '</section></div>';
+  const period = '<section class="annual-period" aria-labelledby="annual-period-title">' +
+    '<h3 id="annual-period-title">অর্থবছর ' + fiscalYear.format(year-1) + '–' + fiscalYear.format(year) + '</h3>' +
+    printFacts([['অর্থবছরের সময়সীমা',bnDay(from) + ' – ' + bnDay(end)],
+      ['যে তারিখ পর্যন্ত হিসাব',bnDay(through)],['পোস্ট করা জার্নাল',bnNum(report.entries)]], {grouped:true}) + '</section>';
+  const trial = '<section class="annual-card annual-trial"><h3 id="annual-trial-title">খাতভিত্তিক ট্রায়াল ব্যালেন্স</h3>' +
+    '<div class="annual-trial-totals">' + totals + '</div>' + table + '</section>';
   const path = '/reports/annual?year=' + year;
-  if (url.searchParams.get('view') === 'print') return printPage(response,'বার্ষিক অডিট রিপোর্ট',content,path);
-  return send(response,200,renderWorkspace('বার্ষিক অডিট রিপোর্ট','annual',access.role,
-    '<form method="get" action="/reports/annual"><label for="audit-year">অর্থবছর শেষ হওয়ার সাল</label>' +
+  const print = url.searchParams.get('view') === 'print';
+  const controls = print ? '' : '<div class="annual-controls"><form method="get" action="/reports/annual">' +
+    '<label for="audit-year">অর্থবছর শেষ হওয়ার সাল</label><div class="annual-year-controls">' +
     '<input name="year" id="audit-year" type="number" min="2000" max="' + currentEndYear + '" value="' + year + '" required>' +
-    '<button type="submit">রিপোর্ট দেখুন</button></form>' +
-    '<p><a href="' + path + '&amp;view=print">প্রিন্ট / PDF পৃষ্ঠা খুলুন</a></p>' + content));
+    '<button type="submit">রিপোর্ট দেখুন</button></div></form>' +
+    '<a href="' + path + '&amp;view=print" class="annual-print-link">প্রিন্ট / PDF</a></div>';
+  const content = '<article class="annual-report">' + period + controls + statements + trial + '</article>';
+  if (print) return printPage(response,'বার্ষিক অডিট রিপোর্ট',content,path);
+  return send(response,200,renderWorkspace('বার্ষিক অডিট রিপোর্ট','annual',access.role,content));
 }
 
 const printAction = "document.getElementById('print-page').addEventListener('click', () => window.print());";
@@ -10098,6 +10107,8 @@ function printPage(response, title, body, back, receiptNumber = '', nextReceipt 
     '@media print{nav,.screen-motto{display:none}.print-table,.table-scroll{overflow:visible}.print-table th,.print-table td,.table-scroll th,.table-scroll td{padding:.23rem}body{padding:0;background:white;color:black}main{max-width:none;padding:0;border:0;box-shadow:none}tr{break-inside:avoid}@page{margin:14mm}}' +
     '.print-table-scroll{max-width:100%;overflow-x:auto}@media print{.print-table-scroll{overflow:visible}}' +
     '.amount-words{border-bottom:1px solid #9db8ab;padding-bottom:.4rem}.receipt-sign{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.2rem;margin-top:3.2rem;text-align:center;font-size:.85rem}.receipt-sign div{border-top:1px solid #315b4e;padding-top:.35rem}@media print{.receipt-sign{margin-top:16mm}}' +
+    (body.startsWith('<article class="annual-report">')?
+      '.annual-report h3{margin:.6rem 0;font-size:1rem}.annual-report dl{margin:.3rem 0 0;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}.annual-report dd{text-align:end}.annual-report dl>div{display:contents}.annual-statements{display:grid;gap:1rem}.annual-period,.annual-card{border-top:1px solid var(--line);padding:.6rem 0}.annual-trial .table-scroll{margin-top:.75rem}.annual-trial table{font-size:.875rem}@media print,screen and (min-width:50rem){.annual-statements{grid-template-columns:repeat(2,minmax(0,1fr))}}@media print{.annual-period,.annual-statements{break-inside:avoid}.annual-trial thead{display:table-header-group}}':'')+
     '@media screen{body.receipt-preview{background:#ede7d7;padding:0 0 1.5rem}.receipt-preview nav{position:sticky;top:0;z-index:2;max-width:none;margin:0 0 clamp(1rem,4vw,2rem);padding:.65rem clamp(.75rem,3vw,2rem);flex-wrap:wrap;background:#303c36;color:#fff}.receipt-preview nav span{flex:1 0 11rem}.receipt-preview nav button{color:#17312a;background:linear-gradient(105deg,#ecd08b,#c9a24a)}.receipt-preview nav a{color:#17312a;background:#f4f2e9;border-radius:.65rem;padding:.45rem .8rem;text-decoration:none}.receipt-preview main{max-width:34rem;margin-inline:auto;border-radius:.2rem;box-shadow:0 1rem 2rem #182c2830}.receipt-preview header{justify-content:center;text-align:center}.receipt-preview h2{font-size:1.15rem}.receipt-preview dl{grid-template-columns:minmax(7rem,10rem) minmax(0,1fr)}@media(max-width:36rem){.receipt-preview main{margin-inline:.75rem}}}' +
     (body.includes('class="nid-sheet"')?
       '@page{size:A4 portrait;margin:12mm}.nid-sheet figure{margin:0 0 4mm;text-align:center;break-inside:avoid}.nid-sheet img{display:block;width:100%;height:95mm;object-fit:contain}.nid-sheet figcaption{font-size:10pt;margin-bottom:1mm}@media print{header{margin:0;padding:0}header img{width:12mm}h1,h2{font-size:12pt;margin:2mm 0}.print-watermark{display:none}}':'')+
@@ -10109,8 +10120,11 @@ function printPage(response, title, body, back, receiptNumber = '', nextReceipt 
     escapeHtml(title) + '</h2>' + body + '</main><script>' + printAction + '</script></body></html>');
 }
 
-function printFacts(pairs) {
-  return '<dl>' + pairs.map(([label, value]) => '<dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd>').join('') + '</dl>';
+function printFacts(pairs, {grouped = false} = {}) {
+  return '<dl>' + pairs.map(([label, value]) => {
+    const fact = '<dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd>';
+    return grouped ? '<div>' + fact + '</div>' : fact;
+  }).join('') + '</dl>';
 }
 
 async function printRecord(request, response, url) {

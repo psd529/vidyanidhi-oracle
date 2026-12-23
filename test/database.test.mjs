@@ -78,6 +78,24 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       await out.arrayBuffer();
     }
     assert.equal(sql('SELECT count(*) FROM vidyanidhi.staff_sessions;'),'1');
+    const annualPath='/reports/annual?year=2020';
+    const annualReport=await fetch(running.origin+annualPath,{headers,redirect:'manual'});
+    const printedAudit=await fetch(running.origin+annualPath+'&view=print',{headers,redirect:'manual'});
+    assert.equal(annualReport.status,200);
+    assert.equal(printedAudit.status,200);
+    const annualHtml=await annualReport.text();
+    const annualPrintHtml=await printedAudit.text();
+    for (const html of [annualHtml,annualPrintHtml]) {
+      assert.match(html,/অর্থবছর ২০১৯–২০২০/);
+      assert.match(html,/আয় ও ব্যয়/);
+      assert.match(html,/আর্থিক অবস্থান/);
+      assert.match(html,/খাতভিত্তিক ট্রায়াল ব্যালেন্স/);
+      assert.match(html,/এই সময় পর্যন্ত খাতায় পোস্ট করা হিসাব নেই/);
+      assert.match(html,/৳০\.০০/);
+    }
+    assert.equal((annualHtml.match(/class="annual-print-link"/g)||[]).length,1);
+    assert.match(annualHtml,/@view-transition\{navigation:none\}/);
+    assert.doesNotMatch(annualPrintHtml,/class="annual-controls"/);
     if (process.env.VIDYANIDHI_BENCHMARK) {
       for (const path of ['/reports/annual','/reports/cashbook']) {
         const start=performance.now();
