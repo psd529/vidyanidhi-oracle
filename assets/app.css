@@ -3319,3 +3319,7 @@ dialog.idle-lock .idle-lock-card {background:transparent;border:none;max-width:m
   .photo-desktop-label { display: none; }
   .photo-mobile-label { display: inline; }
 }
+
+.phone-preview[hidden] { display: none; }
+.office-install-link { flex: none; white-space: nowrap; color: var(--brand-700); font-weight: 750; text-decoration: underline; text-underline-offset: .2em; }
+@media (display-mode: standalone) { .office-install-link, .auth-install-link { display: none; } }

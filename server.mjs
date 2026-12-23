@@ -415,7 +415,21 @@ const fontPath = '/assets/fonts/noto-sans-bengali-v33.woff2';
 const workspaceStylePath = '/assets/app.css';
 const workspaceStyle = readFileSync(new URL('./assets/app.css', import.meta.url));
 const workspaceStyleUrl = workspaceStylePath + '?v=' + createHash('sha256').update(workspaceStyle).digest('hex').slice(0,12);
+const installManifestPath = '/app.webmanifest';
+const installIconSizes = [192, 512];
+const installIconPath = size => '/assets/app-icon-'+size+'.png';
+const installManifest = Buffer.from(JSON.stringify({
+  id:'/', name:'বিদ্যানিধি অফিস', short_name:'বিদ্যানিধি', lang:'bn', start_url:'/office',
+  scope:'/', display:'standalone', theme_color:'#083a2c', background_color:'#06231b',
+  icons:installIconSizes.map(size=>({src:installIconPath(size),sizes:size+'x'+size,type:'image/png'})),
+}));
+const installHead = '<link rel="manifest" href="'+installManifestPath+'">'+
+  '<link rel="apple-touch-icon" href="'+installIconPath(192)+'">';
 const workspaceAssets = new Map([
+  [installManifestPath, {body:installManifest,type:'application/manifest+json; charset=utf-8'}],
+  ...installIconSizes.map(size=>[installIconPath(size),{
+    body:readFileSync(new URL('.'+installIconPath(size),import.meta.url)),type:'image/png',
+  }]),
   [workspaceStylePath, { body:workspaceStyle, type:'text/css; charset=utf-8' }],
   [fontPath, { body:readFileSync(new URL('./assets/fonts/noto-sans-bengali-v33.woff2', import.meta.url)), type:'font/woff2' }],
 ]);
@@ -438,7 +452,14 @@ function renderAuth(content) {
   <title>${societyName}</title>
   ${fontPreload}
   ${favicon}
+  ${installHead}
   <style>
+    #install-app[hidden],#install-done[hidden],#install-help[hidden]{display:none}
+    .install-app-button{margin:.4rem 0 1rem}
+    #install-help{padding:.85rem 1rem;border:1px solid #ccdcd2;border-radius:.85rem;background:#f4faf6}
+    #install-help summary{font-weight:750;cursor:pointer}
+    #install-help dt{font-weight:750;margin:.65rem 0 .15rem}
+    #install-help dd{margin:0}
     dialog.logout-finale[open]{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;border:0;margin:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:.85rem;background:radial-gradient(ellipse at 50% 45%,#126451,#092f28 75%);color:white;text-align:center}
     .logout-finale strong{display:grid;place-items:center;background:linear-gradient(135deg,#edcf78,#be9940);color:#103d33;border-radius:26%;width:2em;height:2em;font-size:clamp(2rem,5vw,3.5rem);box-shadow:0 0 0 .55rem #eacb6f26,0 .7rem 2rem #001b1466}
     .logout-finale b{font-size:clamp(2.1rem,5vw,3.4rem)}
@@ -2295,6 +2316,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
   <title>${title} | বিদ্যানিধি</title>
   ${fontPreload}
   ${favicon}
+  ${installHead}
   <link rel="stylesheet" href="${workspaceStyleUrl}">
   ${printable ? '<style>'+watermarkStyle+'</style>' : ''}
 </head>
@@ -2311,6 +2333,7 @@ function renderWorkspace(title, active, role, content, {dashboard = false, deskS
     <div class="screenshot-main">
       <header class="topbar screenshot-topbar">
         <div class="topbar-title"><h1>${title}</h1>${directory?.subtitle?'<small class="directory-subtitle">'+escapeHtml(directory.subtitle)+'</small>':qrSubtitle?'<small>'+escapeHtml(qrSubtitle)+'</small>':'<time>'+headerDate+'</time>'}</div>
+        ${dashboard?'<a class="office-install-link" href="/install" aria-label="বিদ্যানিধি অ্যাপ ইনস্টল করুন">অ্যাপ ইনস্টল</a>':''}
         <form class="topbar-search" method="get" action="${memberSearch?'/members':'/office/search'}"><span aria-hidden="true">⌕</span>${searchFields}<input name="q" type="search" maxlength="100" ${memberSearch?'value="'+escapeHtml(memberSearch.q||'')+'"':'required'} aria-label="সদস্যের নাম, নম্বর বা মোবাইল খুঁজুন" placeholder="নাম, নম্বর বা মোবাইল খুঁজুন"><kbd>/</kbd></form>
         ${alertMenu}
         ${showOfficerSwitch?'<a class="topbar-officer-switch" href="/office#officer-switch"><span aria-hidden="true">⇄</span> অফিসার বদল</a>':''}
@@ -3058,12 +3081,59 @@ function loginPage(error = '', targetRole = '', next = '', email = '', switching
     '<button type="button" class="password-toggle" aria-controls="password" aria-pressed="false">দেখান</button></div>' +
     (error ? '<p class="field-error" id="password-error" role="alert">' + error + '</p>' : '') +
     '<p class="password-hint">৫-৬ অঙ্কের পাসওয়ার্ড হলেও চলবে।</p><label class="remember-row"><input type="checkbox" name="remember" checked> এই পিসিতে মনে রাখুন</label><button type="submit" data-motion="magnetic"><span>লগইন করুন</span></button><p class="lock-note">🔒 এনক্রিপ্ট করা সংযোগ · বারবার ভুল হলে সাময়িক লক</p></form>' +
-    (switching?'<p><a href="/office#officer-switch">বাতিল করে অফিসে ফিরুন</a></p>':'')+
+    (switching?'<p><a href="/office#officer-switch">বাতিল করে অফিসে ফিরুন</a></p>':
+      '<p class="auth-install-link"><a href="/install">বিদ্যানিধি অ্যাপ ইনস্টল করুন</a></p>')+
     '<div class="forgot-password"><strong>পাসওয়ার্ড ভুলে গেছেন?</strong><p>নিরাপত্তার জন্য পাসওয়ার্ড ইমেইলে পাঠানো হয় না। অ্যাডমিনকে বলুন — তিনি অফিসার প্যানেল থেকে নতুন অস্থায়ী পাসওয়ার্ড দেবেন, প্রথম লগইনে বদলে নিতে হবে।</p></div><script>'+authScript+'</script><script>'+signatureMotionScript+'</script>');
 }
 
+const installAppScript = `(() => {
+  const button = document.querySelector('#install-app');
+  const help = document.querySelector('#install-help');
+  const installed = document.querySelector('#install-done');
+  let promptEvent;
+  function showInstalled() {
+    button.hidden = true;
+    help.hidden = true;
+    installed.hidden = false;
+  }
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) {
+    showInstalled();
+    return;
+  }
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    promptEvent = event;
+    button.hidden = false;
+  });
+  window.addEventListener('appinstalled', showInstalled);
+  button.addEventListener('click', async () => {
+    if (!promptEvent) return;
+    const request = promptEvent;
+    promptEvent = undefined;
+    button.hidden = true;
+    try {
+      await request.prompt();
+    } catch {
+      help.open = true;
+    }
+  });
+})();`;
+const installAppHash = createHash('sha256').update(installAppScript).digest('base64');
+
+function installAppPage() {
+  return renderAuth('<h2 id="auth-heading">বিদ্যানিধি অ্যাপ ইনস্টল করুন</h2>'+
+    '<p>হোম স্ক্রিনের বিদ্যানিধি আইকন থেকে সরাসরি অফিস খুলুন।</p>'+
+    '<button id="install-app" class="install-app-button" type="button" hidden>অ্যাপ ইনস্টল করুন</button>'+
+    '<p id="install-done" role="status" hidden>বিদ্যানিধি অ্যাপ ইনস্টল হয়েছে।</p>'+
+    '<details id="install-help" open><summary>ব্রাউজার থেকে ইনস্টল করুন</summary><dl>'+
+    '<dt>Android</dt><dd>Chrome-এর ⋮ মেনু থেকে “Add to Home screen” অথবা “Install app” বাছুন।</dd>'+
+    '<dt>iPhone ও iPad</dt><dd>Safari-তে Share চাপুন। “Add to Home Screen” বেছে “Open as Web App” চালু করে Add চাপুন।</dd>'+
+    '<dt>কম্পিউটার</dt><dd>Chrome বা Edge-এর ঠিকানার পাশের ইনস্টল আইকন বা ব্রাউজার মেনুর Install অপশন ব্যবহার করুন।</dd>'+
+    '</dl></details><p><a href="/office">অফিস খুলুন</a></p><script>'+installAppScript+'</script>');
+}
+
 function workspaceSecurityPolicy() {
-  return "default-src 'none'; connect-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + loanApplicationPreviewHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + cashbookScaleHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "' 'sha256-" + authScriptHash + "' 'sha256-" + signatureMotionHash + "'";
+  return "default-src 'none'; manifest-src 'self'; connect-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + printActionHash + "' 'sha256-" + phonePhotoHash + "' 'sha256-" + openingImportHash + "' 'sha256-" + allocationPreviewHash + "' 'sha256-" + loanApplicationPreviewHash + "' 'sha256-" + qrPollHash + "' 'sha256-" + cashbookScaleHash + "' 'sha256-" + quickAssignmentHash + "' 'sha256-" + mobileNavigationHash + "' 'sha256-" + officeSessionHash + "' 'sha256-" + authScriptHash + "' 'sha256-" + signatureMotionHash + "' 'sha256-" + installAppHash + "'";
 }
 
 // Sent on every response (pages, redirects, assets, CSV/TSV, healthz): the
@@ -10156,6 +10226,9 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
     }
     if (request.method === 'GET' && request.url === '/') return redirect(response, '/login');
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/install' && request.method === 'GET') {
+      return send(response,200,installAppPage());
+    }
     if (url.pathname === '/login') {
       const requestedRole=url.searchParams.get('role');
       const targetRole=['manager','credit_officer'].includes(requestedRole)?requestedRole:'';
