@@ -962,7 +962,8 @@ test('review batch: dock range, no-JS tabs, Alt+O, draft isolation, auto-lock, c
     await desktop.setViewportSize({width:1366,height:900});
     await desktop.goto(origin+'/qr');
     desktop.on('framenavigated',countPreviewNavigation);
-    await desktop.locator('.screenshot-sidebar [data-simple="qr"][aria-current="page"]').waitFor();
+    await desktop.locator('.screenshot-sidebar [data-simple="members"][aria-current="page"]').waitFor();
+    assert.equal(await desktop.locator('.screenshot-sidebar a[href="/members/nid"]').count(),0);
     await desktop.locator('.qr-phone-camera img').waitFor();
     await desktop.setViewportSize({width:1366,height:633});
     for (const selector of ['.qr-studio-code','.qr-phone-screen']) {

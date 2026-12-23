@@ -668,7 +668,6 @@ const workspaceSections = [
   {key:'members', label:'সদস্য', icon:'♧', primary:true, items:[
     ['members','/members','সদস্য তালিকা'],
     ['assignment','/members/quick-assignment','দ্রুত সদস্য বরাদ্দ',['admin','manager']],
-    ['qr','/members/nid','ছবি পাঠানো (QR)',['admin']],
   ]},
   {key:'collection', label:'আদায়', icon:'◎', primary:true, items:[
     ['collection','/collection','আদায় এন্ট্রি'],
@@ -4267,7 +4266,7 @@ function photoTransferDesktopPage(transfer, key, role = 'admin', member = null) 
     (!ready?'<a href="'+phone+'">এই ডিভাইসে ছবি পাঠানোর ফর্ম খুলুন</a>':'')+'</aside></div>'+
     '<p class="qr-studio-return"><a href="'+route+'">'+(nid&&!transfer.id?'NID নিবন্ধনে ফিরুন':'প্রোফাইলে ফিরুন')+'</a></p></div>'+
     '<script>'+qrPollScript+'</script>';
-  return renderWorkspace('QR দিয়ে ছবি পাঠান','qr',role,body,{qrSubtitle:caption});
+  return renderWorkspace('QR দিয়ে ছবি পাঠান','members',role,body,{qrSubtitle:caption});
 }
 
 async function photoTransfer(request,response,url) {

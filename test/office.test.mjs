@@ -536,10 +536,11 @@ test('permission switch shows stored value, QR photo survives failed save, dead 
   // Topbar search cannot be submitted empty.
   assert.match(panel,/class="topbar-search"[^>]*><span aria-hidden="true">⌕<\/span><input name="q" type="search" maxlength="100" required/);
 
-  // Admin has a dedicated QR/NID page. Officer photo QR stays on the member profile.
-  assert.match(simpleNavigation('admin','members'),/data-simple="qr" href="\/members\/nid"/);
-  assert.doesNotMatch(simpleNavigation('manager','members'),/data-simple="qr"/);
-  assert.doesNotMatch(simpleNavigation('credit_officer','members'),/data-simple="qr"/);
+  // Photo controls live with the member workflow, not in global navigation.
+  for (const role of ['admin','manager','credit_officer']) {
+    assert.doesNotMatch(simpleNavigation(role,'members'),/href="\/members\/nid"/);
+    assert.doesNotMatch(mobileWorkspaceNavigation(role,'members'),/href="\/members\/nid"/);
+  }
 
   // Collection desk: only admin gets the quick-assignment link.
   const deskArgs=['2026-12-15',{display_name:'অফিসার',has_photo:false,total:'0',rows:[],officers:[],unassigned:3}];
