@@ -5785,7 +5785,7 @@ function renderMemberDirectory(rows, access, options) {
     return '<tr data-motion="waterfall" style="--row-i:'+Math.min(rowIndex,14)+'" data-member-name="'+escapeHtml(row.full_name)+'" data-member-number="'+escapeHtml(row.member_number)+
       '" data-member-summary="'+escapeHtml(status+' · '+cycle+' · সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0))+'" data-profile-href="'+profile+'"'+
       (collectHref?' data-collect-href="'+collectHref+'"':'')+'><td class="member-number-cell" data-label="সদস্য নম্বর">'+escapeHtml(row.member_number)+'</td><td data-label="নাম"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
-       '<small>সদস্য নম্বর: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small><span class="member-preview" role="note"><strong>'+escapeHtml(row.full_name)+'</strong><span>সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0)+'</span><span>'+escapeHtml(status)+' · '+escapeHtml(cycle)+'</span><span>'+officer+'</span></span>'+
+       '<small>সদস্য নম্বর: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small>'+
       (row.officer_name?'<small>'+officer+'</small>':'')+'</div></div></td>'+
       '<td data-label="এলাকা"><div>'+escapeHtml(row.area||'—')+'<small class="member-officer-detail">'+officer+'</small></div></td>'+
       '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
