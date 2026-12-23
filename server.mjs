@@ -2663,12 +2663,12 @@ function closingModuleFocus({todayClosed=false,monthClosed=false,yearClosed=fals
 }
 
 function officeSettingsControls(settings, action, extraClass, limitValue=settings.loan_application_limit ?? '') {
-  const toggle=(kind,label,on)=>permissionToggle(action,'office','',kind,label,on);
+  const toggle=(kind,label,on)=>permissionToggle(action,'office','',kind,label,on,on?'চালু':'বন্ধ');
   return '<section class="'+extraClass+'" id="office-configuration"><h2>অফিসের কনফিগারেশন</h2>'+
     '<div class="settings-line"><div>১টি পিসি মাল্টি-অফিসার মোড<small>কর্মকর্তা বদলের শর্টকাট এবং অনুমতিপ্রাপ্ত ম্যানেজার বা অ্যাডমিনের অন্য অফিসারের হয়ে আদায় এন্ট্রি।</small></div>'+
     toggle('shared_pc','মাল্টি-অফিসার মোড',settings.shared_pc_mode)+'</div>'+
-    '<div class="settings-line"><div>মোবাইল QR দিয়ে ছবি ও NID সিঙ্ক<small>অফিসের সুইচ চালু থাকলে কর্মকর্তার নিজের QR অনুমতিও প্রযোজ্য হবে।</small></div>'+
-    toggle('photo_sync','মোবাইল QR সিঙ্ক',settings.mobile_photo_sync)+'</div>'+
+    '<div class="settings-line"><div>ছবি ও NID সিঙ্ক<small>PC থেকে QR স্ক্যান করে অথবা ফোনে সরাসরি ক্যামেরা দিয়ে ছবি তুলুন। দুই পদ্ধতিতেই এই সুইচ ও অফিসারের ছবি সিঙ্কের অনুমতি চালু থাকতে হবে।</small></div>'+
+    toggle('photo_sync','ছবি ও NID সিঙ্ক',settings.mobile_photo_sync)+'</div>'+
     '<div class="settings-line"><label for="loan-cap">নতুন ঋণ আবেদনের সর্বোচ্চ সীমা (৳)</label>'+
     '<form class="settings-cap" action="'+action+'" method="post"><input type="hidden" name="permission_scope" value="office"><input type="hidden" name="permission_kind" value="loan_limit">'+
     '<input id="loan-cap" name="limit" inputmode="decimal" autocomplete="off" maxlength="15" value="'+escapeHtml(limitValue)+'" placeholder="সীমা নেই">'+
@@ -2726,12 +2726,9 @@ async function adminSettings(request,response,url,session) {
     (settings.has_photo?'<img src="/admin/officer/photo?id='+session.accountId+'" alt="">':'<span class="desk-avatar" aria-hidden="true">অ</span>')+
     '<span><strong>'+escapeHtml(settings.display_name || 'অ্যাডমিন')+'</strong><small>অ্যাডমিন</small></span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
-  const links=[['অফিসার ও পারমিশন',officerPermissionsPath],['সমিতির ক্যালেন্ডার','/office/calendar'],['প্রারম্ভিক হিসাব','/reports/opening-balances'],
-    ['দৈনিক, মাসিক ও বার্ষিক সমাপনী','/reports/closing'],['অডিট লগ','/reports/audit'],['আজকের কাজ','/office/admin-dashboard']];
   return send(response,status,renderWorkspace('সেটিংস ও কনফিগারেশন','admin-settings','admin',
     (message?'<p role="alert">'+message+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">সেটিংস সংরক্ষণ হয়েছে।</p>':'')+
-    officeSettingsControls(settings,adminSettingsPath,'admin-card admin-configuration',limitValue)+ '<section class="admin-card"><h2>নতুন সদস্যের ভর্তি ফি</h2><form method="post" action="'+adminSettingsPath+'"><label>টাকা<input name="admission_fee" required type="number" min=".01" max="999999.99" step=".01" value="'+escapeHtml(settings.admission_fee||'50')+'"></label>'+pinField('অ্যাডমিন PIN')+'<button>সংরক্ষণ করুন</button></form></section>'+
-    '<div class="admin-settings-grid">'+links.map(([label,href])=>'<a class="admin-card" href="'+href+'">'+label+'</a>').join('')+'</div>',
+    officeSettingsControls(settings,adminSettingsPath,'admin-card admin-configuration',limitValue)+ '<section class="admin-card"><h2>নতুন সদস্যের ভর্তি ফি</h2><form method="post" action="'+adminSettingsPath+'"><label>টাকা<input name="admission_fee" required type="number" min=".01" max="999999.99" step=".01" value="'+escapeHtml(settings.admission_fee||'50')+'"></label>'+pinField('অ্যাডমিন PIN')+'<button>সংরক্ষণ করুন</button></form></section>',
     {directory:{action:'',admin:true},deskSession}));
 }
 
@@ -3682,12 +3679,12 @@ const staffPermissionFields={desktop:'allow_desktop_collection',mobile:'allow_mo
 const primaryStaffPermissions=['desktop','photo'];
 const managerStaffPermissions=['assign'];
 
-function permissionToggle(action,scope,id,kind,label,on) {
+function permissionToggle(action,scope,id,kind,label,on,visibleLabel=label) {
   return '<form method="post" action="'+action+'">'+
     '<input type="hidden" name="permission_scope" value="'+scope+'"><input type="hidden" name="target" value="'+id+'">'+
     '<input type="hidden" name="permission_kind" value="'+kind+'"><input type="hidden" name="allowed" value="'+(on?'0':'1')+'">'+
     '<span class="permission-switch'+(on?' is-on':'')+'"><button type="submit" role="switch" aria-checked="'+Boolean(on)+'" aria-label="'+escapeHtml(label)+
-    '"><span class="desk-mode-indicator" aria-hidden="true"></span>'+escapeHtml(label)+'</button></span></form>';
+    '"><span class="desk-mode-indicator" aria-hidden="true"></span>'+escapeHtml(visibleLabel)+'</button></span></form>';
 }
 
 function officerPanel({error='',created='',createdId='',password='',temporaryNotice=null,accounts=[],settings={},operator={},accountId='',edit='',manage='',aux='',add=false,draft={},permissionsSaved=false} = {}) {

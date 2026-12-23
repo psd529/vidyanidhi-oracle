@@ -101,6 +101,17 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.match(dashboardHtml,/১ জন সদস্যের তথ্য বাকি/);
     assert.match(dashboardHtml,/প্রারম্ভিক হিসাব/);
     assert.match(dashboardHtml,/মোট স্থিতি → সদস্য মিল → খসড়া → পোস্ট/);
+    const settingsResponse=await fetch(running.origin+'/office/admin-dashboard?view=settings',{headers,redirect:'manual'});
+    assert.equal(settingsResponse.status,200);
+    const settingsHtml=await settingsResponse.text();
+    const settingsContent=settingsHtml.slice(settingsHtml.indexOf('id="office-configuration"'),settingsHtml.indexOf('</main>'));
+    assert.equal((settingsContent.match(/<form /g)||[]).length,4);
+    assert.match(settingsContent,/PC থেকে QR স্ক্যান করে অথবা ফোনে সরাসরি ক্যামেরা/);
+    assert.match(settingsContent,/role="switch" aria-checked="(?:true|false)" aria-label="ছবি ও NID সিঙ্ক"/);
+    assert.match(settingsContent,/name="permission_kind" value="shared_pc"/);
+    assert.match(settingsContent,/name="permission_kind" value="loan_limit"/);
+    assert.match(settingsContent,/name="admission_fee"/);
+    assert.doesNotMatch(settingsContent,/<a /,'Settings uses the existing navigation for other pages');
     const memberId=sql("SELECT id FROM vidyanidhi.members WHERE member_number='SETUP-1';");
     sql('UPDATE vidyanidhi.members SET admission_fee_due_bdt=NULL WHERE id='+memberId); // Legacy member fixture
     const preview=await fetch(running.origin+'/loans/new?id='+memberId+'&amount=10000&disburse=2026-12-18',
