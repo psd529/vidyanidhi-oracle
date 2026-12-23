@@ -105,11 +105,11 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
       assert.match(key, /^[a-f0-9]{64}$/, 'bearer key is 32 bytes');
       return key;
     };
-    const upload = async (key, bytes, side = '') => {
+    const upload = async (key, bytes, side = '', cookie = '') => {
       const form = new FormData();
       form.append('photo', new Blob([bytes], {type:'image/jpeg'}), 'photo.jpg');
       return fetch(running.origin + '/photo-transfer/phone?key=' + key + side, {
-        method:'POST', redirect:'manual', headers:{origin:running.origin}, body:form,
+        method:'POST', redirect:'manual', headers:{origin:running.origin,...(cookie?{cookie}:{})}, body:form,
       });
     };
     const status = async (key, cookie) => {
@@ -323,6 +323,31 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
       profileUpload.toString('hex'),'the NID never overwrites the profile photo');
     assert.doesNotMatch(await (await get('/photo-transfer?key='+memberQr,admin)).text(),/তথ্য পড়ুন/);
 
+    // The mobile profile flow uses the same authorized save, then opens NID
+    // directly in that session when the officer chooses the next step.
+    const mobileProfileStart=await fetch(running.origin+'/photo-transfer/start',{
+      method:'POST',redirect:'manual',headers:{origin:running.origin,cookie:admin,
+        'content-type':'application/x-www-form-urlencoded','user-agent':'Android Mobile'},
+      body:new URLSearchParams({kind:'member',id:memberId,profile_flow:'1'}),
+    });
+    assert.equal(mobileProfileStart.status,303);
+    const mobileProfileLocation=mobileProfileStart.headers.get('location');
+    assert.match(mobileProfileLocation,/^\/photo-transfer\/phone\?key=[a-f0-9]{64}&direct=1$/);
+    const mobileProfileKey=new URL(mobileProfileLocation,running.origin).searchParams.get('key');
+    assert.match(await (await get(mobileProfileLocation,admin)).text(),/প্রোফাইলের ছবি তুলুন/);
+    const mobileProfilePhoto=jpeg('mobile profile');
+    const mobileProfileResponse=await upload(mobileProfileKey,mobileProfilePhoto,'&direct=1&upload=profile',admin);
+    assert.equal(mobileProfileResponse.status,200);
+    assert.match(await mobileProfileResponse.text(),/NID-এর দুই পাশ তুলুন/);
+    assert.equal(sql("SELECT encode(photo_bytes,'hex') FROM vidyanidhi.members WHERE id="+memberId),
+      mobileProfilePhoto.toString('hex'));
+    const mobileProfileNext=await postForm('/photo-transfer/nid?key='+mobileProfileKey+'&direct=1',{},admin);
+    assert.equal(mobileProfileNext.status,303);
+    assert.equal(mobileProfileNext.headers.get('location'),mobileProfileLocation);
+    assert.equal((await upload(mobileProfileKey,documentFront,'&direct=1&upload=nid',admin)).status,303);
+    assert.equal((await upload(mobileProfileKey,documentBack,'&direct=1&side=back&upload=nid',admin)).status,200);
+    assert.match(await (await get(mobileProfileLocation,admin)).text(),/সদস্যের প্রোফাইলে ফিরুন/);
+
     // Expense QR feeds a draft receipt and does not expose it to other sessions.
     assert.equal((await postForm('/photo-transfer/start',{kind:'expense'},officer)).status,403);
     const expenseStart=await postForm('/photo-transfer/start',{kind:'expense'},admin);
@@ -424,6 +449,33 @@ test('QR photo transfers persist in the database across app restarts', {skip:!da
     assert.equal(dailyPage.status,200);
     assert.match(await dailyPage.text(),/দৈনিক আদায় · অফিসারভিত্তিক[\s\S]*<tfoot>/);
     assert.equal((await get('/reports/daily?day='+day+'&day='+day,manager)).status,400);
+    // Mobile registration opens the camera instead of a QR and completes
+    // both NID sides in the same logged-in browser.
+    const mobileStart = await postForm('/photo-transfer/start', {kind:'nid',id:'',direct:'1'}, admin);
+    assert.equal(mobileStart.status,303);
+    const mobileLocation=mobileStart.headers.get('location');
+    assert.match(mobileLocation,/^\/photo-transfer\/phone\?key=[a-f0-9]{64}&direct=1$/);
+    const mobileKey=new URL(mobileLocation,running.origin).searchParams.get('key');
+    assert.equal((await get(mobileLocation,manager)).status,403);
+    assert.equal((await get(mobileLocation)).status,403);
+    const cameraPage=await (await get(mobileLocation,admin)).text();
+    assert.match(cameraPage,/capture="environment"/);
+    assert.match(cameraPage,/NID-এর সামনের ছবি তুলুন/);
+    const mobileFront=await upload(mobileKey,jpeg('mobile front'),'&direct=1',admin);
+    assert.equal(mobileFront.status,303);
+    assert.match(mobileFront.headers.get('location'),/&direct=1&side=back$/);
+    assert.match(await (await get(mobileFront.headers.get('location'),admin)).text(),/NID-এর পেছনের ছবি তুলুন/);
+    const mobileBack=await upload(mobileKey,jpeg('mobile back'),'&direct=1&side=back',admin);
+    assert.equal(mobileBack.status,200);
+    const mobileComplete=await mobileBack.text();
+    assert.match(mobileComplete,/তথ্য পড়ুন/);
+    assert.match(mobileComplete,/alt="NID-এর সামনের ছবি"/);
+    assert.match(mobileComplete,/alt="NID-এর পেছনের ছবি"/);
+    assert.match(await (await get(mobileLocation,admin)).text(),/তথ্য পড়ুন/);
+    const pcStart=await postForm('/photo-transfer/start',{kind:'nid',id:''},admin);
+    assert.equal(pcStart.status,303);
+    assert.match(pcStart.headers.get('location'),/^\/photo-transfer\?key=[a-f0-9]{64}$/);
+
     // Cap: 100 live transfers refuse a new start with 429.
     sql('INSERT INTO vidyanidhi.staff_sessions(token_hash,society_id,staff_id,expires_at,temporary) ' +
       "SELECT lpad(to_hex(i),64,'0'),(SELECT id FROM vidyanidhi.societies)," + adminId +

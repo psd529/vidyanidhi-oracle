@@ -927,6 +927,9 @@ function protectOfficeForms() {
         (submitter?.getAttribute('formmethod') || form.method) !== 'post') return;
     const action = new URL(submitter?.getAttribute('formaction') || form.action, location.href);
     if (action.origin !== location.origin || action.pathname === '/logout') return;
+    if (action.pathname === '/photo-transfer/start' && form.elements.namedItem('direct')) {
+      form.elements.namedItem('direct').value = matchMedia('(max-width: 720px)').matches ? '1' : '';
+    }
     event.preventDefault();
     if (sending) return;
     sending = true;
@@ -3905,9 +3908,15 @@ async function quickAssignment(request,response,url) {
 }
 
 function photoQrButton(kind,id,label='মোবাইল দিয়ে ছবি তুলুন · QR',profileFlow=false,formId='') {
+  const mobileCamera = kind==='member' || kind==='nid';
+  const buttonLabel = mobileCamera
+    ? '<span class="photo-desktop-label">'+label+'</span><span class="photo-mobile-label">'+
+      (kind==='nid'?'NID-এর ছবি তুলুন':'ক্যামেরা খুলুন')+'</span>'
+    : label;
   return '<form'+(formId?' id="'+escapeHtml(formId)+'"':'')+' method="post" action="/photo-transfer/start"><input type="hidden" name="kind" value="'+kind+'">'+
     (profileFlow?'<input type="hidden" name="profile_flow" value="1">':'')+
-    '<input type="hidden" name="id" value="'+id+'"><button>'+label+'</button></form>';
+    (mobileCamera?'<input type="hidden" name="direct" value="">':'')+
+    '<input type="hidden" name="id" value="'+id+'"><button>'+buttonLabel+'</button></form>';
 }
 
 // Bearer keys are 32 random bytes; only their SHA-256 hash is stored, so
@@ -4108,6 +4117,28 @@ function phonePhotoPage(nid, side, uploadRoute, expense=false) {
       '<p id="phone-error" role="alert"></p><script>'+phonePhotoScript+'</script>','qr-phone-page');
 }
 
+function directPhotoComplete(transfer,key) {
+  const nid=transfer.kind==='nid';
+  const image='/photo-transfer/image?key='+key;
+  const profile='/members/profile?id='+transfer.id;
+  const photos='<div class="qr-preview"><figure><img src="'+image+'" alt="'+
+    (nid?'NID-এর সামনের ছবি':'সদস্যের ছবি')+'"></figure>'+
+    (nid?'<figure><img src="'+image+'&amp;side=back" alt="NID-এর পেছনের ছবি"></figure>':'')+'</div>';
+  let action;
+  if (transfer.profileFlow) {
+    action=(nid?'':'<form method="post" action="/photo-transfer/nid?key='+key+
+      '&amp;direct=1"><button>NID-এর দুই পাশ তুলুন</button></form>')+
+      '<p><a href="'+profile+'">সদস্যের প্রোফাইলে ফিরুন</a></p>';
+  } else {
+    const route=nid?'/members/nid?transfer='+key:profile+'&amp;transfer='+key;
+    action='<form method="post" action="'+route+'"><button>'+
+      (nid?'তথ্য পড়ুন':'এই ছবি সংরক্ষণ করুন')+'</button></form>';
+  }
+  return render('<h1>ছবি তোলা সম্পন্ন ✓</h1><p>'+
+    (transfer.profileFlow?'সদস্যের প্রোফাইলে যুক্ত হয়েছে।':'পূর্বরূপ যাচাই করে পরের ধাপে যান।')+
+    '</p>'+photos+action,'qr-phone-page');
+}
+
 function phoneProfileTransferComplete(phone,nid) {
   return render('<h1>পাঠানো হয়েছে ✓</h1><p>'+
     (nid?'NID-এর দুই পাশ সদস্যের ডকুমেন্টে যুক্ত হয়েছে।':
@@ -4193,7 +4224,9 @@ async function photoTransfer(request,response,url) {
     const key=await startPhotoTransfer(session,kind,id,profileFlow);
     if (!key) return send(response,429,render('<p>একটু পরে আবার চেষ্টা করুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     if(kind==='expense') return send(response,200,JSON.stringify({key}),'application/json; charset=utf-8');
-    return redirect(response,'/photo-transfer?key='+key);
+    const direct=(kind==='member'||kind==='nid') &&
+      (collectionDevice(request)==='mobile'||fields.get('direct')==='1');
+    return redirect(response,direct?'/photo-transfer/phone?key='+key+'&direct=1':'/photo-transfer?key='+key);
   }
   const key=url.searchParams.get('key');
   const transfer=await loadPhotoTransfer(key);
@@ -4209,18 +4242,21 @@ async function photoTransfer(request,response,url) {
     return send(response,403,render('<p>'+photoScopeMessage(transfer.kind)+'</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
   const ownSession = session && String(session.accountId)===transfer.staffId &&
     session.tokenHash===transfer.sessionTokenHash;
+  const direct=url.searchParams.get('direct')==='1' && ['member','nid'].includes(transfer.kind);
+  if (direct && !ownSession) return send(response,403,render('<p>যে সেশন থেকে ক্যামেরা খুলেছেন, সেখানে ফিরে যান।</p>'));
+  const phone='/photo-transfer/phone?key='+key+(direct?'&direct=1':'');
+  const next=direct?phone:'/photo-transfer?key='+key;
   const token=sqlText(photoTransferKeyHash(key));
   if(url.pathname==='/photo-transfer/nid'){
     if(!ownSession || !isFormPost(request) || !transfer.profileFlow)
       return send(response,403,render('<p>এই সদস্যের NID ধাপ খোলার অনুমতি নেই।</p>'));
-    if(transfer.kind==='nid')return redirect(response,'/photo-transfer?key='+key);
+    if(transfer.kind==='nid')return redirect(response,next);
     const changed=await query("UPDATE vidyanidhi.photo_transfers SET kind='nid',photo_bytes=NULL,photo_type=NULL,"+
       'thumb_token_hash=NULL WHERE token_hash='+token+" AND kind='member' AND profile_flow AND photo_bytes IS NOT NULL "+
       'AND consumed_at IS NULL AND expires_at>now() RETURNING token_hash;');
-    return changed?redirect(response,'/photo-transfer?key='+key):
+    return changed?redirect(response,next):
       send(response,409,render('<p>আগে প্রোফাইলের ছবি পাঠান, অথবা নতুন QR খুলুন।</p>'));
   }
-  const phone='/photo-transfer/phone?key='+key;
   if (url.pathname==='/photo-transfer/phone') {
     if(request.method==='GET'&&url.searchParams.get('phase')==='1'){
       return send(response,200,JSON.stringify({nid:transfer.profileFlow&&transfer.kind==='nid'}),'application/json; charset=utf-8');
@@ -4230,13 +4266,15 @@ async function photoTransfer(request,response,url) {
     const nid=transfer.kind==='nid';
     const side=url.searchParams.get('side')==='back'?'back':'front';
     if(nid && request.method==='GET' && side==='front' && transfer.hasPhoto && !transfer.hasBack) return redirect(response,phone+'&side=back');
+    if(request.method==='GET' && direct && (!nid?transfer.hasPhoto:transfer.hasBack))
+      return send(response,200,directPhotoComplete(transfer,key));
     if(request.method==='GET' && transfer.profileFlow && (!nid?transfer.hasPhoto:transfer.hasBack))
       return send(response,200,phoneProfileTransferComplete(phone,nid));
     if(nid && request.method==='GET' && transfer.hasBack) return send(response,200,render('<p>NID-এর দুই পাশ পৌঁছেছে। কম্পিউটারে নিবন্ধনের ফরম দেখুন।</p><p><a href="/office">অফিসে ফিরুন</a></p>'));
     if (nid ? (side==='back' ? !transfer.hasPhoto || transfer.hasBack : transfer.hasPhoto) : transfer.hasPhoto)
       return send(response,409,render('<p>এই ধাপের ছবি ইতিমধ্যে পাঠানো হয়েছে অথবা আগের ধাপ বাকি।</p><p><a href="'+phone+'">আবার চেষ্টা করুন</a> · <a href="/office">অফিসে ফিরুন</a></p>'));
     const expectedUpload=nid?'nid':'profile';
-    const uploadRoute=phone+(nid && side==='back'?'&amp;side=back':'')+
+    const uploadRoute=escapeHtml(phone)+(nid && side==='back'?'&amp;side=back':'')+
       (transfer.profileFlow?'&amp;upload='+expectedUpload:'');
     if (request.method==='GET') return send(response,200,phonePhotoPage(nid,side,uploadRoute,transfer.kind==='expense'));
     if (!sameOrigin(request)) return send(response,403,render('<p>অনুমোদন যাচাই করা যায়নি।</p><p><a href="'+uploadRoute+'">আবার চেষ্টা করুন</a></p>'));
@@ -4278,6 +4316,7 @@ async function photoTransfer(request,response,url) {
       update+' RETURNING token_hash;', {timeout:8000});
     if (!stored) return send(response,409,render('<p>এই ধাপের ছবি ইতিমধ্যে পাঠানো হয়েছে অথবা আগের ধাপ বাকি।</p><p><a href="'+phone+'">আবার চেষ্টা করুন</a> · <a href="/office">অফিসে ফিরুন</a></p>'));
     if(nid && side==='front') return redirect(response,phone+'&side=back');
+    if(direct)return send(response,200,directPhotoComplete(transfer,key));
     if(transfer.profileFlow)return send(response,200,phoneProfileTransferComplete(phone,nid));
     const thumb='<img class="phone-thumb" src="/photo-transfer/image?key='+key+'&amp;thumb='+thumbToken+'" alt="পাঠানো ছবি" width="160">';
     return send(response,200,render(thumb+(nid?'<p>NID-এর দুই পাশ পাঠানো হয়েছে। অফিসের কম্পিউটারে ফিরে পূর্বরূপ দেখে “তথ্য পড়ুন” চাপুন।</p>':'<p>ছবি পাঠানো হয়েছে। অফিসের কম্পিউটারে ফিরে পূর্বরূপ দেখে সংরক্ষণ করুন।</p>')));
@@ -4800,7 +4839,7 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     '</div></fieldset><fieldset data-step><legend>NID (ঐচ্ছিক)</legend><div class="member-fields">' +
     '<div class="member-field-wide"><p class="member-meta">NID এখন না থাকলে পরে প্রোফাইল থেকে যোগ করা যাবে।</p><label for="member-nid">NID নম্বর (ঐচ্ছিক)</label><input id="member-nid" name="nid" placeholder="১০, ১৩ বা ১৭ অঙ্ক" inputmode="numeric" maxlength="17" value="'+draftValue('nid')+'"'+feedback.nid.attributes+'>'+feedback.nid.text+'</div>'+
     '</div>'+(nidDocument?'':'<button class="profile-link" type="button" data-step-skip-nid hidden>এখন নয়, পরে দেব</button>')+
-    '<p>ফোন থেকে ছবি যুক্ত করতে <a href="/members/nid">QR দিয়ে শুরু করুন</a>। সদস্য সংরক্ষণের পরেও প্রোফাইল থেকে QR খোলা যাবে।</p>' +
+    '<p><span class="photo-desktop-label">ফোন থেকে ছবি যুক্ত করতে <a href="/members/nid">QR দিয়ে শুরু করুন</a>। সদস্য সংরক্ষণের পরেও প্রোফাইল থেকে QR খোলা যাবে।</span><span class="photo-mobile-label"><a href="/members/nid">ক্যামেরা দিয়ে NID তুলুন</a>। সদস্য সংরক্ষণের পরেও প্রোফাইল থেকে ছবি তোলা যাবে।</span></p>' +
     '</fieldset><fieldset data-step><legend>নমিনি ও আদায়ের অফিসার</legend><div class="member-fields"><div><label for="nominee-name">নমিনির পূর্ণ নাম</label><input id="nominee-name" name="nominee_name" maxlength="100" value="'+draftValue('nominee_name')+'" required></div>' +
     '<div><label for="nominee-relationship">সদস্যের সঙ্গে নমিনির সম্পর্ক</label><input id="nominee-relationship" name="nominee_relationship" maxlength="60" value="'+draftValue('nominee_relationship')+'" required></div>' +
     '<div><label for="nominee-mobile">নমিনির মোবাইল</label><input id="nominee-mobile" name="nominee_mobile" type="tel" value="'+draftValue('nominee_mobile')+'" inputmode="tel" maxlength="20" required'+feedback.nominee_mobile.attributes+'>'+feedback.nominee_mobile.text+'</div>' +
@@ -4825,7 +4864,7 @@ function memberPage(rows, term, canCreate, error = '', page = 1, canCollect = fa
     (error ? '<p role="alert">' + error + '</p>' : '') +
     (registrationNotice?'<p role="status">'+registrationNotice+'</p>':'')+
      '<div class="member-directory-stats"><div><small>সদস্য তালিকার মোট</small><strong>'+new Intl.NumberFormat('bn-BD').format(totalMembers)+' জন</strong></div>'+((role==='admin'||role==='manager'?officerOptions:[]).map(item=>'<div><small>'+escapeHtml(item.display_name||item.username)+' · '+officeRoles[item.role]+'</small><strong>'+new Intl.NumberFormat('bn-BD').format(Number(item.member_count)||0)+' জন সদস্য</strong></div>').join(''))+'</div>'+
-     (canCreate?'<section class="member-qr-promo"><div><h3>মোবাইল দিয়ে সদস্যের ছবি ও NID</h3><p>QR স্ক্যান করে ছবি তুলুন অথবা NID-এর দুই পাশ যুক্ত করুন।</p></div>'+photoQrButton('nid','')+'</section>':'')+
+     (canCreate?'<section class="member-qr-promo"><div><h3>মোবাইল দিয়ে সদস্যের ছবি ও NID</h3><p><span class="photo-desktop-label">QR স্ক্যান করে ছবি তুলুন অথবা NID-এর দুই পাশ যুক্ত করুন।</span><span class="photo-mobile-label">সরাসরি ক্যামেরা দিয়ে NID-এর দুই পাশ তুলুন।</span></p></div>'+photoQrButton('nid','')+'</section>':'')+
     '<div class="member-directory-tools"><form class="member-list-search" action="/members" method="get">'+
     (mine?'<input type="hidden" name="mine" value="1">':'')+(unassigned?'<input type="hidden" name="unassigned" value="1">':'')+
     (incomplete?'<input type="hidden" name="incomplete" value="1">':'')+(former?'<input type="hidden" name="former" value="1">':'')+'<label for="member-search">নাম বা সদস্য নম্বর খুঁজুন</label>'+

@@ -3313,3 +3313,9 @@ dialog.idle-lock .idle-lock-card {background:transparent;border:none;max-width:m
 /* Six admin KPIs: two even rows of three instead of five plus one orphan. */
 @media screen and (min-width:1200px){.admin-overview .admin-kpis:has(> :nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
 .calendar-week abbr{text-decoration:none}
+
+.photo-mobile-label { display: none; }
+@media (max-width: 720px) {
+  .photo-desktop-label { display: none; }
+  .photo-mobile-label { display: inline; }
+}
