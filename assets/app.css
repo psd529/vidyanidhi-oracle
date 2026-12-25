@@ -3401,18 +3401,62 @@ dialog.idle-lock .idle-lock-card {background:transparent;border:none;max-width:m
 .annual-trial tbody tr:last-child > * { border-bottom: 0; }
 .annual-empty { margin: 0; color: var(--muted); }
 
-.factory-reset-panel {
-  max-width: 46rem;
-  padding: clamp(1rem, 3vw, 1.5rem);
+.factory-reset-shell { max-width: 70rem; }
+.factory-reset-shell > p { margin: 0 0 1rem; }
+.factory-reset-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.factory-reset-panel, .factory-reset-impact > section {
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 1.6rem);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: white;
+  box-shadow: var(--shadow-1);
 }
-.factory-reset-panel fieldset { min-width: 0; margin: 0 0 1rem; border: 1px solid var(--line); }
-.factory-reset-panel label { display: block; overflow-wrap: anywhere; }
-.factory-reset-panel input:is([type="checkbox"],[type="radio"]) { width: auto; margin-inline-end: .45rem; }
-.factory-reset-panel input[type="password"] { max-width: 12rem; }
-.factory-reset-choices { max-height: 22rem; overflow: auto; }
+.factory-reset-impact { display: grid; gap: .85rem; }
+.factory-reset-impact > section:first-child { border-inline-start: .25rem solid var(--brand-accent); }
+.factory-reset-impact > section:last-child { border-inline-start: .25rem solid var(--brand-500); }
+.factory-reset-impact h3 { margin: 0 0 .4rem; font-size: 1rem; }
+.factory-reset-impact p { margin: 0; color: var(--muted); }
+.factory-reset-panel fieldset { min-width: 0; margin: 0 0 1rem; padding: 0; border: 0; }
+.factory-reset-panel legend { margin-bottom: .6rem; font-weight: 800; }
+.factory-reset-panel label { overflow-wrap: anywhere; }
+.factory-reset-panel input:is([type="checkbox"],[type="radio"]) { width: auto; margin: .12rem 0 0; accent-color: var(--brand-700); flex: none; }
+.factory-reset-scopes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.factory-reset-scopes label {
+  display: flex;
+  align-items: start;
+  gap: .55rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.factory-reset-scopes label:has(input:checked) { border-color: var(--brand-700); background: var(--brand-100); }
+.factory-reset-scopes small { display: block; margin-top: .2rem; color: var(--muted); }
+.factory-reset-choices { max-height: 15rem; overflow: auto; }
+.factory-reset-selection .factory-reset-choices { padding: .25rem .7rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.factory-reset-choices label { display: flex; align-items: start; gap: .6rem; padding: .55rem .15rem; cursor: pointer; }
+.factory-reset-choices label + label { border-top: 1px solid var(--line); }
+.factory-reset-selection:has(input[name="scope"][value="all"]:checked) .factory-reset-choices { display: none; }
+.factory-reset-summary { margin-bottom: .8rem; padding: .75rem 1rem; border-radius: var(--radius-sm); background: var(--brand-100); }
+.factory-reset-summary h2 { margin: 0; color: var(--brand-900); font-size: clamp(1.05rem, 2vw, 1.35rem); }
+.factory-reset-confirm > label { display: flex; gap: .55rem; align-items: start; }
+.factory-reset-confirm > label:has(input[type="password"]) { display: grid; }
+.factory-reset-confirm input[type="password"] { max-width: 12rem; margin: 0; }
+.factory-reset-pin-help { margin: .35rem 0 1rem; color: var(--muted); }
+.factory-reset-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
+.factory-reset-actions button { margin: 0; }
+
+@media (min-width: 58.001rem) {
+  .factory-reset-review .factory-reset-impact { grid-area: 1 / 2; }
+  .factory-reset-review .factory-reset-panel { grid-area: 1 / 1; }
+}
+@media (max-width: 58rem) {
+  .factory-reset-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 30rem) {
+  .factory-reset-scopes { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 74rem) {
   .annual-trial-totals dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }

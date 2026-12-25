@@ -4619,10 +4619,12 @@ async function factoryReset(request,response,url){
   const retained=membersReset
     ? 'সদস্য নম্বর, সদস্যপদের অবস্থা, বরাদ্দ, হিসাব, ঋণ, রসিদ ও অডিট ইতিহাস থাকবে।'
     : 'লগইন ইমেইল, পাসওয়ার্ড, পদ, অ্যাকাউন্টের সক্রিয় অবস্থা, সদস্য বরাদ্দ, হিসাব, ঋণ, রসিদ ও অডিট ইতিহাস থাকবে।';
+  const impact='<aside class="factory-reset-impact" aria-label="রিসেটের প্রভাব">'+
+    '<section><h3>যা রিসেট হবে</h3><p>'+effect+'</p></section>'+
+    '<section><h3>যা সংরক্ষিত থাকবে</h3><p>'+retained+'</p></section></aside>';
   const page=(status,content)=> {
-    response.setHeader('Cache-Control','no-store');
     return send(response,status,renderWorkspace(title,membersReset?'members':'officers','admin',
-      '<section class="factory-reset-panel"><p><a href="'+back+'">তালিকায় ফিরুন</a></p>'+content+'</section>'));
+      '<div class="factory-reset-shell"><p><a href="'+back+'">← তালিকায় ফিরুন</a></p>'+content+'</div>'));
   };
   const problem=(status,message)=>page(status,'<p role="alert">'+escapeHtml(message)+'</p><p><a href="'+path+'">নতুন করে শুরু করুন</a></p>');
 
@@ -4670,26 +4672,31 @@ async function factoryReset(request,response,url){
     return previewPage(pending);
   }
   if(session.pendingFactoryReset?.kind===kind)delete session.pendingFactoryReset;
-  return page(200,'<p>'+effect+'</p><p>'+retained+'</p>'+
-    (rows.length?'<form method="post" action="'+path+'"><input type="hidden" name="action" value="preview">'+
-      '<fieldset><legend>রিসেটের পরিধি</legend><label><input type="radio" name="scope" value="selected" checked> নির্বাচিত '+label+
-      '</label><label><input type="radio" name="scope" value="all"> সব '+label+' ('+bnNum(rows.length)+')</label></fieldset>'+
+  return page(200,'<div class="factory-reset-layout">'+
+    (rows.length?'<form class="factory-reset-panel factory-reset-selection" method="post" action="'+path+'"><input type="hidden" name="action" value="preview">'+
+      '<fieldset class="factory-reset-scopes"><legend>কোন রেকর্ডগুলো রিসেট করবেন?</legend>'+
+      '<label><input type="radio" name="scope" value="selected" checked><span><strong>নির্বাচিত '+label+'</strong><small>তালিকা থেকে রেকর্ড বাছুন</small></span></label>'+
+      '<label><input type="radio" name="scope" value="all"><span><strong>সব '+label+'</strong><small>'+bnNum(rows.length)+'টি রেকর্ড</small></span></label></fieldset>'+
       '<fieldset class="factory-reset-choices"><legend>নির্বাচিত রেকর্ডের তালিকা</legend>'+
       rows.map(row=>'<label><input type="checkbox" name="target" value="'+row.id+'"> '+recordLabel(row)+'</label>').join('')+
-      '</fieldset><button>পূর্বরূপ দেখুন</button></form>':'<p>রিসেট করার মতো কোনো রেকর্ড নেই।</p>'));
+      '</fieldset><div class="factory-reset-actions"><button type="submit">পূর্বরূপ দেখুন</button></div></form>':
+      '<section class="factory-reset-panel"><p>রিসেট করার মতো কোনো রেকর্ড নেই।</p></section>')+impact+'</div>');
 
   function recordLabel(row){
     return escapeHtml(row.label===row.reference?row.label:row.label+' · '+row.reference);
   }
 
   function previewPage(pending,status=200,error=''){
-    return page(status,(error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+
-      '<h2>'+(pending.scope==='all'?'সব ':'নির্বাচিত ')+label+' · '+bnNum(pending.rows.length)+'টি রেকর্ড</h2><p>'+effect+'</p><p>'+retained+'</p>'+
+    return page(status,'<div class="factory-reset-layout factory-reset-review">'+impact+'<section class="factory-reset-panel">'+
+      '<header class="factory-reset-summary"><h2>'+(pending.scope==='all'?'সব ':'নির্বাচিত ')+label+' · '+bnNum(pending.rows.length)+'টি রেকর্ড</h2></header>'+
+      (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+
       (pending.scope==='selected'?'<ul class="factory-reset-choices">'+pending.rows.map(row=>'<li>'+recordLabel(row)+'</li>').join('')+'</ul>':'')+
-      '<form method="post" action="'+path+'"><input type="hidden" name="action" value="commit">'+
+      '<form class="factory-reset-confirm" method="post" action="'+path+'"><input type="hidden" name="action" value="commit">'+
       '<input type="hidden" name="key" value="'+pending.key+'">'+pinField('অ্যাডমিন PIN')+
+      '<p class="factory-reset-pin-help">PIN প্রথমবার চালু করতে <a href="/office/staff-pins">স্টাফ ও PIN</a> থেকে নিজের PIN সেট করুন।</p>'+
       '<label><input type="checkbox" name="confirm" value="yes" required> নির্বাচিত পরিধির তথ্য স্থায়ীভাবে রিসেট করার বিষয়টি নিশ্চিত করছি</label>'+
-      '<button class="button-danger">Factory Reset করুন</button> <a href="'+path+'">বাতিল</a></form>');
+      '<div class="factory-reset-actions"><a href="'+path+'">বাতিল</a><button class="button-danger" type="submit">Factory Reset করুন</button></div>'+
+      '</form></section></div>');
   }
 }
 
