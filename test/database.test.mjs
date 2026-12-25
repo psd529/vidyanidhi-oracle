@@ -339,15 +339,31 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
         }
       }
       for(const [path,data] of [['/members/profile?id='+first,{}],['/admin/officer?id='+ownId,{display_name:'Unauthorized'}],
-        [panelPath,{account_action:'disable',account_target:ownId,confirm:'yes'}],['/photo-transfer/start',{kind:'officer',id:ownId}]]){
+        [panelPath,{account_action:'disable',account_target:ownId,confirm:'yes'}],
+        [panelPath,{account_action:'delete',account_target:ownId,confirm:'yes'}],['/photo-transfer/start',{kind:'officer',id:ownId}]]){
         const response=await postForm(path,data,roleHeaders);
         assert.equal(response.status,403,path);
         await response.arrayBuffer();
       }
       const panel=await fetch(running.origin+panelPath,{headers:roleHeaders,redirect:'manual'});
       assert.equal(panel.status,403); await panel.arrayBuffer();
+      for(const kind of ['members','officers']){
+        const path='/office/admin/factory-reset?kind='+kind;
+        assert.equal((await fetch(running.origin+path,{headers:roleHeaders,redirect:'manual'})).status,403);
+        assert.equal((await postForm(path,{action:'commit',pin:'4832'},roleHeaders)).status,403);
+      }
     };
     await deniedEdits(managerHeaders,from);
+    const unusedOfficer=sql("INSERT INTO vidyanidhi.staff_accounts(society_id,username,password_hash,role,enabled,password_change_required) VALUES ("+societyId+",'delete-fixture@example.test','fixture','credit_officer',false,false) RETURNING id;");
+    const deleteOfficer=actor=>'SELECT vidyanidhi.delete_officer_account('+societyId+','+actor+','+unusedOfficer+",'delete-fixture@example.test');";
+    const testMember=newMember('DELETE-FIXTURE');
+    const deleteMember=actor=>'SELECT vidyanidhi.delete_member_profile('+societyId+','+actor+','+testMember+",'DELETE-FIXTURE');";
+    assert.throws(()=>sql(deleteOfficer(from)),/Admin only/);
+    assert.throws(()=>sql(deleteMember(from)),/Admin only/);
+    assert.throws(()=>sql('SELECT vidyanidhi.delete_member_profile('+societyId+','+account+','+first+",'MANAGER-SCOPE-1');"),/foreign key constraint/);
+    assert.equal(sql(deleteMember(account)),'t');
+    assert.equal(sql(deleteOfficer(account)),'t');
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.audit_events WHERE event_type='officer_deleted' AND target='"+unusedOfficer+"';"),'1');
     const dashboardWithRestrictedLinks=async(headers,staffId,keys,memberAssignment=false)=>{
       const original=keys.filter(key=>sql("SELECT vidyanidhi.has_permission("+societyId+","+staffId+",'"+key+"')")==='t');
       try {
@@ -478,6 +494,45 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const handoverOut=await fetch(running.origin+'/logout',{method:'POST',redirect:'manual',
       headers:{cookie:handoverCookie,origin:running.origin}});
     assert.equal(handoverOut.status,303);
+    const memberResetPath='/office/admin/factory-reset?kind=members';
+    const officerResetPath='/office/admin/factory-reset?kind=officers';
+    const resetPreview=async(path,scope,target)=>{
+      const preview=await postForm(path,{action:'preview',scope,...(target?{target}:{})},controlHeaders);
+      assert.equal(preview.status,200);
+      return (await preview.text()).match(/name="key" value="([^"]+)"/)[1];
+    };
+    const resetCommit=(path,key,pin='4832')=>postForm(path,{action:'commit',key,pin,confirm:'yes'},controlHeaders);
+    const historicalTables=['journal_entries','journal_lines','member_collections','loan_applications','member_assignments'];
+    const historicalCounts=historicalTables.map(table=>sql('SELECT count(*) FROM vidyanidhi.'+table));
+    const auditCutoff=sql('SELECT max(id) FROM vidyanidhi.audit_events');
+    const previousAuditCount=sql('SELECT count(*) FROM vidyanidhi.audit_events');
+    sql("UPDATE vidyanidhi.members SET full_name='Private name',national_id='1111111111',photo_type='image/png',photo_bytes=decode('00','hex') WHERE id="+first);
+    sql("UPDATE vidyanidhi.members SET full_name='Other private name' WHERE id="+second);
+    sql("INSERT INTO vidyanidhi.member_identity_documents(society_id,member_id,front_type,front_bytes,back_type,back_bytes) VALUES ("+societyId+","+first+",'image/png',decode('00','hex'),'image/png',decode('00','hex'));");
+    const selectedMemberKey=await resetPreview(memberResetPath,'selected',first);
+    assert.equal((await resetCommit(memberResetPath,selectedMemberKey,'0000')).status,403);
+    assert.equal(sql('SELECT full_name FROM vidyanidhi.members WHERE id='+first),'Private name');
+    assert.equal((await resetCommit(memberResetPath,selectedMemberKey)).status,200);
+    assert.equal(sql('SELECT full_name FROM vidyanidhi.members WHERE id='+first),'সদস্য MANAGER-SCOPE-1');
+    assert.equal(sql('SELECT (national_id IS NULL AND photo_bytes IS NULL) FROM vidyanidhi.members WHERE id='+first),'t');
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.member_identity_documents WHERE member_id='+first),'0');
+    assert.equal(sql('SELECT full_name FROM vidyanidhi.members WHERE id='+second),'Other private name');
+    assert.equal((await resetCommit(memberResetPath,selectedMemberKey)).status,409);
+    assert.equal((await resetCommit(memberResetPath,await resetPreview(memberResetPath,'all'))).status,200);
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.members WHERE full_name<>'সদস্য '||member_number"),'0');
+
+    sql("UPDATE vidyanidhi.staff_accounts SET display_name='Private officer',allow_photo_sync=false WHERE id IN("+supervisedId+","+managerId+");");
+    assert.equal((await resetCommit(officerResetPath,await resetPreview(officerResetPath,'selected',supervisedId))).status,200);
+    assert.equal(sql('SELECT (display_name IS NULL AND pin_hash IS NULL AND allow_photo_sync) FROM vidyanidhi.staff_accounts WHERE id='+supervisedId),'t');
+    assert.equal(sql('SELECT display_name FROM vidyanidhi.staff_accounts WHERE id='+managerId),'Private officer');
+    assert.equal((await resetCommit(officerResetPath,await resetPreview(officerResetPath,'all'))).status,200);
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.staff_accounts WHERE role IN ('manager','credit_officer') AND display_name IS NOT NULL"),'0');
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.staff_accounts WHERE role='admin' AND pin_hash IS NOT NULL"),'1');
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.audit_events WHERE event_type='member_factory_reset' AND target='"+first+"'"),'2');
+    assert.equal(sql("SELECT count(*) FROM vidyanidhi.audit_events WHERE event_type='officer_factory_reset' AND target='"+supervisedId+"'"),'2');
+    assert.equal(sql('SELECT count(*) FROM vidyanidhi.audit_events WHERE id<='+auditCutoff),previousAuditCount);
+    assert.deepEqual(historicalTables.map(table=>sql('SELECT count(*) FROM vidyanidhi.'+table)),historicalCounts);
+
     const controlLogout=await postForm('/logout',{},controlHeaders);
     assert.equal(controlLogout.status,303);
     await controlLogout.arrayBuffer();

@@ -3674,6 +3674,7 @@ function canCollectFrom(request,access) {
 }
 
 const officerPermissionsPath='/office/admin/officers-permissions';
+const factoryResetPath='/office/admin/factory-reset';
 const staffPermissionFields={desktop:'allow_desktop_collection',mobile:'allow_mobile_collection',photo:'allow_photo_sync',
   collection:'can_collect_members',register:'can_register_members',assign:'can_manage_assignments'};
 const primaryStaffPermissions=['desktop','photo'];
@@ -3728,13 +3729,15 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
     const form=(action,confirmText,button)=>'<form method="post" action="'+officerPermissionsPath+'">'+
       '<input type="hidden" name="account_action" value="'+action+'"><input type="hidden" name="account_target" value="'+account.id+'">'+
       (action==='disable'?'<label>সদস্য স্থানান্তর<select name="replacement"><option value="">কোনো বরাদ্দ নেই</option>'+accounts.filter(o=>o.enabled&&!o.password_change_required&&o.id!==account.id).map(o=>'<option value="'+o.id+'">'+escapeHtml(staffLabel(o))+'</option>').join('')+'</select></label>'+pinField('অ্যাডমিন PIN'):'')+
+      (action==='delete'?'<label>অফিসারের ইমেইল লিখে নিশ্চিত করুন<input type="email" name="confirm_email" required maxlength="254"></label>'+pinField('অ্যাডমিন PIN'):'')+
       '<label><input type="checkbox" name="confirm" value="yes" required> '+confirmText+'</label><button>'+button+'</button></form>';
     return '<section class="account-actions"><h3>অ্যাকাউন্ট ও পাসওয়ার্ড</h3>'+(account.enabled?
       '<p>পাসওয়ার্ড ভুলে গেলে নতুন অস্থায়ী পাসওয়ার্ড দিন — প্রথম লগইনে তিনি নিজের পাসওয়ার্ড বসাবেন।</p>'+
       form('reset_password','বুঝেছি — পুরোনো পাসওয়ার্ড আর চলবে না, তাঁকে আবার লগইন করতে হবে','নতুন অস্থায়ী পাসওয়ার্ড দিন')+
       form('disable','বুঝেছি — তিনি আর লগইন করতে পারবেন না','অ্যাকাউন্ট নিষ্ক্রিয় করুন'):
       '<p>অ্যাকাউন্ট নিষ্ক্রিয় আছে — তিনি লগইন করতে পারছেন না। পাসওয়ার্ড রিসেটের আগে সক্রিয় করুন।</p>'+
-      form('enable','বুঝেছি — তিনি আবার লগইন করতে পারবেন','অ্যাকাউন্ট সক্রিয় করুন'))+'</section>';
+      form('enable','বুঝেছি — তিনি আবার লগইন করতে পারবেন','অ্যাকাউন্ট সক্রিয় করুন')+
+      form('delete','স্থায়ীভাবে মুছে ফেলার বিষয়টি নিশ্চিত করছি','অফিসার অ্যাকাউন্ট মুছুন'))+'</section>';
   }
   const emailFeedback=fieldError('office-email',draft.errors?.email);
   const nameFeedback=fieldError('officer-name',draft.errors?.name);
@@ -3762,6 +3765,7 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
     '<form method="post" action="/logout"><button>লগ আউট</button></form>':'';
   return renderWorkspace('অফিসার ও পারমিশন','officers','admin',
     '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
+    '<p><a class="permission-action" href="'+factoryResetPath+'?kind=officers">অফিসার Factory Reset</a></p>'+
     (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+
     ((confirmation||form||aux||editor||management)?'<div class="permissions-roster-layout">'+table+
       '<div class="permissions-side-panel">'+confirmation+form+aux+editor+management+'</div></div>':table),
@@ -4583,11 +4587,110 @@ function pendingTemporaryNotice(session, id) {
   return pending;
 }
 
-async function verifyControlPin(request,session,fields){
+async function checkControlPin(request,session,fields){
   const scope=enabledPinAccount+" AND role='admin'";
   const [password,stored,locked]=(await query('SELECT password_hash,pin_hash,pin_locked_until>now() FROM vidyanidhi.staff_accounts WHERE '+scope+' AND id='+session.accountId)).split('|');
-  if(!stored||locked==='t')return locked==='t'?pinLocked:'আগে অ্যাডমিন PIN সেট করুন।';
-  return (await checkStaffPin(request,session.accountId,readPin(fields),stored,password,'',scope)).error||'';
+  if(!stored||locked==='t')return {error:locked==='t'?pinLocked:'আগে অ্যাডমিন PIN সেট করুন।'};
+  return checkStaffPin(request,session.accountId,readPin(fields),stored,password,'',scope);
+}
+
+async function verifyControlPin(request,session,fields){
+  return (await checkControlPin(request,session,fields)).error||'';
+}
+
+async function factoryReset(request,response,url){
+  const session=activeSession(request);
+  if(!session)return redirect(response,'/login');
+  const access=await officerAccess(session);
+  if(!access)return redirect(response,'/login');
+  if(session.temporary||access.temporary)return redirect(response,'/password/change');
+  if(access.role!=='admin')return send(response,403,render('<p>Factory Reset শুধু অ্যাডমিন করতে পারবেন।</p>'));
+
+  const kind=url.searchParams.get('kind');
+  if(!['members','officers'].includes(kind))return send(response,400,render('<p>সদস্য অথবা অফিসার বেছে নিন।</p>'));
+  const membersReset=kind==='members';
+  const label=membersReset?'সদস্য':'অফিসার';
+  const path=factoryResetPath+'?kind='+kind;
+  const back=membersReset?'/members':officerPermissionsPath;
+  const title=label+' Factory Reset';
+  const effect=membersReset
+    ? 'নাম সদস্য নম্বর দিয়ে প্রতিস্থাপিত হবে। ফোন, ঠিকানা, এলাকা, জন্মতারিখ, অভিভাবক, নমিনি, ছবি ও NID তথ্য মুছে যাবে।'
+    : 'প্রোফাইলের নাম ও ছবি, তত্ত্বাবধায়ক ম্যানেজারের সেটিং ও PIN মুছে যাবে। অনুমতি পদের ডিফল্টে ফিরবে। অফিসারকে আবার লগইন করতে হবে।';
+  const retained=membersReset
+    ? 'সদস্য নম্বর, সদস্যপদের অবস্থা, বরাদ্দ, হিসাব, ঋণ, রসিদ ও অডিট ইতিহাস থাকবে।'
+    : 'লগইন ইমেইল, পাসওয়ার্ড, পদ, অ্যাকাউন্টের সক্রিয় অবস্থা, সদস্য বরাদ্দ, হিসাব, ঋণ, রসিদ ও অডিট ইতিহাস থাকবে।';
+  const page=(status,content)=> {
+    response.setHeader('Cache-Control','no-store');
+    return send(response,status,renderWorkspace(title,membersReset?'members':'officers','admin',
+      '<section class="factory-reset-panel"><p><a href="'+back+'">তালিকায় ফিরুন</a></p>'+content+'</section>'));
+  };
+  const problem=(status,message)=>page(status,'<p role="alert">'+escapeHtml(message)+'</p><p><a href="'+path+'">নতুন করে শুরু করুন</a></p>');
+
+  const fields=request.method==='POST'&&isFormPost(request)?await readForm(request,128*1024):null;
+  if(request.method==='POST'&&!fields)return problem(400,'সঠিক রিসেট ফর্ম পাঠান।');
+  if(fields?.get('action')==='commit'){
+    const pending=session.pendingFactoryReset;
+    if(!pending||pending.kind!==kind||pending.key!==fields.get('key')||pending.expires<=Date.now())
+      return problem(409,'পূর্বরূপের মেয়াদ শেষ হয়েছে। আবার নির্বাচন করুন।');
+    if(fields.get('confirm')!=='yes')return problem(400,'রিসেট নিশ্চিত করুন।');
+    if(!(await acquireCheckSlot()))return previewPage(pending,429,'একটু পরে আবার চেষ্টা করুন।');
+    let checked;
+    try { checked=await checkControlPin(request,session,fields); }
+    finally { releaseCheckSlot(); }
+    if(checked.error)return previewPage(pending,403,checked.error);
+    if(session.pendingFactoryReset!==pending)return problem(409,'নির্বাচন বদলেছে। আবার পূর্বরূপ দেখুন।');
+    delete session.pendingFactoryReset;
+    try {
+      const count=await query('SELECT vidyanidhi.factory_reset('+[
+        singleSociety,session.accountId,sqlText(session.tokenHash),sqlText(checked.hash),sqlText(kind),
+        'ARRAY['+pending.rows.map(row=>row.id).join(',')+']::bigint[]'
+      ].join(',')+');',{timeout:30000,statementTimeoutMs:25000});
+      return page(200,'<p role="status">'+bnNum(count)+'টি রেকর্ড রিসেট হয়েছে।</p>');
+    } catch(error){
+      if(error.databaseCode==='42501')return problem(403,'অ্যাডমিনের সেশন বা PIN বদলেছে।');
+      if(error.databaseCode==='22023')return problem(409,'রেকর্ডের তালিকা বদলেছে। আবার নির্বাচন করুন।');
+      throw error;
+    }
+  }
+
+  const source=membersReset
+    ? 'SELECT id::text AS id,member_number AS reference,full_name AS label FROM vidyanidhi.members WHERE society_id='+singleSociety+' ORDER BY member_number,id'
+    : "SELECT id::text AS id,username AS reference,coalesce(display_name,username) AS label FROM vidyanidhi.staff_accounts WHERE society_id="+singleSociety+" AND role IN ('manager','credit_officer') ORDER BY username,id";
+  const rows=JSON.parse(await query("SELECT coalesce(json_agg(r),'[]'::json) FROM ("+source+') r;'));
+  if(fields){
+    const scope=fields.get('scope');
+    const ids=new Set(fields.getAll('target'));
+    if(fields.get('action')!=='preview'||!['selected','all'].includes(scope))
+      return problem(400,'রিসেটের পরিধি বেছে নিন।');
+    const selected=scope==='all'?rows:rows.filter(row=>ids.has(row.id));
+    if(!selected.length||(scope==='selected'&&selected.length!==ids.size))
+      return problem(400,'তালিকা থেকে সঠিক রেকর্ড বেছে নিন।');
+    const pending={kind,scope,rows:selected,key:randomUUID(),expires:Date.now()+5*60*1000};
+    session.pendingFactoryReset=pending;
+    return previewPage(pending);
+  }
+  if(session.pendingFactoryReset?.kind===kind)delete session.pendingFactoryReset;
+  return page(200,'<p>'+effect+'</p><p>'+retained+'</p>'+
+    (rows.length?'<form method="post" action="'+path+'"><input type="hidden" name="action" value="preview">'+
+      '<fieldset><legend>রিসেটের পরিধি</legend><label><input type="radio" name="scope" value="selected" checked> নির্বাচিত '+label+
+      '</label><label><input type="radio" name="scope" value="all"> সব '+label+' ('+bnNum(rows.length)+')</label></fieldset>'+
+      '<fieldset class="factory-reset-choices"><legend>নির্বাচিত রেকর্ডের তালিকা</legend>'+
+      rows.map(row=>'<label><input type="checkbox" name="target" value="'+row.id+'"> '+recordLabel(row)+'</label>').join('')+
+      '</fieldset><button>পূর্বরূপ দেখুন</button></form>':'<p>রিসেট করার মতো কোনো রেকর্ড নেই।</p>'));
+
+  function recordLabel(row){
+    return escapeHtml(row.label===row.reference?row.label:row.label+' · '+row.reference);
+  }
+
+  function previewPage(pending,status=200,error=''){
+    return page(status,(error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+
+      '<h2>'+(pending.scope==='all'?'সব ':'নির্বাচিত ')+label+' · '+bnNum(pending.rows.length)+'টি রেকর্ড</h2><p>'+effect+'</p><p>'+retained+'</p>'+
+      (pending.scope==='selected'?'<ul class="factory-reset-choices">'+pending.rows.map(row=>'<li>'+recordLabel(row)+'</li>').join('')+'</ul>':'')+
+      '<form method="post" action="'+path+'"><input type="hidden" name="action" value="commit">'+
+      '<input type="hidden" name="key" value="'+pending.key+'">'+pinField('অ্যাডমিন PIN')+
+      '<label><input type="checkbox" name="confirm" value="yes" required> নির্বাচিত পরিধির তথ্য স্থায়ীভাবে রিসেট করার বিষয়টি নিশ্চিত করছি</label>'+
+      '<button class="button-danger">Factory Reset করুন</button> <a href="'+path+'">বাতিল</a></form>');
+  }
 }
 
 async function adminOfficers(request, response, url) {
@@ -4647,7 +4750,7 @@ async function adminOfficers(request, response, url) {
         delete session.pendingTemporary;
         return redirect(response, officerPermissionsPath);
       }
-      if (!['reset_password','disable','enable'].includes(action) || !validRecordId(target)) {
+      if (!['reset_password','disable','enable','delete'].includes(action) || !validRecordId(target)) {
         return officerPanelError(session,response,400,'সঠিক অফিসার ও কাজ বেছে নিন।',{edit:target});
       }
       if (target===session.accountId) {
@@ -4661,6 +4764,22 @@ async function adminOfficers(request, response, url) {
         session.accountId+" AND a.society_id=s.society_id AND a.role='admin' AND a.enabled AND NOT a.password_change_required);");
       if (!existing) return officerPanelError(session,response,404,'অফিসার পাওয়া যায়নি।');
       const [targetEmail,targetEnabled]=existing.split('|');
+      if (action==='delete') {
+        if(targetEnabled==='t')return officerPanelError(session,response,409,'আগে অফিসার অ্যাকাউন্ট নিষ্ক্রিয় করুন।',{manage:target});
+        if(fields.get('confirm_email')?.trim().toLowerCase()!==targetEmail)
+          return officerPanelError(session,response,400,'অফিসারের ইমেইল মেলেনি।',{manage:target});
+        const problem=await verifyControlPin(request,session,fields);
+        if(problem)return officerPanelError(session,response,403,problem,{manage:target});
+        try {
+          const deleted=await query('SELECT vidyanidhi.delete_officer_account('+[singleSociety,session.accountId,target,sqlText(targetEmail)].join(',')+');');
+          if(deleted==='t')return redirect(response,officerPermissionsPath);
+          return officerPanelError(session,response,409,'অফিসারের অ্যাকাউন্ট বদলেছে। আবার দেখে চেষ্টা করুন।',{manage:target});
+        } catch(error) {
+          if(error.databaseCode==='42501')return send(response,403,render('<p>শুধু অ্যাডমিন অফিসার মুছতে পারবেন।</p>'));
+          if(error.databaseCode!=='23503')throw error;
+          return officerPanelError(session,response,409,'এই অফিসারের সঙ্গে সদস্য, হিসাব বা অডিট ইতিহাস যুক্ত আছে। অ্যাকাউন্ট নিষ্ক্রিয় অবস্থায় রাখুন।',{manage:target});
+        }
+      }
       if (action==='reset_password' && targetEnabled!=='t') {
         return officerPanelError(session,response,409,'নিষ্ক্রিয় অফিসারের পাসওয়ার্ড রিসেট করা যাবে না — আগে অ্যাকাউন্ট সক্রিয় করুন।',{edit:target});
       }
@@ -5137,6 +5256,7 @@ async function memberProfile(request,response,url) {
       const deleted=await query('SELECT vidyanidhi.delete_member_profile('+singleSociety+','+session.accountId+','+id+','+sqlText(number)+');');
       return deleted==='t'?redirect(response,'/members?deleted=1'):send(response,409,render('<p>নম্বর বা অনুমতি মিলেনি।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     } catch(error){
+      if(error.databaseCode==='42501')return send(response,403,render('<p>শুধু অ্যাডমিন সদস্য মুছতে পারবেন।</p>'));
       if(error.databaseCode!=='23503') throw error;
       return send(response,409,render('<p>এই সদস্যের হিসাব, ঋণ বা দায়িত্বের ইতিহাস আছে। সদস্যপদ বন্ধ করে রেকর্ড সংরক্ষণ করুন।</p><a href="'+path+'">প্রোফাইলে ফিরুন</a>'));
     }
@@ -5800,6 +5920,7 @@ function renderMemberDirectory(rows, access, options) {
     '</span><nav aria-label="সদস্য তালিকার পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+
     pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'পরের ›'):'')+'</nav></div>';
   const misc = (canRegister?'<a href="/members/nid">NID ফাইল আপলোড</a>':'')+
+    (role==='admin'?' · <a href="'+factoryResetPath+'?kind=members">সদস্য Factory Reset</a>':'')+
     (role==='admin'?' · <a href="/members/import">পুরোনো সদস্য যোগ</a> · <a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a> · <a href="'+href({former:filters.former?'':'1'})+'">'+(filters.former?'সক্রিয় সদস্য':'পুরোনো অবস্থা')+'</a>':'')+
     (role==='manager'?' <a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>':'');
   const headers = ['সদস্য নং','নাম','এলাকা','সঞ্চয়','ঋণ বাকি','অবস্থা','কাজ'];
@@ -9706,7 +9827,8 @@ async function loanRoutes(request, response, url) {
 
 
 const auditLabels = {
-  member_status_changed: 'সদস্যের অবস্থা পরিবর্তন', member_deleted:'সদস্য স্থায়ীভাবে মুছা হয়েছে',
+  member_status_changed: 'সদস্যের অবস্থা পরিবর্তন', member_deleted:'সদস্য স্থায়ীভাবে মুছা হয়েছে', officer_deleted:'অফিসার স্থায়ীভাবে মুছে ফেলা হয়েছে',
+  member_factory_reset:'সদস্যের ব্যক্তিগত তথ্য রিসেট', officer_factory_reset:'অফিসারের প্রোফাইল ও সেটিং রিসেট',
   collection_recorded: 'আদায় নথিভুক্ত', savings_posted: 'সঞ্চয় পোস্ট',
   loan_submitted: 'ঋণ আবেদন জমা', loan_approved: 'ঋণ আবেদন অনুমোদন',
   loan_second_approved: 'ঋণের দ্বিতীয় অনুমোদন', loan_rejected: 'ঋণ আবেদন নাকচ', cash_closed: 'দিনের নগদ সমাপনী',
@@ -9792,7 +9914,7 @@ async function auditLog(request, response, url) {
     'FROM vidyanidhi.audit_events e JOIN vidyanidhi.staff_accounts o ON (o.society_id,o.id)=(e.society_id,e.actor_id)',
     'JOIN vidyanidhi.staff_accounts actor ON actor.society_id=e.society_id AND actor.id=' + session.accountId,
     "WHERE actor.enabled AND NOT actor.password_change_required AND actor.role IN ('admin','manager') AND actor.society_id=" + singleSociety,
-    memberOnly?"AND e.event_type IN ('member_status_changed','member_deleted')":'',
+    memberOnly?"AND e.event_type IN ('member_status_changed','member_deleted','member_factory_reset')":'',
     actorFilter?'AND e.actor_id='+actorFilter:'',
     eventFilter?'AND e.event_type='+sqlText(eventFilter):'',
     auditDay?"AND e.event_at>=("+auditDaySql+"::timestamp AT TIME ZONE 'Asia/Dhaka') AND e.event_at<(("+auditDaySql+"+1)::timestamp AT TIME ZONE 'Asia/Dhaka')":'',
@@ -10342,6 +10464,8 @@ const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, as
           return send(response,403,render('<p>এই কাজের অনুমতি নেই।</p>'));
       }
     }
+    if(url.pathname===factoryResetPath && ['GET','POST'].includes(request.method))
+      return await factoryReset(request,response,url);
     if(url.pathname==='/office/staff-pins' && ['GET','POST'].includes(request.method))
       return await staffPins(request,response,session);
     if ([officerPermissionsPath,'/admin/officers','/admin/permissions'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {

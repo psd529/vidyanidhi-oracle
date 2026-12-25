@@ -3401,6 +3401,19 @@ dialog.idle-lock .idle-lock-card {background:transparent;border:none;max-width:m
 .annual-trial tbody tr:last-child > * { border-bottom: 0; }
 .annual-empty { margin: 0; color: var(--muted); }
 
+.factory-reset-panel {
+  max-width: 46rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: white;
+}
+.factory-reset-panel fieldset { min-width: 0; margin: 0 0 1rem; border: 1px solid var(--line); }
+.factory-reset-panel label { display: block; overflow-wrap: anywhere; }
+.factory-reset-panel input:is([type="checkbox"],[type="radio"]) { width: auto; margin-inline-end: .45rem; }
+.factory-reset-panel input[type="password"] { max-width: 12rem; }
+.factory-reset-choices { max-height: 22rem; overflow: auto; }
+
 @media (max-width: 74rem) {
   .annual-trial-totals dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
