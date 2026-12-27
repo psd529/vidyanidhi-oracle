@@ -3467,3 +3467,26 @@ dialog.idle-lock .idle-lock-card {background:transparent;border:none;max-width:m
 @media (max-width: 38rem) {
   .annual-period dl { grid-template-columns: minmax(0, 1fr); }
 }
+
+@media(max-width:900px){
+  .video-member-directory .directory-person small{display:block}
+  .video-member-directory .directory-table .member-officer-detail{display:none}
+}
+@media(max-width:720px){
+  .video-member-directory .directory-table td.member-number-cell{display:none}
+  .video-member-directory .directory-table td[data-label="নাম"]{display:block}
+  .video-member-directory .directory-table td[data-label="নাম"]::before{display:none}
+}
+.mobile-menu-heading{touch-action:none}
+@media (max-width:600px){
+  .report-audit-filters .report-audit-form{
+    display:grid;align-items:end;grid-template-columns:minmax(0,1fr) auto;gap:.45rem .65rem;width:100%;
+  }
+  .report-audit-filters .report-audit-label{grid-column:1/-1;overflow-wrap:normal}
+  .report-audit-filters .report-audit-form :is(input,button){margin:0;min-width:0}
+  .report-audit-filters .report-audit-form input{width:100%}
+}
+@media screen and (max-width:720px){
+  .report-sheet .table-scroll th:first-child{min-width:8rem;overflow-wrap:normal}
+  .report-sheet .table-scroll thead th{white-space:nowrap}
+}

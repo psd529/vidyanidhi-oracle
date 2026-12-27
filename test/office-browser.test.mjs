@@ -1085,7 +1085,7 @@ test('M3 ring + tab VT names and M8 swipe sheet (keyboard, touch-drag, reduced, 
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.collect-sheet').open);
     // Swipe right on the row: green reveal follows, release opens the sheet.
-    const cell = page.locator('tr[data-collect-href] td').first();
+    const cell = page.locator('tr[data-collect-href] td:visible').first();
     await cell.evaluate(n => n.scrollIntoView({block:'center'}));
     await page.waitForTimeout(300);
     const box = await cell.boundingBox();

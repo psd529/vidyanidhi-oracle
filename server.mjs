@@ -801,9 +801,10 @@ function enhanceMobileNavigation() {
   });
   document.addEventListener('click',event=>{ if(menu.open&&!bar.contains(event.target))close(); });
   window.addEventListener('pagehide',close);
-  const panel=menu.querySelector('.mobile-menu-panel'); let touchY=null,touchX=null;
-  panel.addEventListener('touchstart',e=>{touchY=e.touches[0].clientY;},{passive:true});
-  panel.addEventListener('touchend',e=>{if(touchY!==null&&e.changedTouches[0].clientY-touchY>64){close();summary.focus();}touchY=null;},{passive:true});
+  const handle=menu.querySelector('.mobile-menu-heading'); let touchY=null,touchX=null;
+  handle.addEventListener('touchstart',e=>{touchY=e.touches[0].clientY;},{passive:true});
+  handle.addEventListener('touchend',e=>{if(touchY!==null&&e.changedTouches[0].clientY-touchY>64){close();summary.focus();}touchY=null;},{passive:true});
+  handle.addEventListener('touchcancel',()=>{touchY=null;},{passive:true});
   bar.addEventListener('touchstart',e=>{touchX=e.touches[0].clientX;},{passive:true});
   bar.addEventListener('touchend',e=>{if(touchX===null||menu.open)return;const dx=e.changedTouches[0].clientX-touchX;touchX=null;if(Math.abs(dx)<64)return;const tabs=[...bar.querySelectorAll(':scope > a.mobile-tab')];const i=tabs.findIndex(t=>t.hasAttribute('aria-current'));const next=tabs[i+(dx<0?1:-1)];if(next)location.href=next.href;},{passive:true});
   matchMedia('(max-width:720px)').addEventListener('change',close);
@@ -2541,7 +2542,7 @@ function adminMasterPage(date, data, accountId) {
   const cards=[
     ['↗','green','আজকের আদায়',taka(data.total),collectionChangeNote(data.total,yesterday)+' · '+number.format(data.members_collected)+' জন সদস্য','/reports/daily'],
     ['▤','','আজ বিতরণ',taka(data.today_disbursed ?? 0),number.format(Number(data.today_disbursed_count||0))+'টি ঋণ বিতরণ হয়েছে','/loans'],
-    ['!','gold','বকেয়া কিস্তি (আজকের আগে)',taka(data.overdue),'চলমান ঋণ '+number.format(Number(data.active_loans||0))+'টি · অবশিষ্ট '+taka(data.outstanding),'/loans'],
+    ['!','gold','বকেয়া কিস্তি (আজকের আগে)',taka(data.overdue),'চলমান ঋণ '+number.format(Number(data.active_loans||0))+'টি · অবশিষ্ট '+taka(data.outstanding),'/reports/loan-arrears'],
     ['৳','green','নগদ স্থিতি',taka(data.cash),'ব্যাংক: '+taka(data.bank),cashbook],
     ['🛡','gold','ঝুঁকি/বীমা তহবিল',taka(data.insurance_fund ?? 0),'বিপদ ও মৃত্যুজনিত খরচের জন্য','/loans'],
   ];
@@ -6530,10 +6531,8 @@ function reportDate(input) {
 function reportTabs(role, current, date) {
   const day = '?day=' + encodeURIComponent(date);
   const tabs = [['daily','/reports/daily'+day,'দৈনিক']];
-  if (role !== 'credit_officer') {
-    tabs.push(['ledger','/reports/cashbook'+day+'&amp;view=ledger','খাতার স্থিতি'],
-      ['arrears','/reports/loan-arrears'+day,'বকেয়া ঋণ']);
-  }
+  if(workspaceLinkAllowed(role,'/reports/cashbook'))tabs.push(['ledger','/reports/cashbook'+day+'&amp;view=ledger','খাতার স্থিতি']);
+  if(workspaceLinkAllowed(role,'/reports/loan-arrears'))tabs.push(['arrears','/reports/loan-arrears'+day,'বকেয়া ঋণ']);
   if (tabs.length === 1) return '';
   return '<nav class="report-view-tabs" aria-label="রিপোর্টের ধরন">'+tabs.map(([id,href,label])=>
     '<a href="'+href+'"'+(current===id?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>';
@@ -6617,7 +6616,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
     '<form class="report-audit-form" method="get" action="/reports/daily"><label class="report-audit-label" for="report-day">হিসাবের তারিখ</label>' +
     '<input id="report-day" name="day" type="date" value="' + escapeHtml(date) + '" required>' +
     '<button type="submit">রিপোর্ট দেখুন</button></form>' +
-    ((role === 'admin' || role === 'manager') ? '<div class="directory-actions"><a class="directory-primary" href="' + cashbookUrl + '">▣ '+(report.closed?'সমাপনী দেখুন':'নির্বাচিত দিনের সমাপনী')+'</a></div>' : '') +
+    (workspaceLinkAllowed(role,'/reports/cashbook') ? '<div class="directory-actions"><a class="directory-primary" href="' + cashbookUrl + '">▣ '+(report.closed?'সমাপনী দেখুন':'নির্বাচিত দিনের সমাপনী')+'</a></div>' : '') +
     '</div>';
   const auditTable = '<section class="directory-frame report-audit-frame">' +
     '<div class="directory-table-wrap"><table class="directory-table"><thead><tr>' +
@@ -9012,7 +9011,7 @@ function ledgerReportPage(date, report, role) {
     '<p class="trial-warning" role="alert">ডেবিট ও ক্রেডিট মেলেনি। খাতা যাচাই করুন।</p>';
   const accounts = report.accounts.map(row => '<tr><th scope="row">' + escapeHtml(row.label) + '</th>' +
     '<td class="amount">' + (Number(row.debit_balance)?money(row.debit_balance):'—') + '</td><td class="amount">' + (Number(row.credit_balance)?money(row.credit_balance):'—') + '</td></tr>').join('');
-  return renderWorkspace('খাতাভিত্তিক স্থিতি','reports',role,reportTabs(role,'ledger',date)+
+  return renderWorkspace('খাতাভিত্তিক স্থিতি','cashbook',role,reportTabs(role,'ledger',date)+
     '<form class="cashbook-date-filter" action="/reports/cashbook" method="get"><input type="hidden" name="view" value="ledger">'+
     '<label for="ledger-day">হিসাবের তারিখ</label><input id="ledger-day" name="day" type="date" value="'+escapeHtml(date)+'" required>'+
     '<button type="submit">রিপোর্ট দেখুন</button></form>'+
