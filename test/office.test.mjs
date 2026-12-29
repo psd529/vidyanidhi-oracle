@@ -1062,3 +1062,18 @@ test('More sheet never repeats a dock link, and every link appears once', () => 
     assert.doesNotMatch(sheet, /<details class="nav-group[^>]*><summary>[\s\S]*?<\/summary><div><\/div>/, role+': no empty group');
   }
 });
+
+test('pending queues select the same destination on desktop and mobile', () => {
+  const daily = dailyReportPage('2026-12-15',{total:0,count:0,receipts:[]},'admin','',true,1);
+  const loans = loanDirectory([],{pending:2,approved:3,max_cycle:2,has_photo:false,display_name:'Test'},[],'manager','1',{pending:'1'},1);
+  for (const [html,key,url] of [[daily,'alert-pending','/reports/daily?pending=1'],[loans,'alert-loans','/loans?pending=1']]) {
+    assert.ok(html.includes('data-simple="'+key+'" href="'+url+'" aria-current="page"'));
+    assert.ok(html.includes('class="section-link" href="'+url+'" aria-current="page"'));
+  }
+});
+
+test('registration stays in the member list, outside savings', () => {
+  const render = filters => renderMemberDirectory([],{role:'admin',canRegister:true,canAssign:true,canCollect:true,sharedPc:true},{page:1,filters,officers:[],operator:{},accountId:'9',qrReady:false});
+  assert.match(render({}), /member-add-action/);
+  assert.doesNotMatch(render({view:'savings'}), /member-add-action/);
+});

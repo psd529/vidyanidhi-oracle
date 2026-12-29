@@ -5872,7 +5872,7 @@ function renderMemberDirectory(rows, access, options) {
   // from its stored hash); opening a QR is an explicit POST button.
   const qr = canRegister && access.photoSync ? '<details class="directory-qr"><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
     '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
-  const registrationAction = canRegister ?
+  const registrationAction = canRegister && filters.view !== 'savings' ?
     '<a class="directory-primary member-add-action" href="/members?register=1">＋ নতুন সদস্য যোগ করুন</a>' : '';
   const action=registrationAction;
   const statusFilters = [['','সব'],['regular','নিয়মিত'],['overdue','বকেয়া']];
@@ -6557,7 +6557,7 @@ function dailyReportPage(date, report, role, error = '', pending = false, page =
       (receipts?'<ul class="items">'+receipts+'</ul>':'<p>অপেক্ষমাণ রসিদ নেই।</p>')+
       '<nav class="member-list-pagination" aria-label="রসিদের পৃষ্ঠা">'+
       (page>1?'<a href="'+href(page-1)+'">আগের পৃষ্ঠা</a>':'')+
-      (Number(report.count)>page*50?'<a href="'+href(page+1)+'">পরের পৃষ্ঠা</a>':'')+'</nav>',{adminSection:'reports'});
+      (Number(report.count)>page*50?'<a href="'+href(page+1)+'">পরের পৃষ্ঠা</a>':'')+'</nav>',{navActive:'alert-pending'});
   }
 
   const cashbookUrl = '/reports/cashbook?day=' + escapeHtml(date) + '#daily-cash-closing';
@@ -6963,7 +6963,7 @@ function memberSavingsPage(data, role, notice = '', failed = false) {
     (notice ? '<p role="' + (failed ? 'alert' : 'status') + '">' + escapeHtml(notice) + '</p>' : '') +
     (entries ? '<ul class="items">' + entries + '</ul>' : '<p>এই সদস্যের সঞ্চয় হিসাব নেই।</p>') +
     '<p><a href="' + url + '&amp;view=statement">সঞ্চয় ও আদায়ের বিবরণী</a></p>' +
-    savingsReserveFacts(data.reserve) + withdrawal + create + post + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>');
+    savingsReserveFacts(data.reserve) + withdrawal + create + post + '<p><a href="/members">সদস্য তালিকায় ফিরুন</a></p>', {navActive:'savings'});
 }
 
 async function savingsDetails(session, memberId, journalId, statement = false) {
@@ -7550,7 +7550,7 @@ async function pendingSettlementProposals(request,response) {
       (String(row.proposed_by)===String(session.accountId)?'নিজের প্রস্তাব — অন্যের সিদ্ধান্তের অপেক্ষায়':'যাচাই করে সিদ্ধান্ত দিন')+'</a></td></tr>').join('')+
     '</tbody></table></div>':'<p>অনুমোদনের অপেক্ষায় কোনো নিষ্পত্তির প্রস্তাব নেই।</p>';
   return send(response,200,renderWorkspace('নিষ্পত্তি অনুমোদন বাকি','deposits',access.role,
-    '<p>প্রস্তাব অনুমোদন না হওয়া পর্যন্ত খাতায় পোস্ট বা নগদ পরিশোধ হয় না। নিজের প্রস্তাব নিজে অনুমোদন করা যাবে না।</p>'+body));
+    '<p>প্রস্তাব অনুমোদন না হওয়া পর্যন্ত খাতায় পোস্ট বা নগদ পরিশোধ হয় না। নিজের প্রস্তাব নিজে অনুমোদন করা যাবে না।</p>'+body,{navActive:'alert-settlement'}));
 }
 
 async function dpsSchedule(request,response,url) {
@@ -9179,7 +9179,7 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
   };
   const stat = (icon,style,label,value) => '<div><span class="directory-stat-icon '+style+'" aria-hidden="true">'+icon+'</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
   const loanFocus=loanModuleFocus({pending:stats.pending,approved:stats.approved,role});
-  const cards = moduleFocusPanel({eyebrow:'ঋণের ডাল',...loanFocus,href:workspaceLinkAllowed(role,loanFocus.href)?loanFocus.href:'',numbers:[
+  const cards = moduleFocusPanel({eyebrow:'ঋণের ডাল',...loanFocus,href:!['/loans/new','/loans?pending=1'].includes(loanFocus.href) && workspaceLinkAllowed(role,loanFocus.href)?loanFocus.href:'',numbers:[
     ['সিদ্ধান্ত বাকি',bn.format(stats.pending)+'টি','আবেদন → সিদ্ধান্ত'],
     ['চলতি মাসে অনুমোদিত',bn.format(stats.approved)+'টি','অনুমোদন → বিতরণ'],
     ['সর্বোচ্চ ঋণ চক্র',Number(stats.max_cycle)?loanOrdinal(stats.max_cycle)+' ঋণ':bn.format(0),'চক্র ইতিহাস'],
@@ -9212,7 +9212,7 @@ function loanDirectory(rows, stats, staff, role, accountId, filters, page) {
     headers.map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+
     rows.map(row=>loanEntry(row,role,accountId)).join('')+'</tbody></table>'+
     (rows.length?'':'<p class="approval-empty">ঋণের কোনো আবেদন পাওয়া যায়নি।</p>')+'</div>'+pagination+'</section>',
-    {directory:{action:''},deskSession:operator+'<form method="post" action="/logout"><button>লগ আউট</button></form>'});
+    {navActive:filters.pending?'alert-loans':'loans',directory:{action:''},deskSession:operator+'<form method="post" action="/logout"><button>লগ আউট</button></form>'});
 }
 
 function loanNotice(message) {
