@@ -308,6 +308,18 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
       redirect:'manual',body:new URLSearchParams({email:'switch-manager@example.test',password})});
     assert.equal(refusedAdminSwitch.status,403,'admin cannot initiate a shared-PC switch');
     assert.equal((await fetch(running.origin+'/office/session',{method:'POST',headers:adminHeaders})).status,200);
+    sql("INSERT INTO vidyanidhi.members(society_id,member_number,full_name,registered_by,area,status) VALUES ("+societyId+",'DIRECTORY-OLD','Former member',"+account+",'Test area','inactive')");
+    async function checkDirectoryStatus(headers) {
+      for (const view of ['', '&view=savings']) {
+        const list = await fetch(running.origin+'/members?q=DIRECTORY-OLD'+view,{headers,redirect:'manual'});
+        assert.equal(list.status,200);
+        assert.match(await list.text(),/কোনো সদস্য পাওয়া যায়নি/);
+        const archived = await fetch(running.origin+'/members?q=DIRECTORY-OLD&former=1'+view,{headers,redirect:'manual'});
+        assert.equal(archived.status,200);
+        assert.match(await archived.text(),/Former member/);
+      }
+    }
+    await checkDirectoryStatus(adminHeaders);
     const handoverLogin = await fetch(running.origin+'/login',{method:'POST',redirect:'manual',headers:adminHeaders,
       body:new URLSearchParams({email:'switch-manager@example.test',password})});
     assert.equal(handoverLogin.status,303);
@@ -319,6 +331,7 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     const first=newMember('MANAGER-SCOPE-1'), second=newMember('MANAGER-SCOPE-2');
     sql('SELECT vidyanidhi.post_admission_fee('+societyId+','+account+','+first+',gen_random_uuid())');
     const managerHeaders={cookie:handoverCookie,origin:running.origin,'x-office-account':from,'content-type':'application/x-www-form-urlencoded'};
+    await checkDirectoryStatus(managerHeaders);
     const scopePage=await fetch(running.origin+'/members/quick-assignment',{headers:managerHeaders});
     assert.equal(scopePage.status,200);
     assert.match(await scopePage.text(),/MANAGER-SCOPE-1/);

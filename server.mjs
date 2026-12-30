@@ -1082,6 +1082,14 @@ function protectOfficeForms() {
   }
   const switchPanel=document.getElementById('officer-switch');
   const switchLink=document.querySelector('.topbar-officer-switch');
+  const memberLookup=switchLink && document.querySelector('.topbar-search input[type="search"]');
+  if (memberLookup) {
+    const fullHint=memberLookup.placeholder;
+    const compact=window.matchMedia('(max-width:720px)');
+    const updateHint=()=>{ memberLookup.placeholder=compact.matches?'সদস্য খুঁজুন':fullHint; };
+    updateHint();
+    compact.addEventListener('change',updateHint);
+  }
   const dirtyForms=new Set();
   document.addEventListener('input',event=>{
     if(event.isTrusted && event.target.form?.method==='post') dirtyForms.add(event.target.form);
@@ -5868,7 +5876,7 @@ function renderMemberDirectory(rows, access, options) {
   const stat = (icon,label,value) => '<div><span class="directory-stat-icon" aria-hidden="true">'+icon+
     '</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
   const stats = stat('♧','এই তালিকায় মোট সদস্য',number.format(total)+' জন')+
-    officers.map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(staffLabel(item)),number.format(item.member_count)+' জন সদস্য')).join('')+
+    officers.filter(item => Number(item.member_count)>0).map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(item.display_name?.trim() || officeRoles[item.role]+' #'+item.id),number.format(item.member_count)+' জন সদস্য')).join('')+
     (savingsView ? '' : stat('▣','আজকের নিবন্ধন ও QR সিঙ্ক',number.format(todayRegistrations)+' জন আজ ('+number.format(todayNidRegistrations)+' NID QR) · '+(qrReady?'QR প্রস্তুত':'প্রস্তুত')));
   // Rendering never creates a transfer (the raw key cannot be recovered
   // from its stored hash); opening a QR is an explicit POST button.
@@ -5883,8 +5891,8 @@ function renderMemberDirectory(rows, access, options) {
     (!filters.former && !filters.incomplete && (filters.loan||'')===value?' aria-current="true"':'')+'>'+label+'</a>').join('')+
     (role!=='credit_officer'?'<a href="'+href({former:'1',loan:'',incomplete:'',page:''})+'"'+(filters.former?' aria-current="true"':'')+'>নিষ্ক্রিয়</a>':'');
   const moreFilters = '<nav class="member-extra-filters" aria-label="অন্যান্য সদস্য ফিল্টার">'+
-    '<a href="'+href({loan:'no_loan',former:'',incomplete:'',page:''})+'"'+(filters.loan==='no_loan'?' aria-current="page"':'')+'>ঋণহীন'+tabCount('no_loan')+'</a>'+
-    '<a href="'+href({incomplete:'1',former:'',loan:'',page:''})+'"'+(filters.incomplete?' aria-current="page"':'')+'>অসম্পূর্ণ'+tabCount('incomplete')+'</a></nav>';
+    '<a href="'+href({loan:'no_loan',incomplete:'',page:''})+'"'+(filters.loan==='no_loan'?' aria-current="page"':'')+'>ঋণহীন'+tabCount('no_loan')+'</a>'+
+    '<a href="'+href({incomplete:'1',loan:'',page:''})+'"'+(filters.incomplete?' aria-current="page"':'')+'>অসম্পূর্ণ'+tabCount('incomplete')+'</a></nav>';
   const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">অফিসার: সবাই</option>'+
     officers.map(item => '<option value="'+escapeHtml(item.id)+'"'+(item.id===filters.officer?' selected':'')+'>'+
       escapeHtml(staffLabel(item))+' ('+number.format(item.member_count)+' জন)</option>').join('')+'</select>';
@@ -5927,8 +5935,8 @@ function renderMemberDirectory(rows, access, options) {
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(value => value>=1 && value<=last).sort((a,b)=>a-b);
   const pageLink = (value,label) => '<a href="'+href({page:value})+'"'+(value===page?' aria-current="page"':'')+'>'+label+'</a>';
   const pagination = '<div class="directory-pagination"><span>'+(total?number.format((page-1)*memberDirectoryPageSize+1)+'–'+number.format((page-1)*memberDirectoryPageSize+rows.length)+' / '+number.format(total):'কোনো সদস্য পাওয়া যায়নি।')+
-    '</span><nav aria-label="সদস্য তালিকার পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+
-    pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'পরের ›'):'')+'</nav></div>';
+    '</span>'+(last>1?'<nav aria-label="সদস্য তালিকার পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+
+    pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'পরের ›'):'')+'</nav>':'')+'</div>';
   const misc = [
     canRegister && !savingsView && '<a href="/members/nid">NID ফাইল আপলোড</a>',
     role==='admin' && !savingsView && '<a href="'+factoryResetPath+'?kind=members">সদস্য Factory Reset</a>',
@@ -5977,12 +5985,13 @@ async function members(request, response, url) {
   const unassigned = access.role==='admin' && url.searchParams.get('unassigned')==='1';
   const former = ['admin','manager'].includes(access.role) && url.searchParams.get('former')==='1';
   const incomplete = url.searchParams.get('incomplete')==='1';
+  const statusClause = former ? "AND m.status<>'active' " : "AND m.status='active' ";
   const requestedOfficer=url.searchParams.get('officer');
   const requestedState=url.searchParams.get('loan');
   const loanState=['regular','overdue','no_loan'].includes(requestedState)?requestedState:'';
   const savingsOnly=url.searchParams.get('view')==='savings';
   const officerScope=access.role==='manager'?'AND (s.id='+session.accountId+" OR (s.role='credit_officer' AND s.supervising_manager_id="+session.accountId+'))':"AND s.role IN ('manager','credit_officer')";
-  const officerOptions=(access.role==='admin'||access.role==='manager')?JSON.parse(await query("SELECT coalesce(json_agg(o ORDER BY o.display_name NULLS LAST,o.username),'[]'::json) FROM (SELECT s.id::text,s.username,s.display_name,s.role,(SELECT count(*)::text FROM vidyanidhi.member_assignments a JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id) WHERE (a.society_id,a.officer_id)=(s.society_id,s.id) AND a.released_at IS NULL AND m.status='active') AS member_count FROM vidyanidhi.staff_accounts s WHERE s.society_id="+singleSociety+" AND s.enabled "+officerScope+') o;')):[];
+  const officerOptions=(access.role==='admin'||access.role==='manager')?JSON.parse(await query("SELECT coalesce(json_agg(o ORDER BY o.display_name NULLS LAST,o.username),'[]'::json) FROM (SELECT s.id::text,s.username,s.display_name,s.role,(SELECT count(*)::text FROM vidyanidhi.member_assignments a JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id) WHERE (a.society_id,a.officer_id)=(s.society_id,s.id) AND a.released_at IS NULL "+statusClause+") AS member_count FROM vidyanidhi.staff_accounts s WHERE s.society_id="+singleSociety+" AND s.enabled "+officerScope+') o;')):[];
   const officerFilter=officerOptions.some(item=>item.id===requestedOfficer)?requestedOfficer:'';
   const rawPage = url.searchParams.get('page') ?? '1';
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
@@ -6024,7 +6033,7 @@ async function members(request, response, url) {
     'SELECT 1 FROM vidyanidhi.member_assignments AS a WHERE a.society_id = m.society_id ' +
     'AND a.member_id = m.id AND a.officer_id = actor.id AND a.released_at IS NULL))) ' +
      (mine ? 'AND EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id,own.officer_id)=(m.society_id,m.id,actor.id) AND own.released_at IS NULL) ' : '') +
-    (former ? "AND m.status<>'active' " : access.role==='admin' ? "AND m.status='active' " : '')+
+    statusClause+
     todayClause + (unassigned ? 'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments current_assignment WHERE (current_assignment.society_id,current_assignment.member_id)=(m.society_id,m.id) AND current_assignment.released_at IS NULL) ' : '') +
     (incomplete ? 'AND '+memberIncompleteSql+' ' : '')+
     (officerFilter ? 'AND assigned.officer_id='+officerFilter+' ' : '')+
@@ -6060,7 +6069,7 @@ async function members(request, response, url) {
     'SELECT 1 FROM vidyanidhi.member_assignments AS a WHERE a.society_id = m.society_id ' +
     'AND a.member_id = m.id AND a.officer_id = actor.id AND a.released_at IS NULL))) ' +
     (mine ? 'AND EXISTS (SELECT 1 FROM vidyanidhi.member_assignments own WHERE (own.society_id,own.member_id,own.officer_id)=(m.society_id,m.id,actor.id) AND own.released_at IS NULL) ' : '') +
-    (former ? "AND m.status<>'active' " : access.role==='admin' ? "AND m.status='active' " : '') +
+    statusClause +
     todayClause + (unassigned ? 'AND NOT EXISTS (SELECT 1 FROM vidyanidhi.member_assignments current_assignment WHERE (current_assignment.society_id,current_assignment.member_id)=(m.society_id,m.id) AND current_assignment.released_at IS NULL) ' : '') +
     (officerFilter ? 'AND assigned.officer_id='+officerFilter+' ' : '') +
     'AND (strpos(lower(normalize(m.full_name)), lower(normalize(' + termSql + '))) > 0 ' +

@@ -1103,3 +1103,14 @@ test('mobile shows secondary links without repeating dock section headings', () 
     assert.deepEqual(links(html),links(sectionNavigation(role,'savings')));
   }
 });
+
+test('empty directories omit page links and zero-assignment cards without removing filter options', () => {
+  const officers=[{role:'manager',id:'11',display_name:'Test Manager',member_count:'0'},
+    {role:'credit_officer',id:'15',display_name:'',member_count:'1'}];
+  const html=renderMemberDirectory([],{role:'admin'},{page:1,filters:{view:'savings'},officers,operator:{},accountId:'9'});
+  assert.doesNotMatch(html,/aria-label="সদস্য তালিকার পৃষ্ঠা"/);
+  assert.match(html,/<option value="11">Test Manager/);
+  const stats=html.split('class="member-directory-stats"')[1].split('</details>')[0];
+  assert.doesNotMatch(stats,/Test Manager/);
+  assert.match(stats,/ক্রেডিট অফিসার #15/);
+});

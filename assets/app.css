@@ -3516,3 +3516,33 @@ dialog.idle-lock .idle-lock-card {background:transparent;border:none;max-width:m
     border-radius:1rem;
   }
 }
+
+@media screen and (min-width:721px) and (max-width:900px) {
+  .mobile-menu-heading small { display:block; margin-top:.2rem }
+}
+@media screen and (max-width:720px) {
+  body.screenshot-shell.aurora-shell .screenshot-topbar:has(.topbar-officer-switch) {
+    gap:.35rem .45rem;
+    padding:.5rem .65rem;
+  }
+  .screenshot-shell .screenshot-topbar:has(.topbar-officer-switch) .topbar-title {
+    flex:1 1 7rem;
+    overflow-wrap:anywhere;
+  }
+  .screenshot-shell .screenshot-topbar:has(.topbar-officer-switch) .topbar-search {
+    order:2;
+    flex:1 1 48%;
+    margin:0;
+    padding:.15rem .5rem;
+  }
+  .screenshot-topbar:has(.topbar-officer-switch) .topbar-search input {
+    width:100%;margin:0;padding:.35rem .1rem;min-height:44px;
+  }
+  .screenshot-topbar:has(.topbar-officer-switch) .topbar-search kbd { display:none }
+  .screenshot-shell .screenshot-topbar:has(.topbar-officer-switch) .session {
+    order:3;max-width:45%;min-width:0;margin:0;
+  }
+  .screenshot-topbar:has(.topbar-officer-switch) .desk-identity {min-width:0}
+  .screenshot-topbar:has(.topbar-officer-switch) .desk-identity > span:last-child {min-width:0;overflow-wrap:anywhere}
+  .screenshot-topbar:has(.topbar-officer-switch) .office-install-link {order:4}
+}
