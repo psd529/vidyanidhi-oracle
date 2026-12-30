@@ -1076,6 +1076,7 @@ test('M3 ring + tab VT names and M8 swipe sheet (keyboard, touch-drag, reduced, 
     assert.ok(names.includes('member-tab-pill'));
     // Keyboard path: the sheet button is a real 44px button.
     const openBtn = page.locator('.collect-sheet-open').first();
+    assert.equal(await page.locator('.video-member-directory .directory-action-menu, .member-row-actions .directory-primary:visible').count(),0);
     const btnBox = await openBtn.boundingBox();
     assert.ok(btnBox.height >= 44 && btnBox.width >= 44);
     await openBtn.focus(); await page.keyboard.press('Enter');

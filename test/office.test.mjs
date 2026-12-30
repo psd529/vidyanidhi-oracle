@@ -1122,8 +1122,23 @@ test('member extras keep one assignment entry in navigation, scoped counts and c
   assert.doesNotMatch(extra(render('manager','রাম')), /quick-assignment/);
   assert.match(extra(render('admin','',{view:'savings'})), /বরাদ্দ হয়নি <span class="tab-count">১২/);
   assert.doesNotMatch(extra(render('manager','')), /unassigned=1/);
-  assert.match(extra(render('admin','',{unassigned:'1'})), /বরাদ্দ ফিল্টার সরান/);
+  assert.doesNotMatch(extra(render('admin','',{unassigned:'1'})), /বরাদ্দ ফিল্টার সরান/);
+  assert.match(extra(render('admin','',{unassigned:'1',q:'abc'})), /বরাদ্দ ফিল্টার সরান/);
   assert.match(extra(render('manager','')), /photo-mobile-label">ক্যামেরায় NID তুলুন/);
   for (const name of ['', 'ক্রেডিট অফিসার']) assert.doesNotMatch(render('credit_officer',name), /ক্রেডিট অফিসার<\/strong><small>ক্রেডিট অফিসার/);
   assert.match(render('manager','রাম'), /রাম<\/strong><small>ম্যানেজার/);
+});
+
+test('unassigned members have no unrelated staff cards, duplicate clear link or empty action menu', () => {
+  const row={id:'11',full_name:'নমুনা',member_number:'১১',total_count:1,status:'active',loan_state:'no_loan',savings_balance:'0',loan_cycles:0};
+  const render=filters=>renderMemberDirectory([row],{role:'admin',canAssign:true,canCollect:true,sharedPc:true},
+    {page:1,filters,officers:[{role:'manager',id:'2',display_name:'Officer Two',member_count:'1'}],operator:{},accountId:'9'});
+  for(const filters of [{unassigned:'1'},{unassigned:'1',view:'savings'},{q:'নমুনা'},{loan:'regular'}]){
+    const html=render(filters);
+    assert.doesNotMatch(html.split('class="member-directory-stats"')[1].split('</details>')[0],/Officer Two/);
+    assert.match(html,/সব ফিল্টার সরান/);
+    assert.doesNotMatch(html,/বরাদ্দ ফিল্টার সরান|directory-action-menu|data-label="কাজ"|⋮/);
+    assert.match(html,/href="\/members\/savings\?id=11"/);
+    assert.match(html,/href="\/members\/profile\?id=11"/);
+  }
 });

@@ -2124,6 +2124,14 @@ function enhanceSignatureMotion() {
       if (!sheet.open) sheet.showModal();
       goLink.focus({preventScroll:true});
     };
+    const compactEntry = matchMedia('(max-width:720px)');
+    const syncMemberEntries = () => {
+      for (const row of collectRows) {
+        const direct = row.querySelector('.member-row-actions .directory-actions');
+        if (direct && row.querySelector('.collect-sheet-open')) direct.style.display = compactEntry.matches ? 'none' : '';
+      }
+    };
+    compactEntry.addEventListener('change',syncMemberEntries);
     for (const row of collectRows) {
       // Keyboard / tap alternative next to the existing entry link.
       const cell = row.querySelector('td:last-child');
@@ -2195,6 +2203,7 @@ function enhanceSignatureMotion() {
         openSheet(row);
       });
     }
+    syncMemberEntries();
   }
 
   // Motion 13 — drag to confirm. Built only with JS; the real submit
@@ -5862,7 +5871,7 @@ function staffLabel(staff, roleLabel=officeRoles[staff.role] || 'কর্মক
 }
 
 function renderMemberDirectory(rows, access, options) {
-  const {role, canRegister, canAssign, canCollect, canEdit} = access;
+  const {role, canRegister, canCollect} = access;
   const {page, filters, officers, operator, accountId, qrReady, todayRegistrations = 0, todayNidRegistrations = 0, tabCounts = {}} = options;
   const savingsView = filters.view === 'savings';
   const number = new Intl.NumberFormat('bn-BD');
@@ -5875,8 +5884,13 @@ function renderMemberDirectory(rows, access, options) {
   };
   const stat = (icon,label,value) => '<div><span class="directory-stat-icon" aria-hidden="true">'+icon+
     '</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
+  // Officer totals cover the entire status group, never a narrower selection.
+  const narrowed = Boolean(filters.q || filters.today || filters.loan || filters.incomplete || filters.mine || filters.officer);
+  const hasFilter = narrowed || filters.former || filters.unassigned;
+  const showUnassignedToggle = role==='admin' && !filters.officer &&
+    (!filters.unassigned || narrowed || filters.former);
   const stats = stat('♧','এই তালিকায় মোট সদস্য',number.format(total)+' জন')+
-    officers.filter(item => Number(item.member_count)>0).map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(item.display_name?.trim() || officeRoles[item.role]+' #'+item.id),number.format(item.member_count)+' জন সদস্য')).join('')+
+    (narrowed || filters.unassigned ? [] : officers).filter(item => Number(item.member_count)>0).map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(item.display_name?.trim() || officeRoles[item.role]+' #'+item.id),number.format(item.member_count)+' জন সদস্য')).join('')+
     (savingsView ? '' : stat('▣','আজকের নিবন্ধন',number.format(todayRegistrations)+' জন'+
       (qrReady?'<span class="photo-desktop-label"> ('+number.format(todayNidRegistrations)+' NID QR) · QR প্রস্তুত</span>':'')));
   // Rendering never creates a transfer (the raw key cannot be recovered
@@ -5897,17 +5911,18 @@ function renderMemberDirectory(rows, access, options) {
   const officerSelect = role==='credit_officer' ? '' : '<select name="officer" aria-label="দায়িত্বপ্রাপ্ত অফিসার"><option value="">অফিসার: সবাই</option>'+
     officers.map(item => '<option value="'+escapeHtml(item.id)+'"'+(item.id===filters.officer?' selected':'')+'>'+
       escapeHtml(staffLabel(item))+' ('+number.format(item.member_count)+' জন)</option>').join('')+'</select>';
-  const retainedFields = Object.entries(filters).filter(([key,value]) => key!=='q' && key!=='officer' && value)
+  const retainedFields = Object.entries(filters).filter(([key,value]) => key!=='q' && key!=='officer' && key!=='unassigned' && value)
     .map(([key,value]) => '<input type="hidden" name="'+key+'" value="'+escapeHtml(value)+'">').join('');
+  const canEnter = row => canCollect && row.status==='active' && row.officer_id &&
+    (row.officer_id===accountId || (access.sharedPc && (role==='manager'||role==='admin')));
+  const showActions = rows.some(canEnter);
   const tableRows = rows.map((row,rowIndex) => {
     const id = escapeHtml(row.id);
     const profile = '/members/profile?id='+id;
     const photo = row.has_photo ? '<img class="directory-photo" loading="lazy" decoding="async" src="/members/photo?id='+id+'" alt="" width="36" height="36">' :
       '<span class="directory-photo" aria-hidden="true">'+escapeHtml(new Intl.Segmenter('bn').segment(row.full_name)[Symbol.iterator]().next().value?.segment ?? '')+'</span>';
-    const officer = row.officer_name ? escapeHtml(officeRoles[row.officer_role] || '')+' '+escapeHtml(row.officer_name) : 'বরাদ্দ হয়নি';
-    const own = row.officer_id===accountId;
+    const officer = row.officer_name ? escapeHtml([...new Set([officeRoles[row.officer_role],row.officer_name.trim()].filter(Boolean))].join(' ')) : 'বরাদ্দ হয়নি';
     const active = row.status==='active';
-    const editable = role==='admin';
     const status = active ? ({regular:'নিয়মিত',overdue:'বকেয়া',no_loan:'ঋণহীন'}[row.loan_state]) : memberStatuses[row.status];
     const cycles = Number(row.loan_cycles);
     const ordinal = ['', '১ম', '২য়', '৩য়', '৪র্থ'][cycles] || number.format(cycles)+'তম';
@@ -5916,22 +5931,19 @@ function renderMemberDirectory(rows, access, options) {
     const dots=totalDots?'<span class="installment-dots" aria-label="'+number.format(row.paid_installments)+'টি কিস্তি পরিশোধিত">'+Array.from({length:totalDots},(_,i)=>'<i class="'+(i<Number(row.paid_installments)?'paid':i<Number(row.paid_installments)+Number(row.late_installments||0)?'late':'')+'"></i>').join('')+'</span>':'';
     const progress = row.installments ? '<small>'+number.format(row.paid_installments)+'/'+number.format(row.installments)+' কিস্তি'+
       (row.late_installments?' · বকেয়া '+number.format(row.late_installments):'')+'</small>'+dots : '';
-    const more = '<details class="directory-action-menu"><summary aria-label="আরও কাজ">⋮</summary><a href="/members/savings?id='+id+'">সঞ্চয় হিসাব</a>'+
-      (editable?'<a href="'+profile+'&amp;tab=documents#documents">প্রোফাইল এডিট</a>':'')+
-      (canAssign && active?'<a href="/members/assignment?id='+id+'">কর্মকর্তা বরাদ্দ</a>':'')+
-      (active && (role==='admin'||own||(role==='manager'&&row.supervising_manager_id===accountId)) && workspaceLinkAllowed(role,'/loans/new')?(row.fee_pending?'<span>ভর্তি ফি বাকি</span>':'<a href="/loans/new?id='+id+'">ঋণ আবেদন</a>'):'')+'</details>';
-    const collectHref = canCollect&&row.officer_id&&(own || (access.sharedPc && (role==='manager'||role==='admin')))&&active ? '/members/collection?id='+id : '';
+    const collectHref = canEnter(row) ? '/members/collection?id='+id : '';
     return '<tr data-motion="waterfall" style="--row-i:'+Math.min(rowIndex,14)+'" data-member-name="'+escapeHtml(row.full_name)+'" data-member-number="'+escapeHtml(row.member_number)+
       '" data-member-summary="'+escapeHtml(status+' · '+cycle+' · সঞ্চয় ৳'+money.format(Number(row.savings_balance)||0))+'" data-profile-href="'+profile+'"'+
       (collectHref?' data-collect-href="'+collectHref+'"':'')+'><td class="member-number-cell" data-label="সদস্য নম্বর">'+escapeHtml(row.member_number)+'</td><td data-label="নাম"><div class="directory-person">'+photo+'<div><a data-motion="flip-profile" href="'+profile+'">'+escapeHtml(row.full_name)+'</a>'+
        '<small>সদস্য নম্বর: '+escapeHtml(row.member_number)+(row.mobile_prefix?' · '+escapeHtml(row.mobile_prefix)+'-XXXXXX':'')+'</small>'+
       (row.officer_name?'<small>'+officer+'</small>':'')+'</div></div></td>'+
       '<td data-label="এলাকা"><div>'+escapeHtml(row.area||'—')+'<small class="member-officer-detail">'+officer+'</small></div></td>'+
-      '<td data-label="সঞ্চয় স্থিতি">৳'+money.format(Number(row.savings_balance))+'</td>'+
+      '<td data-label="সঞ্চয় স্থিতি"><a class="member-balance-link" aria-label="সঞ্চয় হিসাব · '+escapeHtml(row.full_name)+' · ৳'+money.format(Number(row.savings_balance))+'" href="/members/savings?id='+id+'">৳'+money.format(Number(row.savings_balance))+'</a></td>'+
       '<td data-label="ঋণ বাকি">'+(row.loan_balance==null?'—':bnTaka(row.loan_balance))+'<div class="member-loan-detail"><small>'+cycle+'</small>'+progress+'</div></td>'+
-      '<td data-label="অবস্থা"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span></td>'+
-      '<td class="member-row-actions" data-label="কাজ"><div class="directory-actions">'+(collectHref?'<a class="directory-primary" href="'+collectHref+'">＋ এন্ট্রি করুন</a>':'')+
-      more+'</div></td></tr>';
+      '<td data-label="অবস্থা"><span class="directory-status '+(active?row.loan_state:'')+'">'+status+'</span>'+
+      (active && row.fee_pending && (role==='admin'||row.officer_id===accountId||(role==='manager'&&row.supervising_manager_id===accountId)) && workspaceLinkAllowed(role,'/loans/new')?'<small>ভর্তি ফি বাকি</small>':'')+'</td>'+
+      (collectHref?'<td class="member-row-actions" data-label="কাজ"><div class="directory-actions"><a class="directory-primary" href="'+collectHref+'">＋ এন্ট্রি করুন</a></div></td>':
+        showActions?'<td class="member-row-actions" hidden style="display:none"></td>':'')+'</tr>';
   }).join('');
   const pages = [...new Set([1,2,3,4,page-1,page,page+1,last])].filter(value => value>=1 && value<=last).sort((a,b)=>a-b);
   const pageLink = (value,label) => '<a href="'+href({page:value})+'"'+(value===page?' aria-current="page"':'')+'>'+label+'</a>';
@@ -5942,11 +5954,12 @@ function renderMemberDirectory(rows, access, options) {
     canRegister && !savingsView && '<a href="/members/nid">NID ফাইল আপলোড</a>',
     role==='admin' && !savingsView && '<a href="'+factoryResetPath+'?kind=members">সদস্য Factory Reset</a>',
     role==='admin' && !savingsView && '<a href="/members/import">পুরোনো সদস্য যোগ</a>',
-    role==='admin' && (!filters.officer || filters.unassigned) && '<a href="'+href({unassigned:filters.unassigned?'':'1',page:''})+'">'+
+    showUnassignedToggle && '<a href="'+href({unassigned:filters.unassigned?'':'1',page:''})+'">'+
       (filters.unassigned?'বরাদ্দ ফিল্টার সরান':'বরাদ্দ হয়নি'+tabCount('unassigned'))+'</a>',
     role==='manager' && '<a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>',
   ].filter(Boolean).join(' · ');
-  const headers = ['সদস্য নং','নাম','এলাকা','সঞ্চয়','ঋণ বাকি','অবস্থা','কাজ'];
+  const headers = ['সদস্য নং','নাম','এলাকা','সঞ্চয়','ঋণ বাকি','অবস্থা'];
+  if (showActions) headers.push('কাজ');
   const profile = '/admin/officer?id='+escapeHtml(accountId);
   const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
     '<span><strong>'+escapeHtml(operator.display_name?.trim() || officeRoles[role])+'</strong>'+
@@ -5958,7 +5971,7 @@ function renderMemberDirectory(rows, access, options) {
     (officerSelect?'<form class="member-officer-filter" action="/members" method="get">'+retainedFields+officerSelect+
       '<input type="hidden" name="q" value="'+escapeHtml(filters.q || '')+'"><noscript><button>ফিল্টার করুন</button></noscript></form>':'')+
     (filters.today?'<strong>আজকের নতুন সদস্য নিবন্ধন</strong>':'')+
-    ((filters.today||filters.q||filters.officer||filters.loan||filters.incomplete||filters.unassigned||filters.mine||filters.former)?
+    (hasFilter?
       '<a class="profile-link member-clear-filters" href="/members'+(filters.view?'?view=savings':'')+'">✕ সব ফিল্টার সরান</a>':'')+
     (action?'<div class="member-directory-action">'+action+'</div>':'')+'</div>'+
     '<section class="directory-frame">'+(tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map((label,index)=>'<th scope="col"'+(index===6?' class="member-row-actions"':'')+'>'+label+'</th>').join('')+
@@ -5994,7 +6007,7 @@ async function members(request, response, url) {
   const savingsOnly=url.searchParams.get('view')==='savings';
   const officerScope=access.role==='manager'?'AND (s.id='+session.accountId+" OR (s.role='credit_officer' AND s.supervising_manager_id="+session.accountId+'))':"AND s.role IN ('manager','credit_officer')";
   const officerOptions=(access.role==='admin'||access.role==='manager')?JSON.parse(await query("SELECT coalesce(json_agg(o ORDER BY o.display_name NULLS LAST,o.username),'[]'::json) FROM (SELECT s.id::text,s.username,s.display_name,s.role,(SELECT count(*)::text FROM vidyanidhi.member_assignments a JOIN vidyanidhi.members m ON (m.society_id,m.id)=(a.society_id,a.member_id) WHERE (a.society_id,a.officer_id)=(s.society_id,s.id) AND a.released_at IS NULL "+statusClause+") AS member_count FROM vidyanidhi.staff_accounts s WHERE s.society_id="+singleSociety+" AND s.enabled "+officerScope+') o;')):[];
-  const officerFilter=officerOptions.some(item=>item.id===requestedOfficer)?requestedOfficer:'';
+  const officerFilter=!unassigned && officerOptions.some(item=>item.id===requestedOfficer)?requestedOfficer:'';
   const rawPage = url.searchParams.get('page') ?? '1';
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
   const todayOnly=!former && ['admin','manager'].includes(access.role) && url.searchParams.get('today')==='1';
