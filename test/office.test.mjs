@@ -1114,3 +1114,16 @@ test('empty directories omit page links and zero-assignment cards without removi
   assert.doesNotMatch(stats,/Test Manager/);
   assert.match(stats,/ক্রেডিট অফিসার #15/);
 });
+
+test('member extras keep one assignment entry in navigation, scoped counts and camera labels', () => {
+  const render = (role,display_name,filters={}) => renderMemberDirectory([], {role,canRegister:true,canAssign:true,photoSync:true},
+    {page:1,filters,officers:[],operator:{display_name},accountId:'9',qrReady:true,tabCounts:{unassigned:12}});
+  const extra = html => html.split('class="directory-extra"')[1].split('</details></div>')[0];
+  assert.doesNotMatch(extra(render('manager','রাম')), /quick-assignment/);
+  assert.match(extra(render('admin','',{view:'savings'})), /বরাদ্দ হয়নি <span class="tab-count">১২/);
+  assert.doesNotMatch(extra(render('manager','')), /unassigned=1/);
+  assert.match(extra(render('admin','',{unassigned:'1'})), /বরাদ্দ ফিল্টার সরান/);
+  assert.match(extra(render('manager','')), /photo-mobile-label">ক্যামেরায় NID তুলুন/);
+  for (const name of ['', 'ক্রেডিট অফিসার']) assert.doesNotMatch(render('credit_officer',name), /ক্রেডিট অফিসার<\/strong><small>ক্রেডিট অফিসার/);
+  assert.match(render('manager','রাম'), /রাম<\/strong><small>ম্যানেজার/);
+});

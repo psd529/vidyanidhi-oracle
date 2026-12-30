@@ -5877,11 +5877,12 @@ function renderMemberDirectory(rows, access, options) {
     '</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
   const stats = stat('♧','এই তালিকায় মোট সদস্য',number.format(total)+' জন')+
     officers.filter(item => Number(item.member_count)>0).map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(item.display_name?.trim() || officeRoles[item.role]+' #'+item.id),number.format(item.member_count)+' জন সদস্য')).join('')+
-    (savingsView ? '' : stat('▣','আজকের নিবন্ধন ও QR সিঙ্ক',number.format(todayRegistrations)+' জন আজ ('+number.format(todayNidRegistrations)+' NID QR) · '+(qrReady?'QR প্রস্তুত':'প্রস্তুত')));
+    (savingsView ? '' : stat('▣','আজকের নিবন্ধন',number.format(todayRegistrations)+' জন'+
+      (qrReady?'<span class="photo-desktop-label"> ('+number.format(todayNidRegistrations)+' NID QR) · QR প্রস্তুত</span>':'')));
   // Rendering never creates a transfer (the raw key cannot be recovered
   // from its stored hash); opening a QR is an explicit POST button.
-  const qr = !savingsView && canRegister && access.photoSync ? '<details class="directory-qr"><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
-    '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
+  const qr = !savingsView && canRegister && access.photoSync ? '<details class="directory-qr"><summary><span class="photo-desktop-label">মোবাইল দিয়ে QR স্ক্যান করুন</span><span class="photo-mobile-label">ক্যামেরায় NID তুলুন</span></summary><div class="directory-qr-body">'+
+    '<div><p><span class="photo-desktop-label">ফোনে NID-এর দুই পাশ পাঠান।</span><span class="photo-mobile-label">NID-এর সামনে ও পেছনের ছবি তুলুন।</span></p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
   const registrationAction = canRegister && !savingsView ?
     '<a class="directory-primary member-add-action" href="/members?register=1">＋ নতুন সদস্য যোগ করুন</a>' : '';
   const action=registrationAction;
@@ -5941,13 +5942,15 @@ function renderMemberDirectory(rows, access, options) {
     canRegister && !savingsView && '<a href="/members/nid">NID ফাইল আপলোড</a>',
     role==='admin' && !savingsView && '<a href="'+factoryResetPath+'?kind=members">সদস্য Factory Reset</a>',
     role==='admin' && !savingsView && '<a href="/members/import">পুরোনো সদস্য যোগ</a>',
-    role==='admin' && '<a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a>',
+    role==='admin' && (!filters.officer || filters.unassigned) && '<a href="'+href({unassigned:filters.unassigned?'':'1',page:''})+'">'+
+      (filters.unassigned?'বরাদ্দ ফিল্টার সরান':'বরাদ্দ হয়নি'+tabCount('unassigned'))+'</a>',
     role==='manager' && '<a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>',
   ].filter(Boolean).join(' · ');
   const headers = ['সদস্য নং','নাম','এলাকা','সঞ্চয়','ঋণ বাকি','অবস্থা','কাজ'];
   const profile = '/admin/officer?id='+escapeHtml(accountId);
   const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+
-    '<span><strong>'+escapeHtml(operator.display_name || officeRoles[role])+'</strong><small>'+officeRoles[role]+'</small></span></a>'+
+    '<span><strong>'+escapeHtml(operator.display_name?.trim() || officeRoles[role])+'</strong>'+
+    (operator.display_name?.trim() && operator.display_name.trim()!==officeRoles[role]?'<small>'+officeRoles[role]+'</small>':'')+'</span></a>'+
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
   const title = filters.view ? 'সঞ্চয় হিসাব — সদস্যভিত্তিক' : 'সদস্য';
   return renderWorkspace(title,'members',role,
@@ -5961,7 +5964,6 @@ function renderMemberDirectory(rows, access, options) {
     '<section class="directory-frame">'+(tableRows?'<div class="directory-table-wrap"><table class="directory-table"><thead><tr>'+headers.map((label,index)=>'<th scope="col"'+(index===6?' class="member-row-actions"':'')+'>'+label+'</th>').join('')+
       '</tr></thead><tbody>'+tableRows+'</tbody></table></div>':'')+pagination+'</section>'+
     '<details class="directory-extra"><summary>সদস্যের পরিসংখ্যান ও অন্যান্য কাজ</summary>'+moreFilters+
-    (canAssign&&!filters.view?'<p><a href="'+escapeHtml(quickAssignmentLink({q:filters.q}))+'">দ্রুত বরাদ্দ</a></p>':'')+
     '<div class="member-directory-stats">'+stats+'</div>'+qr+
     (misc?'<p class="member-meta">'+misc+'</p>':'')+'</details></div>',
     {directory:{action:'',subtitle:'মোট '+number.format(total)+' জন সদস্য',memberSearch:filters},deskSession,navActive:filters.view?'savings':''});
@@ -6050,6 +6052,9 @@ async function members(request, response, url) {
   // search/officer filters as the list, without the loan/incomplete tab itself.
   const tabCounts = JSON.parse(await query(
     "SELECT json_build_object('all',count(*)," +
+    "'unassigned',count(*) FILTER (WHERE assigned.officer_id IS NULL " +
+    (incomplete ? 'AND '+memberIncompleteSql+' ' : '') +
+    (loanState ? 'AND state.loan_state='+sqlText(loanState)+' ' : '') + ")," +
     "'regular',count(*) FILTER (WHERE state.loan_state='regular')," +
     "'overdue',count(*) FILTER (WHERE state.loan_state='overdue')," +
     "'no_loan',count(*) FILTER (WHERE state.loan_state='no_loan')," +
