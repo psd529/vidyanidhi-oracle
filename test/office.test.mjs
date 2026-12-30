@@ -1085,7 +1085,8 @@ test('savings keeps filters and excludes registration, QR and destructive member
     assert.doesNotMatch(render({view:'savings'}), /members\/nid|members\/import|Factory Reset|directory-qr|QR সিঙ্ক|former=1/);
     assert.doesNotMatch(render({}), /পুরোনো অবস্থা/);
     if (role==='admin') {
-      assert.match(render({}), /members\/nid[\s\S]*Factory Reset[\s\S]*members\/import/);
+      assert.match(render({}), /members\/nid[\s\S]*members\/import/);
+      assert.doesNotMatch(render({}), /factory-reset|Factory Reset/);
       assert.match(render({}), /directory-qr/);
       assert.match(render({view:'savings'}), /unassigned=1/);
     }

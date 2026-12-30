@@ -2747,7 +2747,11 @@ async function adminSettings(request,response,url,session) {
     '<form method="post" action="/logout"><button>লগ আউট</button></form>';
   return send(response,status,renderWorkspace('সেটিংস ও কনফিগারেশন','admin-settings','admin',
     (message?'<p role="alert">'+message+'</p>':url.searchParams.get('saved')==='1'?'<p role="status">সেটিংস সংরক্ষণ হয়েছে।</p>':'')+
-    officeSettingsControls(settings,adminSettingsPath,'admin-card admin-configuration',limitValue)+ '<section class="admin-card"><h2>নতুন সদস্যের ভর্তি ফি</h2><form method="post" action="'+adminSettingsPath+'"><label>টাকা<input name="admission_fee" required type="number" min=".01" max="999999.99" step=".01" value="'+escapeHtml(settings.admission_fee||'50')+'"></label>'+pinField('অ্যাডমিন PIN')+'<button>সংরক্ষণ করুন</button></form></section>',
+    officeSettingsControls(settings,adminSettingsPath,'admin-card admin-configuration',limitValue)+ '<section class="admin-card"><h2>নতুন সদস্যের ভর্তি ফি</h2><form method="post" action="'+adminSettingsPath+'"><label>টাকা<input name="admission_fee" required type="number" min=".01" max="999999.99" step=".01" value="'+escapeHtml(settings.admission_fee||'50')+'"></label>'+pinField('অ্যাডমিন PIN')+'<button>সংরক্ষণ করুন</button></form></section>'+
+    '<section class="admin-card" id="security" aria-labelledby="security-title"><h2 id="security-title">নিরাপত্তা</h2>'+
+    '<p>প্রোফাইল রিসেটের আগে পূর্বরূপ দেখুন। নিশ্চিত করতে অ্যাডমিন PIN লাগবে।</p>'+
+    '<div class="factory-reset-actions"><a href="'+factoryResetPath+'?kind=members">সদস্য Factory Reset</a>'+
+    '<a href="'+factoryResetPath+'?kind=officers">অফিসার Factory Reset</a></div></section>',
     {directory:{action:'',admin:true},deskSession}));
 }
 
@@ -3784,7 +3788,6 @@ function officerPanel({error='',created='',createdId='',password='',temporaryNot
     '<form method="post" action="/logout"><button>লগ আউট</button></form>':'';
   return renderWorkspace('অফিসার ও পারমিশন','officers','admin',
     '<p class="permission-note">অফিসারের পদবি, অ্যাক্সেস পারমিশন, মোবাইল সিঙ্ক ও ১টি পিসি মোড নিয়ন্ত্রণ</p>'+
-    '<p><a class="permission-action" href="'+factoryResetPath+'?kind=officers">অফিসার Factory Reset</a></p>'+
     (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+
     ((confirmation||form||aux||editor||management)?'<div class="permissions-roster-layout">'+table+
       '<div class="permissions-side-panel">'+confirmation+form+aux+editor+management+'</div></div>':table),
@@ -4630,7 +4633,7 @@ async function factoryReset(request,response,url){
   const membersReset=kind==='members';
   const label=membersReset?'সদস্য':'অফিসার';
   const path=factoryResetPath+'?kind='+kind;
-  const back=membersReset?'/members':officerPermissionsPath;
+  const back=adminSettingsPath+'#security';
   const title=label+' Factory Reset';
   const effect=membersReset
     ? 'নাম সদস্য নম্বর দিয়ে প্রতিস্থাপিত হবে। ফোন, ঠিকানা, এলাকা, জন্মতারিখ, অভিভাবক, নমিনি, ছবি ও NID তথ্য মুছে যাবে।'
@@ -4642,8 +4645,8 @@ async function factoryReset(request,response,url){
     '<section><h3>যা রিসেট হবে</h3><p>'+effect+'</p></section>'+
     '<section><h3>যা সংরক্ষিত থাকবে</h3><p>'+retained+'</p></section></aside>';
   const page=(status,content)=> {
-    return send(response,status,renderWorkspace(title,membersReset?'members':'officers','admin',
-      '<div class="factory-reset-shell"><p><a href="'+back+'">← তালিকায় ফিরুন</a></p>'+content+'</div>'));
+    return send(response,status,renderWorkspace(title,'admin-settings','admin',
+      '<div class="factory-reset-shell"><p><a href="'+back+'">← নিরাপত্তা বিভাগে ফিরুন</a></p>'+content+'</div>'));
   };
   const problem=(status,message)=>page(status,'<p role="alert">'+escapeHtml(message)+'</p><p><a href="'+path+'">নতুন করে শুরু করুন</a></p>');
 
@@ -5952,7 +5955,6 @@ function renderMemberDirectory(rows, access, options) {
     pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'পরের ›'):'')+'</nav>':'')+'</div>';
   const misc = [
     canRegister && !savingsView && '<a href="/members/nid">NID ফাইল আপলোড</a>',
-    role==='admin' && !savingsView && '<a href="'+factoryResetPath+'?kind=members">সদস্য Factory Reset</a>',
     role==='admin' && !savingsView && '<a href="/members/import">পুরোনো সদস্য যোগ</a>',
     showUnassignedToggle && '<a href="'+href({unassigned:filters.unassigned?'':'1',page:''})+'">'+
       (filters.unassigned?'বরাদ্দ ফিল্টার সরান':'বরাদ্দ হয়নি'+tabCount('unassigned'))+'</a>',

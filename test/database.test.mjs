@@ -129,7 +129,21 @@ test('fresh migrations, receipt accounting, and sessions across app restarts', {
     assert.match(settingsContent,/name="permission_kind" value="shared_pc"/);
     assert.match(settingsContent,/name="permission_kind" value="loan_limit"/);
     assert.match(settingsContent,/name="admission_fee"/);
-    assert.doesNotMatch(settingsContent,/<a /,'Settings uses the existing navigation for other pages');
+    const security=settingsContent.split('id="security"')[1].split('</section>')[0];
+    assert.match(security,/নিরাপত্তা/);
+    assert.equal((settingsContent.match(/<a /g)||[]).length,2);
+    for(const kind of ['members','officers']){
+      const path='/office/admin/factory-reset?kind='+kind;
+      assert.equal(security.split('href="'+path+'"').length,2);
+      const target=await fetch(running.origin+path,{headers,redirect:'manual'});
+      assert.equal(target.status,200);
+      assert.ok((await target.text()).includes('href="/office/admin-dashboard?view=settings#security"'));
+    }
+    for(const path of ['/members','/office/admin/officers-permissions']){
+      const list=await fetch(running.origin+path,{headers,redirect:'manual'});
+      assert.equal(list.status,200);
+      assert.doesNotMatch(await list.text(),/href="[^"]*factory-reset/);
+    }
     const memberId=sql("SELECT id FROM vidyanidhi.members WHERE member_number='SETUP-1';");
     sql('UPDATE vidyanidhi.members SET admission_fee_due_bdt=NULL WHERE id='+memberId); // Legacy member fixture
     const preview=await fetch(running.origin+'/loans/new?id='+memberId+'&amount=10000&disburse=2026-12-18',
