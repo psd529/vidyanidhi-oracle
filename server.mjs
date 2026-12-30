@@ -746,6 +746,7 @@ function sectionNavigation(role, active, {moreOnly = false, expandAll = false, s
     const links = items.map(([key,href,label]) =>
       '<a class="section-link" href="'+href+'"'+(key===current?' aria-current="page"':'')+(section.key==='alerts'?' data-alert-key="'+key+'"':'')+'>'+
       '<span>'+label+'</span>'+(section.key==='alerts'?'<span class="alert-count" hidden></span>':'')+'</a>').join('');
+    if (skipHrefs?.has(section.items[0][1])) return links;
     return '<details class="nav-group section-group '+(section.primary?'is-primary':'is-secondary')+(isCurrent?' is-current':'')+'" data-section="'+section.key+'"'+
       (open?' open':'')+'><summary><span class="desk-nav-icon" aria-hidden="true">'+section.icon+'</span>'+
       '<span class="section-label">'+section.label+'</span></summary><div>'+links+'</div></details>';
@@ -784,7 +785,7 @@ function mobileWorkspaceNavigation(role, active) {
   return '<nav class="mobile-navigation'+(credit?' mobile-navigation-credit':'')+'" aria-label="মোবাইল নেভিগেশন">'+tabs.join('')+
     '<details class="mobile-more"'+(moreCurrent?' data-current':'')+'><summary class="mobile-tab">'+
     '<span class="mobile-tab-icon" aria-hidden="true">⋯</span><span class="mobile-more-label">আরও</span><span class="mobile-close-label">বন্ধ</span></summary>'+
-     '<div class="mobile-menu-panel"><div class="mobile-menu-heading"><strong>সব বিভাগ</strong><small>প্রয়োজনীয় বিভাগ বেছে নিন</small></div>'+
+     '<div class="mobile-menu-panel"><div class="mobile-menu-heading"><strong>আরও কাজ</strong><small>প্রয়োজনীয় বিভাগ বেছে নিন</small></div>'+
     '<div class="nav section-nav">'+sectionNavigation(role,active,{skipHrefs:new Set(sections.filter(onBar).map(section=>section.items[0][1]))})+'</div></div></details></nav><script>'+mobileNavigationScript+'</script>';
 }
 
@@ -5855,6 +5856,7 @@ function staffLabel(staff, roleLabel=officeRoles[staff.role] || 'কর্মক
 function renderMemberDirectory(rows, access, options) {
   const {role, canRegister, canAssign, canCollect, canEdit} = access;
   const {page, filters, officers, operator, accountId, qrReady, todayRegistrations = 0, todayNidRegistrations = 0, tabCounts = {}} = options;
+  const savingsView = filters.view === 'savings';
   const number = new Intl.NumberFormat('bn-BD');
   const money = new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
   const total = Number(rows[0]?.total_count || 0);
@@ -5867,12 +5869,12 @@ function renderMemberDirectory(rows, access, options) {
     '</span><span><small>'+label+'</small><strong>'+value+'</strong></span></div>';
   const stats = stat('♧','এই তালিকায় মোট সদস্য',number.format(total)+' জন')+
     officers.map(item => stat(item.role==='manager'?'◎':'♧',escapeHtml(staffLabel(item)),number.format(item.member_count)+' জন সদস্য')).join('')+
-    stat('▣','আজকের নিবন্ধন ও QR সিঙ্ক',number.format(todayRegistrations)+' জন আজ ('+number.format(todayNidRegistrations)+' NID QR) · '+(qrReady?'QR প্রস্তুত':'প্রস্তুত'));
+    (savingsView ? '' : stat('▣','আজকের নিবন্ধন ও QR সিঙ্ক',number.format(todayRegistrations)+' জন আজ ('+number.format(todayNidRegistrations)+' NID QR) · '+(qrReady?'QR প্রস্তুত':'প্রস্তুত')));
   // Rendering never creates a transfer (the raw key cannot be recovered
   // from its stored hash); opening a QR is an explicit POST button.
-  const qr = canRegister && access.photoSync ? '<details class="directory-qr"><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
+  const qr = !savingsView && canRegister && access.photoSync ? '<details class="directory-qr"><summary>মোবাইল দিয়ে QR স্ক্যান করুন</summary><div class="directory-qr-body">'+
     '<div><p>ফোনে NID-এর দুই পাশ পাঠান।</p>'+photoQrButton('nid','','নতুন QR খুলুন')+'</div></div></details>' : '';
-  const registrationAction = canRegister && filters.view !== 'savings' ?
+  const registrationAction = canRegister && !savingsView ?
     '<a class="directory-primary member-add-action" href="/members?register=1">＋ নতুন সদস্য যোগ করুন</a>' : '';
   const action=registrationAction;
   const statusFilters = [['','সব'],['regular','নিয়মিত'],['overdue','বকেয়া']];
@@ -5927,10 +5929,13 @@ function renderMemberDirectory(rows, access, options) {
   const pagination = '<div class="directory-pagination"><span>'+(total?number.format((page-1)*memberDirectoryPageSize+1)+'–'+number.format((page-1)*memberDirectoryPageSize+rows.length)+' / '+number.format(total):'কোনো সদস্য পাওয়া যায়নি।')+
     '</span><nav aria-label="সদস্য তালিকার পৃষ্ঠা">'+(page>1?pageLink(page-1,'‹'):'')+
     pages.map((value,i)=>(i && value-pages[i-1]>1?'<span>…</span>':'')+pageLink(value,number.format(value))).join('')+(page<last?pageLink(page+1,'পরের ›'):'')+'</nav></div>';
-  const misc = (canRegister?'<a href="/members/nid">NID ফাইল আপলোড</a>':'')+
-    (role==='admin'?' · <a href="'+factoryResetPath+'?kind=members">সদস্য Factory Reset</a>':'')+
-    (role==='admin'?' · <a href="/members/import">পুরোনো সদস্য যোগ</a> · <a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a> · <a href="'+href({former:filters.former?'':'1'})+'">'+(filters.former?'সক্রিয় সদস্য':'পুরোনো অবস্থা')+'</a>':'')+
-    (role==='manager'?' <a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>':'');
+  const misc = [
+    canRegister && !savingsView && '<a href="/members/nid">NID ফাইল আপলোড</a>',
+    role==='admin' && !savingsView && '<a href="'+factoryResetPath+'?kind=members">সদস্য Factory Reset</a>',
+    role==='admin' && !savingsView && '<a href="/members/import">পুরোনো সদস্য যোগ</a>',
+    role==='admin' && '<a href="'+href({unassigned:filters.unassigned?'':'1'})+'">বরাদ্দ হয়নি</a>',
+    role==='manager' && '<a href="'+href({mine:filters.mine?'':'1'})+'">'+(filters.mine?'সকল সদস্য':'আমার বরাদ্দ')+'</a>',
+  ].filter(Boolean).join(' · ');
   const headers = ['সদস্য নং','নাম','এলাকা','সঞ্চয়','ঋণ বাকি','অবস্থা','কাজ'];
   const profile = '/admin/officer?id='+escapeHtml(accountId);
   const deskSession = '<a class="desk-identity" href="'+profile+'">'+(operator.has_photo?'<img src="/admin/officer/photo?id='+escapeHtml(accountId)+'" alt="">':'<span class="desk-avatar" aria-hidden="true">●</span>')+

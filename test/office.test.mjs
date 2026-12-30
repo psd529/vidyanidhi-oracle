@@ -140,7 +140,7 @@ test('mobile dock keeps loans in More for credit officers', () => {
     assert.equal((html.match(/class="mobile-tab"/g) || []).length, 5);
     assert.match(html, /আজকের কাজ[\s\S]*সদস্য[\s\S]*আদায়[\s\S]*ঋণ[\s\S]*আরও/);
     assert.match(html, /<details class="mobile-more" data-current>/);
-    assert.match(html, /সব বিভাগ/);
+    assert.match(html, /আরও কাজ/);
   }
 });
 
@@ -1076,4 +1076,30 @@ test('registration stays in the member list, outside savings', () => {
   const render = filters => renderMemberDirectory([],{role:'admin',canRegister:true,canAssign:true,canCollect:true,sharedPc:true},{page:1,filters,officers:[],operator:{},accountId:'9',qrReady:false});
   assert.match(render({}), /member-add-action/);
   assert.doesNotMatch(render({view:'savings'}), /member-add-action/);
+});
+
+test('savings keeps filters and excludes registration, QR and destructive member actions', () => {
+  for (const role of ['admin','manager','credit_officer']) {
+    const render = filters => renderMemberDirectory([], {role,canRegister:role!=='credit_officer',photoSync:true},
+      {page:1,filters,officers:[],operator:{},accountId:'9',qrReady:true}).split('class="directory-extra"')[1];
+    assert.doesNotMatch(render({view:'savings'}), /members\/nid|members\/import|Factory Reset|directory-qr|QR সিঙ্ক|former=1/);
+    assert.doesNotMatch(render({}), /পুরোনো অবস্থা/);
+    if (role==='admin') {
+      assert.match(render({}), /members\/nid[\s\S]*Factory Reset[\s\S]*members\/import/);
+      assert.match(render({}), /directory-qr/);
+      assert.match(render({view:'savings'}), /unassigned=1/);
+    }
+  }
+});
+
+test('mobile shows secondary links without repeating dock section headings', () => {
+  for (const role of ['admin','manager','credit_officer']) {
+    const html = mobileWorkspaceNavigation(role,'savings');
+    const [dock,more]=html.split('<details class="mobile-more"');
+    for(const [,label] of more.matchAll(/class="section-label">([^<]+)/g)) {
+      assert.ok(!dock.includes('</span>'+label+'</a>'));
+    }
+    const links = html => [...html.matchAll(/href="([^"]+)"/g)].map(m=>m[1]).sort();
+    assert.deepEqual(links(html),links(sectionNavigation(role,'savings')));
+  }
 });

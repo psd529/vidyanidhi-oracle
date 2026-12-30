@@ -3490,3 +3490,29 @@ dialog.idle-lock .idle-lock-card {background:transparent;border:none;max-width:m
   .report-sheet .table-scroll th:first-child{min-width:8rem;overflow-wrap:normal}
   .report-sheet .table-scroll thead th{white-space:nowrap}
 }
+
+.video-member-directory .directory-extra .member-directory-stats {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));
+}
+.video-member-directory .member-directory-stats > div > span:last-child {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.directory-page .approval-tools .loan-list-filters select {
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+}
+@media (max-width: 760px) {
+  .directory-page .approval-tools .loan-list-filters {
+    display:grid;
+    width:100%;
+    grid-template-columns:minmax(0,1fr);
+  }
+  .mobile-menu-panel .section-nav > a.section-link {
+    display:flex;
+    align-items:center;
+    padding:.65rem 1rem;
+    border-radius:1rem;
+  }
+}
