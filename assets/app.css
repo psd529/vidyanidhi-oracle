@@ -3446,6 +3446,19 @@ dialog.idle-lock .idle-lock-card {background:transparent;border:none;max-width:m
 .factory-reset-pin-help { margin: .35rem 0 1rem; color: var(--muted); }
 .factory-reset-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
 .factory-reset-actions button { margin: 0; }
+@media screen and (max-width: 720px) {
+  .permissions-page.screenshot-shell .permission-roster tbody tr {
+    background: #fff;
+    border: 1px solid #e5ebe5;
+  }
+  #security .factory-reset-actions { flex-direction: column; align-items: stretch; gap: .75rem; }
+  #security .factory-reset-actions > a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+}
 
 @media (min-width: 58.001rem) {
   .factory-reset-review .factory-reset-impact { grid-area: 1 / 2; }
